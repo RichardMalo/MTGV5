@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>TrueMortgage — Atelier Mortgage Calculator</title>
+    <meta
+      name="description"
+      content="A bespoke, private mortgage calculator. Architectural precision, amortization schedules, prepayment privileges, and real calendar savings. 100% client-side."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="TrueMortgage — Atelier Mortgage Calculator" />
+    <meta
+      property="og:description"
+      content="A bespoke, private mortgage calculator. Architectural precision, amortization schedules, prepayment privileges, and real calendar savings. 100% client-side."
+    />
+    <meta property="og:url" content="https://richardmalo.github.io/MortgageV4/" />
+    <meta property="og:image" content="https://richardmalo.github.io/MortgageV4/assets/og-image.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="TrueMortgage — Atelier Mortgage Calculator" />
+    <meta
+      name="twitter:description"
+      content="A bespoke, private mortgage calculator. Architectural precision, amortization schedules, prepayment privileges, and real calendar savings. 100% client-side."
+    />
+    <meta name="twitter:image" content="https://richardmalo.github.io/MortgageV4/assets/og-image.png" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#090b10" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f8f9fa" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/x-icon" href="./favicon.ico" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.json" />
+    <script>
+      try {
+        var t = localStorage.getItem('truemortgage:theme');
+        if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    </script>
+    <link rel="stylesheet" href="./src/styles/main.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-emblem" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5L12 3l9 7.5" />
+            <path d="M5 9.5V20a1 1 0 001 1h12a1 1 0 001-1V9.5" />
+            <path d="M9 21V12h6v9" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">TRUE MORTGAGE</span>
+          <span class="brand-tag">ATELIER · ED. 5.0</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="btn-pin" class="btn-header btn-pin" type="button" title="Pin current plan as Plan A to compare against changes" aria-label="Pin to compare" aria-pressed="false">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 17v5" />
+            <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+          </svg>
+          <span class="btn-text" id="btn-pin-text">Pin to compare</span>
+        </button>
+        <button id="btn-share" class="btn-header" type="button" title="Share mortgage plan link" aria-label="Share plan">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+            <polyline points="16 6 12 2 8 6" />
+            <line x1="12" y1="2" x2="12" y2="15" />
+          </svg>
+          <span class="btn-text">Share</span>
+        </button>
+        <button id="btn-theme" class="btn-header icon-only" type="button" title="Toggle color theme" aria-label="Toggle theme">
+          <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="5" />
+            <line x1="12" y1="1" x2="12" y2="3" />
+            <line x1="12" y1="21" x2="12" y2="23" />
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+            <line x1="1" y1="12" x2="3" y2="12" />
+            <line x1="21" y1="12" x2="23" y2="12" />
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+          </svg>
+          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+        </button>
+        <button id="btn-print" class="btn-header icon-only" type="button" title="Print executive client statement" aria-label="Print statement">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 6 2 18 2 18 9" />
+            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+            <rect x="6" y="14" width="12" height="8" />
+          </svg>
+        </button>
+        <button id="btn-reset" class="btn-link" type="button">Reset</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <!-- ================= INPUTS ================= -->
+      <form class="card inputs" id="mortgage-form" autocomplete="off" novalidate>
+        <div class="field">
+          <label for="in-country">Country</label>
+          <select id="in-country" data-key="country">
+            <option value="CA">Canada</option>
+            <option value="US">United States</option>
+            <option value="UK">United Kingdom</option>
+            <option value="AU">Australia</option>
+          </select>
+        </div>
+
+        <div class="segmented" role="radiogroup" aria-label="Calculator mode">
+          <button type="button" class="seg-btn active" data-mode="purchase" role="radio" aria-checked="true">Buying a home</button>
+          <button type="button" class="seg-btn" data-mode="existing" role="radio" aria-checked="false">I have a mortgage</button>
+        </div>
+
+        <div data-show="purchase">
+          <div class="field">
+            <label for="in-price">Home price</label>
+            <div class="input-wrap">
+              <span class="prefix" data-currency>$</span>
+              <input id="in-price" data-key="homePrice" data-format="currency" type="text" inputmode="decimal" />
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-header">
+              <label for="in-down">Down payment</label>
+              <span class="ltv-tag" id="ltv-badge">—</span>
+            </div>
+            <div class="row-2">
+              <div class="input-wrap grow">
+                <span class="prefix" data-currency>$</span>
+                <input id="in-down" data-key="downPayment" data-format="currency" type="text" inputmode="decimal" />
+              </div>
+              <div class="input-wrap pct">
+                <input id="in-down-pct" type="number" inputmode="decimal" min="0" max="100" step="0.5" aria-label="Down payment percent" />
+                <span class="suffix">%</span>
+              </div>
+            </div>
+            <div class="slider-wrap">
+              <input id="slider-down-pct" class="hairline-slider" type="range" min="5" max="50" step="0.5" value="20" aria-label="Adjust down payment percentage" />
+            </div>
+            <div class="quick-pills" id="down-quick-pills">
+              <span class="quick-pill-label">Presets</span>
+              <button type="button" class="micro-pill" data-down-pct="5">5%</button>
+              <button type="button" class="micro-pill" data-down-pct="10">10%</button>
+              <button type="button" class="micro-pill" data-down-pct="15">15%</button>
+              <button type="button" class="micro-pill" data-down-pct="20">20%</button>
+              <button type="button" class="micro-pill" data-down-pct="25">25%</button>
+            </div>
+          </div>
+        </div>
+
+        <div data-show="existing">
+          <div class="field">
+            <label for="in-balance">Current balance</label>
+            <div class="input-wrap">
+              <span class="prefix" data-currency>$</span>
+              <input id="in-balance" data-key="currentBalance" data-format="currency" type="text" inputmode="decimal" />
+            </div>
+          </div>
+        </div>
+
+        <div class="row-2">
+          <div class="field grow">
+            <div class="field-header">
+              <label for="in-rate">Interest rate</label>
+              <div class="stepper-micro">
+                <button type="button" class="stepper-btn" id="btn-rate-minus" title="Rate −0.25%" aria-label="Decrease rate 0.25%">−</button>
+                <button type="button" class="stepper-btn" id="btn-rate-plus" title="Rate +0.25%" aria-label="Increase rate 0.25%">+</button>
+              </div>
+            </div>
+            <div class="input-wrap">
+              <input id="in-rate" data-key="annualRate" type="number" inputmode="decimal" min="0" max="30" step="0.05" />
+              <span class="suffix">%</span>
+            </div>
+            <div class="slider-wrap">
+              <input id="slider-rate" class="hairline-slider" type="range" min="1" max="12" step="0.05" value="5" aria-label="Adjust interest rate" />
+            </div>
+          </div>
+          <div class="field grow">
+            <div class="field-header">
+              <label for="in-amort"><span data-show="purchase">Amortization</span><span data-show="existing">Years left</span></label>
+            </div>
+            <div class="input-wrap">
+              <input id="in-amort" data-key="amortizationYears" type="number" inputmode="decimal" min="0.5" max="40" step="any" />
+              <span class="suffix">years</span>
+            </div>
+            <div class="slider-spacer" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <div class="quick-pills amort-pills" role="group" aria-label="Amortization years">
+          <span class="quick-pill-label">Years</span>
+          <button type="button" class="micro-pill" data-amort="15">15y</button>
+          <button type="button" class="micro-pill" data-amort="20">20y</button>
+          <button type="button" class="micro-pill" data-amort="25">25y</button>
+          <button type="button" class="micro-pill" data-amort="30">30y</button>
+        </div>
+
+        <div class="quick-pills term-pills" role="group" aria-label="Fixed term length">
+          <span class="quick-pill-label">Term</span>
+          <button type="button" class="micro-pill" data-term="2">2y</button>
+          <button type="button" class="micro-pill" data-term="3">3y</button>
+          <button type="button" class="micro-pill" data-term="5">5y</button>
+          <button type="button" class="micro-pill" data-term="0">Full</button>
+        </div>
+        <p class="hint" id="compounding-hint"></p>
+
+        <div class="row-2">
+          <div class="field grow">
+            <label for="in-frequency">Payment frequency</label>
+            <select id="in-frequency" data-key="frequency">
+              <option value="monthly">Monthly</option>
+              <option value="semi-monthly">Twice a month</option>
+              <option value="bi-weekly">Every 2 weeks</option>
+              <option value="accelerated-bi-weekly">Every 2 weeks (accelerated)</option>
+              <option value="weekly">Weekly</option>
+              <option value="accelerated-weekly">Weekly (accelerated)</option>
+            </select>
+          </div>
+          <div class="field grow">
+            <label for="in-start">First payment</label>
+            <input id="in-start" data-key="startDate" type="date" />
+          </div>
+        </div>
+
+        <details class="section" open>
+          <summary>Pay it off faster <span class="optional">optional</span></summary>
+          <div class="row-2">
+            <div class="field grow">
+              <label for="in-extra">Extra each month</label>
+              <div class="input-wrap">
+                <span class="prefix" data-currency>$</span>
+                <input id="in-extra" data-key="extraMonthly" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+              </div>
+              <div class="slider-wrap">
+                <input id="slider-extra" class="hairline-slider" type="range" min="0" max="2000" step="25" value="0" aria-label="Adjust extra monthly payment" />
+              </div>
+            </div>
+            <div class="field grow">
+              <label for="in-lump">Lump sum each year</label>
+              <div class="input-wrap">
+                <span class="prefix" data-currency>$</span>
+                <input id="in-lump" data-key="annualLumpSum" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+              </div>
+              <div class="slider-spacer" aria-hidden="true"></div>
+            </div>
+          </div>
+
+          <div class="field lump-timing-field">
+            <label id="lump-timing-label">Apply yearly lump sum</label>
+            <div class="segmented segmented-compact" id="lump-timing-switch" role="radiogroup" aria-labelledby="lump-timing-label">
+              <button type="button" class="seg-btn" data-lump-timing="start" role="radio" aria-checked="false">Beginning of year</button>
+              <button type="button" class="seg-btn active" data-lump-timing="end" role="radio" aria-checked="true">End of year</button>
+            </div>
+          </div>
+
+          <div class="row-2 onetime-row">
+            <div class="field grow">
+              <label for="in-onetime-lump">One-time lump sum</label>
+              <div class="input-wrap">
+                <span class="prefix" data-currency>$</span>
+                <input id="in-onetime-lump" data-key="oneTimeLumpSum" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+              </div>
+            </div>
+            <div class="field grow">
+              <label for="in-onetime-date">Lump sum date</label>
+              <input id="in-onetime-date" data-key="oneTimeLumpSumDate" type="date" aria-label="One-time lump sum date" />
+            </div>
+          </div>
+
+          <div class="field offset-field" data-show-country="AU" hidden>
+            <label for="in-offset">Offset account balance</label>
+            <div class="input-wrap">
+              <span class="prefix" data-currency>$</span>
+              <input id="in-offset" data-key="offsetBalance" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+            </div>
+            <p class="hint">Reduces your interest-bearing balance each period while keeping cash accessible.</p>
+          </div>
+
+          <p class="hint" id="lump-sum-hint">Extra payments go straight to principal. The yearly lump sum is applied at the end of each loan year (on each loan anniversary).</p>
+
+          <button type="button" class="goal-trigger-link" id="btn-open-goal-form">
+            <span>Set target payoff date</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </details>
+
+        <details class="section" id="costs-section">
+          <summary>Other housing costs <span class="optional">optional</span></summary>
+          <div class="row-2">
+            <div class="field grow">
+              <label for="in-tax"><span data-label="tax">Property tax</span> / year</label>
+              <div class="input-wrap">
+                <span class="prefix" data-currency>$</span>
+                <input id="in-tax" data-key="propertyTaxYearly" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+              </div>
+            </div>
+            <div class="field grow">
+              <label for="in-ins">Home insurance / year</label>
+              <div class="input-wrap">
+                <span class="prefix" data-currency>$</span>
+                <input id="in-ins" data-key="homeInsuranceYearly" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+              </div>
+            </div>
+          </div>
+          <div class="row-2">
+            <div class="field grow">
+              <label for="in-fees"><span data-label="fees">Condo fees</span> / month</label>
+              <div class="input-wrap">
+                <span class="prefix" data-currency>$</span>
+                <input id="in-fees" data-key="feesMonthly" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+              </div>
+            </div>
+            <div class="field grow" data-show-country="US" data-show="purchase">
+              <label for="in-pmi">PMI rate / year</label>
+              <div class="input-wrap">
+                <input id="in-pmi" data-key="pmiRate" type="number" inputmode="decimal" min="0" max="5" step="0.05" />
+                <span class="suffix">%</span>
+              </div>
+            </div>
+          </div>
+          <p class="hint">Used only to estimate your total monthly housing cost.</p>
+        </details>
+      </form>
+
+      <!-- ================= RESULTS ================= -->
+      <section class="results">
+        <!-- Dedicated concise live region so screen readers get calm summaries instead of table chatter -->
+        <div id="sr-summary" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+        <!-- Pinned Plan A Context Bar (only visible when a scenario is pinned) -->
+        <div class="pinned-bar" id="pinned-bar" hidden>
+          <div class="pinned-bar-info">
+            <span class="pinned-dot" aria-hidden="true"></span>
+            <span class="pinned-bar-label">Comparing vs. <strong>Plan A</strong></span>
+            <span class="pinned-bar-meta" id="pinned-bar-meta"></span>
+          </div>
+          <div class="pinned-bar-actions">
+            <button type="button" class="pinned-action-btn" id="btn-pin-swap" title="Swap Plan A and current Plan B">Swap</button>
+            <button type="button" class="pinned-action-btn" id="btn-pin-restore" title="Restore pinned Plan A">Restore</button>
+            <button type="button" class="pinned-action-btn pinned-clear-btn" id="btn-pin-clear" title="Clear pinned comparison" aria-label="Clear pinned comparison">Clear</button>
+          </div>
+        </div>
+
+        <div class="card hero">
+          <div class="hero-top">
+            <div class="hero-label">YOUR MORTGAGE PAYMENT</div>
+            <label class="hero-toggle" for="toggle-payment-increase" title="TD Payment Increase / RBC Double-Up privilege">
+              <span class="hero-toggle-text">Increase payment</span>
+              <input type="checkbox" id="toggle-payment-increase" role="switch" aria-label="Increase payment up to double" />
+              <span class="hero-toggle-track" aria-hidden="true">
+                <span class="hero-toggle-thumb"></span>
+              </span>
+            </label>
+          </div>
+
+          <div class="hero-amount">
+            <span class="hero-display-static" id="hero-display-static">
+              <span id="out-payment">—</span>
+              <span class="hero-freq" id="out-frequency"></span>
+            </span>
+            <div class="hero-input-wrap" id="hero-input-wrap" hidden>
+              <span class="hero-currency" data-currency>$</span>
+              <input
+                type="text"
+                id="in-payment-increase"
+                class="hero-payment-input"
+                data-format="currency"
+                inputmode="decimal"
+                aria-label="Custom mortgage payment"
+              />
+              <span class="hero-freq" id="out-frequency-editable"></span>
+            </div>
+          </div>
+
+          <div class="hero-delta-row" id="hero-delta-row" hidden>
+            <span class="delta-badge delta-hero" id="delta-payment"></span>
+            <span class="delta-badge delta-hero" id="delta-housing" hidden></span>
+          </div>
+
+          <div class="hero-increase-bar" id="hero-increase-bar" hidden>
+            <div class="hero-range-hint">
+              <span>Base: <strong id="hero-min-payment">—</strong></span>
+              <span class="range-sep" aria-hidden="true">·</span>
+              <span>Max: <strong id="hero-max-payment">—</strong> <span class="badge-double">2× Double-Up</span></span>
+            </div>
+            <div class="hero-quick-chips">
+              <button type="button" class="hero-chip" id="chip-base" title="Reset to calculated base payment">Base</button>
+              <button type="button" class="hero-chip" id="chip-plus-10" title="Add 10% to payment">+10%</button>
+              <button type="button" class="hero-chip" id="chip-plus-25" title="Add 25% to payment">+25%</button>
+              <button type="button" class="hero-chip" id="chip-double" title="Double payment (2×)">Double-Up (2×)</button>
+            </div>
+          </div>
+
+          <div class="hero-sub" id="out-hero-sub"></div>
+        </div>
+
+        <div class="stats">
+          <div class="card stat">
+            <div class="stat-label">Loan amount</div>
+            <div class="stat-value" id="out-loan">—</div>
+            <div class="delta-badge" id="delta-loan" hidden></div>
+            <div class="stat-foot" id="out-loan-sub"></div>
+          </div>
+          <div class="card stat">
+            <div class="stat-label">Total interest</div>
+            <div class="stat-value" id="out-interest">—</div>
+            <div class="delta-badge" id="delta-interest" hidden></div>
+            <div class="stat-foot" id="out-interest-sub"></div>
+          </div>
+          <div class="card stat stat-interactive" id="stat-payoff-card" role="button" tabindex="0" aria-expanded="false" aria-controls="goal-seeker-card" title="Click to solve for a target mortgage-free date">
+            <div class="stat-label-row">
+              <span class="stat-label">Mortgage-free</span>
+              <span class="stat-target-hint">Set target →</span>
+            </div>
+            <div class="stat-value" id="out-payoff">—</div>
+            <div class="delta-badge" id="delta-payoff" hidden></div>
+            <div class="stat-foot" id="out-payoff-time"></div>
+          </div>
+        </div>
+
+        <!-- Reverse Goal-Seeker ("Mortgage-Free by…") -->
+        <div class="card goal-seeker" id="goal-seeker-card" hidden>
+          <div class="goal-header">
+            <div>
+              <div class="goal-eye">Reverse Goal-Seeker</div>
+              <div class="goal-title">Be mortgage-free by a target date</div>
+            </div>
+            <button type="button" class="goal-close-btn" id="btn-goal-close" aria-label="Close goal seeker" title="Close">×</button>
+          </div>
+          <div class="goal-controls">
+            <div class="goal-presets" role="group" aria-label="Target payoff horizons">
+              <button type="button" class="micro-pill" data-goal-years="10">10 yrs</button>
+              <button type="button" class="micro-pill" data-goal-years="15">15 yrs</button>
+              <button type="button" class="micro-pill" data-goal-years="20">20 yrs</button>
+            </div>
+            <div class="goal-inputs">
+              <div class="field goal-field-sm">
+                <label for="in-goal-years">In years</label>
+                <div class="input-wrap goal-input-wrap">
+                  <input id="in-goal-years" type="number" inputmode="decimal" min="1" max="40" step="1" value="15" />
+                  <span class="suffix">yrs</span>
+                </div>
+              </div>
+              <span class="goal-or" aria-hidden="true">or</span>
+              <div class="field goal-field-date">
+                <label for="in-goal-month">By target month &amp; year</label>
+                <div class="goal-date-pair">
+                  <select id="in-goal-month" aria-label="Target payoff month">
+                    <option value="0">Jan</option>
+                    <option value="1">Feb</option>
+                    <option value="2">Mar</option>
+                    <option value="3">Apr</option>
+                    <option value="4">May</option>
+                    <option value="5">Jun</option>
+                    <option value="6">Jul</option>
+                    <option value="7">Aug</option>
+                    <option value="8">Sep</option>
+                    <option value="9">Oct</option>
+                    <option value="10">Nov</option>
+                    <option value="11">Dec</option>
+                  </select>
+                  <input id="in-goal-year" type="number" inputmode="numeric" min="2026" max="2080" step="1" aria-label="Target payoff year" />
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="goal-result" id="goal-result">
+            <div class="goal-result-text" id="goal-result-text"></div>
+            <button type="button" class="btn goal-apply-btn" id="btn-goal-apply">Apply extra payment</button>
+          </div>
+        </div>
+
+        <div class="card savings" id="savings-card" hidden>
+          <div class="savings-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          </div>
+          <div>
+            <div class="savings-title" id="out-savings-title"></div>
+            <div class="savings-sub">Compared with regular monthly payments and no extras.</div>
+            <div class="savings-return" id="out-savings-return" hidden></div>
+          </div>
+        </div>
+
+        <ul class="notes" id="notes"></ul>
+
+        <!-- Renewal Rate Stress-Test Card (visible when fixed term < amortization) -->
+        <div class="card renewal-card" id="renewal-card" hidden>
+          <div class="renewal-top">
+            <div class="renewal-title-group">
+              <span class="renewal-eye" id="renewal-title">Year-5 Renewal Stress-Test</span>
+              <span class="renewal-meta" id="renewal-meta"></span>
+            </div>
+            <div class="renewal-controls">
+              <div class="renewal-pills" role="group" aria-label="Renewal rate shock presets">
+                <button type="button" class="micro-pill" data-shock="-1">−1%</button>
+                <button type="button" class="micro-pill" data-shock="0">Same</button>
+                <button type="button" class="micro-pill active" data-shock="1">+1%</button>
+                <button type="button" class="micro-pill" data-shock="2">+2%</button>
+              </div>
+              <div class="input-wrap renewal-rate-wrap">
+                <input id="in-renewal-rate" type="number" inputmode="decimal" min="0" max="30" step="0.1" aria-label="Custom renewal interest rate" />
+                <span class="suffix">%</span>
+              </div>
+            </div>
+          </div>
+          <div class="renewal-metrics" id="renewal-metrics">
+            <div class="renewal-metric">
+              <span class="renewal-metric-label">Renewal balance</span>
+              <strong class="renewal-metric-val" id="out-renewal-balance">—</strong>
+            </div>
+            <div class="renewal-metric">
+              <span class="renewal-metric-label" id="out-renewal-rate-label">Payment at renewal</span>
+              <strong class="renewal-metric-val" id="out-renewal-payment">—</strong>
+            </div>
+            <div class="renewal-metric">
+              <span class="renewal-metric-label">Monthly shift</span>
+              <strong class="renewal-metric-val" id="out-renewal-delta">—</strong>
+            </div>
+          </div>
+          <div class="renewal-cushion" id="out-renewal-cushion" hidden></div>
+        </div>
+
+        <div class="card chart-card" id="chart-card">
+          <div class="chart-header">
+            <div class="chart-title-group">
+              <span class="card-title chart-active-title" id="chart-active-title">Balance over time</span>
+              <div class="chart-tabs" role="tablist" aria-label="Mortgage charts">
+                <button type="button" class="chart-tab-btn active" id="chart-tab-0" role="tab" aria-selected="true" aria-controls="chart-slide-0" data-tab="0">Balance</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-1" role="tab" aria-selected="false" aria-controls="chart-slide-1" data-tab="1">Cash Flow</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-2" role="tab" aria-selected="false" aria-controls="chart-slide-2" data-tab="2">Cost of Waiting</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-3" role="tab" aria-selected="false" aria-controls="chart-slide-3" data-tab="3">Money Kept</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-4" role="tab" aria-selected="false" aria-controls="chart-slide-4" data-tab="4">Tipping Point</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-5" role="tab" aria-selected="false" aria-controls="chart-slide-5" data-tab="5">Extra Impact</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-6" role="tab" aria-selected="false" aria-controls="chart-slide-6" data-tab="6">Strategies</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-7" role="tab" aria-selected="false" aria-controls="chart-slide-7" data-tab="7">Lifetime</button>
+              </div>
+            </div>
+            <button type="button" class="chart-expand-btn" id="chart-expand-btn" title="Enlarge chart" aria-label="Enlarge chart" aria-expanded="false">+</button>
+          </div>
+
+          <div class="chart-carousel-viewport" id="chart-carousel-viewport" tabindex="0" aria-label="Interactive mortgage charts (use Left/Right arrows to switch charts, Up/Down arrows to inspect values, Enter to apply)">
+            <!-- Slide 0: Balance Over Time -->
+            <div class="chart-slide print-featured" id="chart-slide-0" role="tabpanel" aria-labelledby="chart-tab-0" data-slide="0" data-chart="balance" data-title="Balance over time">
+              <div class="print-chart-title">Balance over time</div>
+              <div id="chart-balance" class="chart-container"></div>
+              <div class="legend" id="chart-legend-balance">
+                <span><i class="swatch plan"></i>Your plan</span>
+                <span id="legend-baseline"><i class="swatch base"></i>Monthly, no extras</span>
+                <span id="legend-pinned" hidden><i class="swatch pinned"></i>Pinned Plan A</span>
+              </div>
+              <div class="print-chart-caption" id="print-caption-balance"></div>
+            </div>
+
+            <!-- Slide 1: Annual Cash Flow -->
+            <div class="chart-slide" id="chart-slide-1" role="tabpanel" aria-labelledby="chart-tab-1" data-slide="1" data-chart="cashflow" data-title="Annual Cash Flow">
+              <div id="chart-cashflow" class="chart-container"></div>
+              <div class="legend chart-legend-cashflow" id="chart-legend-cashflow">
+                <span class="legend-item" data-cat="extra"><i class="swatch extra"></i>Extra</span>
+                <span class="legend-item" data-cat="principal"><i class="swatch chart-principal"></i>Principal</span>
+                <span class="legend-item" data-cat="interest"><i class="swatch chart-interest"></i>Interest</span>
+              </div>
+            </div>
+
+            <!-- Slide 2: Cost of Waiting -->
+            <div class="chart-slide" id="chart-slide-2" role="tabpanel" aria-labelledby="chart-tab-2" data-slide="2" data-chart="waiting" data-title="Cost of Delaying Extra Payments">
+              <div id="chart-waiting" class="chart-container"></div>
+              <div class="legend" id="chart-legend-waiting">
+                <span><i class="swatch extra"></i>Interest saved if started</span>
+                <span><i class="swatch interest"></i>Savings lost by waiting (dashed)</span>
+              </div>
+            </div>
+
+            <!-- Slide 3: Money Kept (Cumulative Interest Race) -->
+            <div class="chart-slide" id="chart-slide-3" role="tabpanel" aria-labelledby="chart-tab-3" data-slide="3" data-chart="kept" data-title="Money Kept vs Baseline">
+              <div id="chart-kept" class="chart-container"></div>
+              <div class="legend" id="chart-legend-kept">
+                <span><i class="swatch interest"></i>Cumulative interest</span>
+                <span id="legend-kept-baseline"><i class="swatch base"></i>Without extras</span>
+                <span><i class="swatch extra"></i>Money kept (savings gap)</span>
+              </div>
+            </div>
+
+            <!-- Slide 4: Interest vs Principal Tipping Point -->
+            <div class="chart-slide print-featured" id="chart-slide-4" role="tabpanel" aria-labelledby="chart-tab-4" data-slide="4" data-chart="tipping" data-title="Principal vs Interest Tipping Point">
+              <div class="print-chart-title">Principal vs Interest Tipping Point</div>
+              <div id="chart-tipping" class="chart-container"></div>
+              <div class="legend" id="chart-legend-tipping">
+                <span><i class="swatch chart-principal"></i>Principal / mo</span>
+                <span><i class="swatch chart-interest"></i>Interest / mo</span>
+                <span id="legend-tipping-baseline"><i class="swatch base"></i>Without extras (ghost)</span>
+              </div>
+              <div class="print-chart-caption" id="print-caption-tipping"></div>
+            </div>
+
+            <!-- Slide 5: Extra Payment Sensitivity Curve -->
+            <div class="chart-slide" id="chart-slide-5" role="tabpanel" aria-labelledby="chart-tab-5" data-slide="5" data-chart="extra" data-title="Extra Payment Impact">
+              <div id="chart-extra" class="chart-container clickable"></div>
+              <div class="legend" id="chart-legend-extra">
+                <span><i class="swatch extra"></i>Interest saved</span>
+                <span><i class="swatch plan"></i>Years saved (dashed)</span>
+                <span class="legend-note">💡 Click any point on curve to apply</span>
+              </div>
+            </div>
+
+            <!-- Slide 6: Strategy Leaderboard -->
+            <div class="chart-slide" id="chart-slide-6" role="tabpanel" aria-labelledby="chart-tab-6" data-slide="6" data-chart="strategies" data-title="Strategy Comparison">
+              <div id="chart-strategies" class="chart-container clickable"></div>
+              <div class="legend" id="chart-legend-strategies">
+                <span><i class="swatch extra"></i>Interest saved</span>
+                <span><i class="swatch plan"></i>Your current strategy</span>
+                <span class="legend-note">💡 Click any strategy bar to apply</span>
+              </div>
+            </div>
+
+            <!-- Slide 7: Lifetime Breakdown -->
+            <div class="chart-slide" id="chart-slide-7" role="tabpanel" aria-labelledby="chart-tab-7" data-slide="7" data-chart="lifetime" data-title="Lifetime Breakdown">
+              <div id="chart-lifetime" class="chart-container"></div>
+              <div class="legend chart-legend-breakdown" id="chart-legend-lifetime">
+                <span class="legend-item" data-cat="extra"><i class="swatch extra"></i>Extra</span>
+                <span class="legend-item" data-cat="principal"><i class="swatch chart-principal"></i>Principal</span>
+                <span class="legend-item" data-cat="interest"><i class="swatch chart-interest"></i>Interest</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Dynamic actionable caption -->
+          <div class="chart-caption" id="chart-caption" aria-live="polite"></div>
+
+          <!-- Carousel Footer: Next/Prev arrows and slide indicator dots -->
+          <div class="chart-footer">
+            <button type="button" class="chart-nav-btn prev" id="chart-prev-btn" aria-label="Previous graph" title="Previous graph">
+              ‹
+            </button>
+            <div class="chart-dots" role="group" aria-label="Chart slide indicators">
+              <button type="button" class="chart-dot active" data-dot="0" aria-label="Go to Balance over time" aria-current="true"></button>
+              <button type="button" class="chart-dot" data-dot="1" aria-label="Go to Annual Cash Flow" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="2" aria-label="Go to Cost of Waiting" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="3" aria-label="Go to Money Kept" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="4" aria-label="Go to Tipping Point" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="5" aria-label="Go to Extra Payment Impact" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="6" aria-label="Go to Strategy Comparison" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="7" aria-label="Go to Lifetime Breakdown" aria-current="false"></button>
+            </div>
+            <button type="button" class="chart-nav-btn next" id="chart-next-btn" aria-label="Next graph" title="Next graph">
+              ›
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header-row">
+            <div class="card-title">Where your money goes</div>
+            <span class="repay-ratio" id="out-repay-ratio"></span>
+          </div>
+          <div class="bar" id="breakdown-bar">
+            <div class="bar-seg principal" id="bar-principal"></div>
+            <div class="bar-seg extra" id="bar-extra" style="width: 0%"></div>
+            <div class="bar-seg interest" id="bar-interest"></div>
+          </div>
+          <div class="bar-legend">
+            <span><i class="swatch principal"></i>Principal <strong id="out-total-principal"></strong></span>
+            <span id="legend-bar-extra" hidden><i class="swatch extra"></i>Extra <strong id="out-total-extra"></strong></span>
+            <span><i class="swatch interest"></i>Interest <strong id="out-total-interest"></strong></span>
+          </div>
+          <div class="monthly-cost" id="monthly-cost" hidden>
+            <div class="card-header-row monthly-cost-header">
+              <div class="card-title">Estimated monthly housing cost</div>
+              <span class="repay-ratio" id="out-monthly-equity-share"></span>
+            </div>
+            <div class="bar monthly-flow-bar" id="monthly-flow-bar">
+              <div class="bar-seg principal" id="flow-seg-equity"></div>
+              <div class="bar-seg interest" id="flow-seg-interest"></div>
+              <div class="bar-seg carrying" id="flow-seg-carrying"></div>
+            </div>
+            <div class="bar-legend monthly-flow-legend" id="monthly-flow-legend">
+              <span><i class="swatch principal"></i>Equity <strong id="out-flow-equity"></strong></span>
+              <span><i class="swatch interest"></i>Interest <strong id="out-flow-interest"></strong></span>
+              <span><i class="swatch carrying"></i>Carrying <strong id="out-flow-carrying"></strong></span>
+            </div>
+            <dl id="monthly-cost-list"></dl>
+          </div>
+        </div>
+
+        <details class="card schedule" id="schedule-details" open>
+          <summary class="card-title schedule-summary">
+            <span class="schedule-summary-content">
+              <span class="schedule-summary-title">
+                <span id="schedule-title">Yearly schedule</span>
+              </span>
+              <span class="schedule-switch" role="radiogroup" aria-label="Schedule interval">
+                <button type="button" class="schedule-switch-btn active" data-schedule-view="yearly" role="radio" aria-checked="true">Yearly</button>
+                <button type="button" class="schedule-switch-btn" id="schedule-btn-period" data-schedule-view="monthly" role="radio" aria-checked="false">Monthly</button>
+              </span>
+            </span>
+          </summary>
+          <!-- Prada Milestone Horizons Showcase -->
+          <div class="milestones-showcase-wrap" id="milestones-showcase-wrap">
+            <div class="milestones-showcase-header">
+              <div class="milestones-showcase-title">
+                <span class="milestones-eye">Mortgage Horizons</span>
+                <span class="milestones-count" id="milestones-count">4 Landmarks</span>
+              </div>
+            </div>
+            <div class="milestones-showcase" id="milestones-showcase" role="region" aria-label="Key mortgage milestones"></div>
+          </div>
+          <div class="table-wrap">
+            <table id="schedule-table" data-view="yearly">
+              <thead>
+                <tr id="schedule-thead-row">
+                  <th class="col-year"><span class="th-full">Year</span><span class="th-short">Yr</span></th>
+                  <th class="col-interest"><span class="th-full">Interest</span><span class="th-short">Int</span></th>
+                  <th class="col-principal"><span class="th-full">Principal</span><span class="th-short">Prin</span></th>
+                  <th class="col-extra">Extra</th>
+                  <th class="col-balance"><span class="th-full">Balance</span><span class="th-short">Bal</span></th>
+                </tr>
+              </thead>
+              <tbody id="schedule-body"></tbody>
+            </table>
+          </div>
+          <div class="schedule-actions">
+            <button type="button" class="btn" id="btn-csv">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span>Download CSV</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-copy-summary">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              <span>Copy summary</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-print-table">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 6 2 18 2 18 9" />
+                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                <rect x="6" y="14" width="12" height="8" />
+              </svg>
+              <span>Print Statement</span>
+            </button>
+          </div>
+        </details>
+
+        <p class="disclaimer">
+          Estimates only. Your lender's figures may differ slightly due to rounding, fees, and rate changes at renewal.
+          Everything runs in your browser — zero tracking or cloud storage.
+        </p>
+      </section>
+    </main>
+
+    <!-- Floating Toast Notification -->
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

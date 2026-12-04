@@ -1,0 +1,397 @@
+import { describe, expect, it } from 'vitest';
+import {
+  baselineBalanceAtYears,
+  formatCompactMoney,
+  getNiceTicks,
+  getThemeColors,
+  scheduleBalanceAtYears,
+  setPrintLightMode
+} from '../src/charts/mortgage-charts.js';
+import { computeInsights, INSIGHT_CHARTS } from '../src/charts/insight-charts.js';
+import { analyzeMortgage } from '../src/core/mortgage.js';
+
+describe('Chart Utilities', () => {
+  describe('getNiceTicks', () => {
+    it('generates friendly round ticks for $800,000', () => {
+      const ticks = getNiceTicks(800_000, 5);
+      expect(ticks.length).toBeGreaterThanOrEqual(4);
+      expect(ticks[0]).toBe(0);
+      expect(ticks[ticks.length - 1]).toBeGreaterThanOrEqual(800_000);
+      // Ticks should be evenly spaced
+      const diff = ticks[1]! - ticks[0]!;
+      for (let i = 1; i < ticks.length; i++) {
+        expect(ticks[i]! - ticks[i - 1]!).toBe(diff);
+      }
+    });
+
+    it('generates friendly round ticks for $60,000 cash flow', () => {
+      const ticks = getNiceTicks(60_000, 5);
+      expect(ticks[0]).toBe(0);
+      expect(ticks[ticks.length - 1]).toBeGreaterThanOrEqual(60_000);
+    });
+
+    it('handles zero or negative max value', () => {
+      const ticks = getNiceTicks(0);
+      expect(ticks).toEqual([0]);
+    });
+
+    it('produces strictly increasing unique ticks even for very small max values (< 4)', () => {
+      const ticks = getNiceTicks(2, 5);
+      expect(ticks.length).toBeGreaterThanOrEqual(2);
+      for (let i = 1; i < ticks.length; i++) {
+        expect(ticks[i]!).toBeGreaterThan(ticks[i - 1]!);
+      }
+    });
+  });
+
+  describe('formatCompactMoney', () => {
+    it('formats values in k and M', () => {
+      expect(formatCompactMoney(0, 'CA')).toBe('$0');
+      expect(formatCompactMoney(20_000, 'CA')).toBe('$20k');
+      expect(formatCompactMoney(10_010, 'CA')).toBe('$10k');
+      expect(formatCompactMoney(999_950, 'CA')).toBe('$1M');
+      expect(formatCompactMoney(200_000, 'US')).toBe('$200k');
+      expect(formatCompactMoney(1_000_000, 'CA')).toBe('$1M');
+      expect(formatCompactMoney(1_500_000, 'UK')).toBe('£1.5M');
+      expect(formatCompactMoney(-20_000, 'CA')).toBe('−$20k');
+      expect(formatCompactMoney(-1_500_000, 'UK')).toBe('−£1.5M');
+      expect(formatCompactMoney(-0.1, 'CA')).toBe('$0');
+      expect(formatCompactMoney(999.6, 'CA')).toBe('$1k');
+    });
+  });
+
+  describe('getThemeColors & setPrintLightMode', () => {
+    it('returns a complete theme palette structure', () => {
+      const colors = getThemeColors();
+      expect(colors).toHaveProperty('textColor');
+      expect(colors).toHaveProperty('mutedColor');
+      expect(colors).toHaveProperty('gridColor');
+      expect(colors).toHaveProperty('cardBg');
+      expect(colors).toHaveProperty('accentColor');
+      expect(colors).toHaveProperty('extraColor');
+      expect(colors).toHaveProperty('principalColor');
+      expect(colors).toHaveProperty('interestColor');
+      expect(colors).toHaveProperty('baselineColor');
+    });
+
+    it('forces high-contrast light mode palette when setPrintLightMode(true) is active', () => {
+      setPrintLightMode(true);
+      try {
+        const colors = getThemeColors();
+        expect(colors.isDark).toBe(false);
+        expect(colors.cardBg).toBe('#ffffff');
+        expect(colors.textColor).toBe('#0f172a');
+      } finally {
+        setPrintLightMode(false);
+      }
+    });
+  });
+
+  describe('INSIGHT_CHARTS itemCount & tooltips', () => {
+    it('provides keyboard itemCount for all 5 insight charts and warns on cap-exceeding strategies', () => {
+      const ukAnalysis = analyzeMortgage({
+        country: 'UK',
+        homePrice: 500_000,
+        downPayment: 100_000,
+        annualRate: 8,
+        amortizationYears: 20,
+        frequency: 'monthly'
+      });
+      const data = computeInsights(ukAnalysis);
+
+      Object.values(INSIGHT_CHARTS).forEach((chart) => {
+        expect(chart.itemCount).toBeDefined();
+        const count = chart.itemCount!(ukAnalysis, data);
+        expect(count).toBeGreaterThan(0);
+      });
+
+      const overCapIdx = data.strategies.findIndex((s) => s.exceedsCap);
+      expect(overCapIdx).toBeGreaterThanOrEqual(0);
+      const tipHtml = INSIGHT_CHARTS.strategies.tooltip(overCapIdx, ukAnalysis, data);
+      expect(tipHtml).toContain('penalty-free limit');
+    });
+
+    it('uses example strategy for Cost of Waiting on non-accelerated frequencies with no extra payments', () => {
+      const semiMonthly = analyzeMortgage({
+        country: 'CA',
+        homePrice: 500_000,
+        downPayment: 100_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        frequency: 'semi-monthly'
+      });
+      const semiData = computeInsights(semiMonthly);
+      expect(semiData.waitingIsExample).toBe(true);
+      expect(semiData.waiting[0]!.interestSaved).toBeGreaterThan(1000);
+
+      const biWeekly = analyzeMortgage({
+        country: 'CA',
+        homePrice: 500_000,
+        downPayment: 100_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        frequency: 'bi-weekly'
+      });
+      const biData = computeInsights(biWeekly);
+      expect(biData.waitingIsExample).toBe(true);
+      expect(biData.waiting[0]!.interestSaved).toBeGreaterThan(1000);
+
+      const accelBiWeekly = analyzeMortgage({
+        country: 'CA',
+        homePrice: 500_000,
+        downPayment: 100_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        frequency: 'accelerated-bi-weekly'
+      });
+      const accelData = computeInsights(accelBiWeekly);
+      expect(accelData.waitingIsExample).toBe(false);
+    });
+
+    it('prevents redundant no-op apply actions on extra and strategies charts when clicking already-active points', () => {
+      const base = analyzeMortgage({
+        country: 'CA',
+        homePrice: 500_000,
+        downPayment: 100_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        frequency: 'monthly',
+        extraMonthly: 0
+      });
+      const baseData = computeInsights(base);
+
+      // Clicking $0 extra when extraMonthly is already 0 should be a no-op (null)
+      expect(INSIGHT_CHARTS.extra.apply?.(0, base, baseData)).toBeNull();
+      // Clicking a non-zero point should return a valid patch
+      expect(INSIGHT_CHARTS.extra.apply?.(1, base, baseData)).not.toBeNull();
+
+      // When accelerated bi-weekly is already active, clicking its preset bar in Strategy Comparison should be a no-op
+      const accel = analyzeMortgage({
+        country: 'CA',
+        homePrice: 500_000,
+        downPayment: 100_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        frequency: 'accelerated-bi-weekly'
+      });
+      const accelData = computeInsights(accel, base.inputs);
+      const accelIdx = accelData.strategies.findIndex((s) => s.id === 'accel-biweekly');
+      expect(accelIdx).toBeGreaterThanOrEqual(0);
+      expect(INSIGHT_CHARTS.strategies.apply?.(accelIdx, accel, accelData)).toBeNull();
+    });
+
+    it('reports incremental extraMonthly savings in Extra Impact caption when combined with other strategies', () => {
+      const combo = analyzeMortgage({
+        country: 'CA',
+        homePrice: 770_000,
+        downPayment: 154_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        frequency: 'accelerated-bi-weekly',
+        extraMonthly: 100,
+        annualLumpSum: 5_000,
+        startDate: '2026-01-01'
+      });
+      const data = computeInsights(combo);
+      const caption = INSIGHT_CHARTS.extra.caption(combo, data);
+      // $100/mo alone saves ~$12,971 (not the combined ~$152,168 of all strategies)
+      expect(caption).toContain('$12,971');
+      expect(caption).not.toContain('$152,168');
+    });
+
+    it('does not overwrite active extraMonthly to $100/mo on Cost of Waiting at 0% interest', () => {
+      const zeroRate = analyzeMortgage({
+        country: 'CA',
+        homePrice: 500_000,
+        downPayment: 100_000,
+        annualRate: 0,
+        amortizationYears: 25,
+        extraMonthly: 500
+      });
+      const data = computeInsights(zeroRate);
+      expect(data.waitingIsExample).toBe(false);
+      expect(INSIGHT_CHARTS.waiting.isClickable(zeroRate, data)).toBe(false);
+      expect(INSIGHT_CHARTS.waiting.apply?.(0, zeroRate, data)).toBeNull();
+    });
+
+    it('shows accurate calendar years on Tipping Point paid-off tooltips and Money Kept payoff tooltip', () => {
+      const midYear = analyzeMortgage({
+        country: 'CA',
+        homePrice: 770_000,
+        downPayment: 154_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        frequency: 'monthly',
+        extraMonthly: 500,
+        startDate: '2026-06-01'
+      });
+      const data = computeInsights(midYear);
+      const lastActiveIdx = midYear.years.length - 1;
+      const lastActiveTip = INSIGHT_CHARTS.tipping.tooltip(lastActiveIdx, midYear, data);
+      const paidOffTip = INSIGHT_CHARTS.tipping.tooltip(lastActiveIdx + 1, midYear, data);
+      expect(lastActiveTip).toContain('2046');
+      expect(paidOffTip).toContain('2047');
+
+      const jan25 = analyzeMortgage({
+        country: 'CA',
+        homePrice: 500_000,
+        downPayment: 100_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        frequency: 'monthly',
+        startDate: '2026-01-01'
+      });
+      const keptData = computeInsights(jan25);
+      const endTip = INSIGHT_CHARTS.kept.tooltip(120, jan25, keptData);
+      expect(endTip).toContain('Dec 2050');
+    });
+
+    it('renders accurate 0% interest captions for Money Kept, Strategy Comparison, Extra Impact, and Cost of Waiting', () => {
+      const zeroRate = analyzeMortgage({
+        country: 'CA',
+        homePrice: 500_000,
+        downPayment: 100_000,
+        annualRate: 0,
+        amortizationYears: 25,
+        frequency: 'monthly'
+      });
+      const data = computeInsights(zeroRate);
+      const keptCaption = INSIGHT_CHARTS.kept.caption(zeroRate, data);
+      expect(keptCaption).toContain('0% interest');
+      expect(keptCaption).not.toContain('money kept');
+
+      const stratCaption = INSIGHT_CHARTS.strategies.caption(zeroRate, data);
+      expect(stratCaption).toContain('0% interest');
+      expect(stratCaption).toContain('sooner');
+      expect(stratCaption).not.toContain('saves the most');
+
+      const waitingCaption = INSIGHT_CHARTS.waiting.caption(zeroRate, data);
+      expect(waitingCaption).toContain('0% interest');
+      expect(waitingCaption).not.toContain('costs $0');
+
+      const extraCaption = INSIGHT_CHARTS.extra.caption(zeroRate, data);
+      expect(extraCaption).toContain('0% interest');
+      expect(extraCaption).not.toContain('saves $0');
+    });
+
+    it('warns at $0/mo on Extra Impact when lump sums already exceed the prepayment cap', () => {
+      const overCapLump = analyzeMortgage({
+        country: 'UK',
+        mode: 'existing',
+        currentBalance: 250_000,
+        annualRate: 7,
+        amortizationYears: 20,
+        frequency: 'monthly',
+        annualLumpSum: 35_000,
+        startDate: '2026-01-01'
+      });
+      const data = computeInsights(overCapLump);
+      const tip0 = INSIGHT_CHARTS.extra.tooltip(0, overCapLump, data);
+      expect(tip0).toContain('penalty-free limit');
+    });
+
+    it('avoids contradictory Money Kept caption when payoff occurs within 5 years', () => {
+      const fastPayoff = analyzeMortgage({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 400_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        extraMonthly: 8_000,
+        startDate: '2026-01-01'
+      });
+      expect(fastPayoff.plan.numPayments).toBeLessThan(60);
+      const data = computeInsights(fastPayoff);
+      const caption = INSIGHT_CHARTS.kept.caption(fastPayoff, data);
+      expect(caption).toContain('By payoff');
+      expect(caption).toContain('in total');
+      expect(caption).not.toContain('— and by payoff');
+    });
+
+    it('interpolates baseline balance accurately for non-monthly plans at early periods', () => {
+      const weeklyAccel = analyzeMortgage({
+        country: 'CA',
+        homePrice: 770_000,
+        downPayment: 154_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        frequency: 'accelerated-weekly',
+        startDate: '2026-01-01'
+      });
+      const week1Row = weeklyAccel.plan.rows[0]!;
+      const baseAtWeek1 = baselineBalanceAtYears(weeklyAccel, week1Row.n / weeklyAccel.plan.periodsPerYear);
+      // Baseline balance at week 1 must be strictly higher than accelerated-weekly week 1 balance
+      // (previously snapping to month 1 made baseline appear lower than the accelerated plan).
+      expect(baseAtWeek1).toBeGreaterThan(week1Row.balance);
+      expect(baseAtWeek1).toBeLessThan(weeklyAccel.loanAmount);
+    });
+
+    it('handles beginning-of-year lump sums cleanly in Money Kept caption and Cost of Waiting example mode', () => {
+      // Zero lump sum with start timing still uses example mode for Cost of Waiting
+      const zeroStart = analyzeMortgage({
+        country: 'CA',
+        homePrice: 500_000,
+        downPayment: 100_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        annualLumpSum: 0,
+        lumpSumTiming: 'start',
+        startDate: '2026-01-01'
+      });
+      expect(computeInsights(zeroStart).waitingIsExample).toBe(true);
+
+      // Instant payoff on Payment #1 via beginning-of-year lump sum produces a clean Money Kept caption without "$0 ahead"
+      const day1Payoff = analyzeMortgage({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 100_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        annualLumpSum: 150_000,
+        lumpSumTiming: 'start',
+        startDate: '2026-01-01'
+      });
+      const data = computeInsights(day1Payoff);
+      const caption = INSIGHT_CHARTS.kept.caption(day1Payoff, data);
+      expect(caption).toContain('By payoff');
+      expect(caption).not.toContain('$0 ahead');
+    });
+  });
+});
+
+
+describe('Guaranteed return caption & Pinned balance interpolation', () => {
+  it('surfaces guaranteed tax-free and pre-tax equivalent return in Extra Impact caption when rate > 0', () => {
+    const ca5 = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25
+    });
+    const data = computeInsights(ca5);
+    const caption = INSIGHT_CHARTS.extra.caption(ca5, data);
+    expect(caption).toContain('5.06%');
+    expect(caption).toContain('tax-free return');
+    expect(caption).toContain('pre-tax');
+  });
+
+  it('interpolates arbitrary schedules for Pinned Plan A curves and exposes pinnedColor', () => {
+    const colors = getThemeColors();
+    expect(colors.pinnedColor).toBeTruthy();
+    expect(colors.cyanColor).toBeTruthy();
+
+    const planA = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25
+    });
+    expect(scheduleBalanceAtYears(planA.plan, planA.loanAmount, 0)).toBe(planA.loanAmount);
+    expect(scheduleBalanceAtYears(planA.plan, planA.loanAmount, 25)).toBe(0);
+    const mid = scheduleBalanceAtYears(planA.plan, planA.loanAmount, 12.5);
+    expect(mid).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(planA.loanAmount);
+  });
+});

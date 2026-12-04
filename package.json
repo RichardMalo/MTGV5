@@ -1,0 +1,24 @@
+{
+  "name": "truemortgage",
+  "version": "5.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TrueMortgage — a simple, private mortgage calculator",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.4.5",
+    "vitest": "^4.1.12"
+  }
+}

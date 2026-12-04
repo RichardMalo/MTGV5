@@ -1,0 +1,304 @@
+/**
+ * Display formatting, currency input parsing/masking, CSV export, and Executive Brief helpers.
+ */
+
+import { Analysis, Country } from './types.js';
+import { FREQUENCIES, REGIONS } from './regions.js';
+
+const moneyFormatters = new Map<string, Intl.NumberFormat>();
+const monthYearFormatters = new Map<Country, Intl.DateTimeFormat>();
+const shortMonthFormatters = new Map<Country, Intl.DateTimeFormat>();
+const shortMonthDayFormatters = new Map<Country, Intl.DateTimeFormat>();
+
+const getMoneyFormatter = (country: Country, cents: boolean): Intl.NumberFormat => {
+  const key = `${country}:${cents ? 2 : 0}`;
+  let fmt = moneyFormatters.get(key);
+  if (!fmt) {
+    const r = REGIONS[country];
+    fmt = new Intl.NumberFormat(r.locale, {
+      style: 'currency',
+      currency: r.currency,
+      minimumFractionDigits: cents ? 2 : 0,
+      maximumFractionDigits: cents ? 2 : 0
+    });
+    moneyFormatters.set(key, fmt);
+  }
+  return fmt;
+};
+
+export const formatMoney = (amount: number, country: Country, cents = false): string =>
+  getMoneyFormatter(country, cents).format(Number.isFinite(amount) ? amount : 0);
+
+export const formatMonthYear = (date: Date | null, country: Country): string => {
+  if (!date) return '—';
+  let fmt = monthYearFormatters.get(country);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(REGIONS[country].locale, { month: 'short', year: 'numeric' });
+    monthYearFormatters.set(country, fmt);
+  }
+  return fmt.format(date);
+};
+
+export const formatShortDate = (date: Date, country: Country, includeDay = false): string => {
+  const map = includeDay ? shortMonthDayFormatters : shortMonthFormatters;
+  let fmt = map.get(country);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(
+      REGIONS[country].locale,
+      includeDay ? { month: 'short', day: 'numeric' } : { month: 'short' }
+    );
+    map.set(country, fmt);
+  }
+  return fmt.format(date);
+};
+
+export const formatDuration = (totalMonths: number): string => {
+  const m = Math.max(0, Math.round(totalMonths));
+  const y = Math.floor(m / 12);
+  const r = m % 12;
+  const parts: string[] = [];
+  if (y) parts.push(`${y} yr${y === 1 ? '' : 's'}`);
+  if (r || !y) parts.push(`${r} mo${r === 1 ? '' : 's'}`);
+  return parts.join(' ');
+};
+
+export const isoDate = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Parses a possibly comma- or currency-formatted numeric string into a finite number (or NaN). */
+export const parseCurrencyInput = (raw: string): number => {
+  const cleaned = raw.replace(/[^0-9.-]/g, '');
+  if (!cleaned || cleaned === '-' || cleaned === '.' || cleaned === '-.') return NaN;
+  const n = parseFloat(cleaned);
+  return Number.isFinite(n) ? n : NaN;
+};
+
+/** Formats a finite number with thousand separators for display inside currency text inputs. */
+export const formatCurrencyInput = (value: number, maxDecimals = 2): string => {
+  if (!Number.isFinite(value)) return '';
+  const rounded = Math.round(value * Math.pow(10, maxDecimals)) / Math.pow(10, maxDecimals);
+  const isNeg = rounded < 0;
+  const abs = Math.abs(rounded);
+  const [intPart, decPart] = String(abs).split('.');
+  const formattedInt = (intPart || '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `${isNeg ? '-' : ''}${formattedInt}${decPart !== undefined ? `.${decPart}` : ''}`;
+};
+
+/**
+ * Formats a live-typed currency string with thousand separators while preserving the user's
+ * caret position and allowing in-progress decimal typing (e.g. "3,287." or "3,287.50").
+ */
+export const formatLiveCurrencyInput = (
+  raw: string,
+  caretPos: number,
+  maxDecimals = 2
+): { value: string; caret: number } => {
+  const clampedCaret = Math.max(0, Math.min(raw.length, caretPos));
+  // Count significant characters (digits and first decimal point) before the caret
+  let sigBeforeCaret = 0;
+  let seenDotBefore = false;
+  for (let i = 0; i < clampedCaret; i++) {
+    const ch = raw[i]!;
+    if (ch >= '0' && ch <= '9') {
+      sigBeforeCaret++;
+    } else if (ch === '.' && !seenDotBefore && maxDecimals > 0) {
+      sigBeforeCaret++;
+      seenDotBefore = true;
+    }
+  }
+
+  // Strip everything except digits and the first decimal point
+  let intDigits = '';
+  let decDigits = '';
+  let hasDot = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (ch >= '0' && ch <= '9') {
+      if (hasDot) {
+        if (decDigits.length < maxDecimals) decDigits += ch;
+      } else {
+        intDigits += ch;
+      }
+    } else if (ch === '.' && !hasDot && maxDecimals > 0) {
+      hasDot = true;
+    }
+  }
+
+  if (!intDigits && !hasDot) {
+    return { value: '', caret: 0 };
+  }
+
+  // Normalize leading zeros on integer part (keep a single '0' if all zeros or before decimal)
+  const strippedLeadingZeros = intDigits.replace(/^0+(?=\d)/, '');
+  const zerosRemoved = intDigits.length - strippedLeadingZeros.length;
+  const normalizedInt = strippedLeadingZeros || (hasDot ? '0' : '');
+  const adjustedSigBefore = Math.max(0, sigBeforeCaret - Math.min(zerosRemoved, sigBeforeCaret));
+
+  const formattedInt = normalizedInt.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const formatted = hasDot ? `${formattedInt}.${decDigits}` : formattedInt;
+
+  // Map significant-char index back into formatted string index
+  let nextCaret = formatted.length;
+  if (adjustedSigBefore === 0) {
+    nextCaret = 0;
+  } else {
+    let seen = 0;
+    for (let i = 0; i < formatted.length; i++) {
+      const ch = formatted[i]!;
+      if ((ch >= '0' && ch <= '9') || ch === '.') {
+        seen++;
+        if (seen === adjustedSigBefore) {
+          nextCaret = i + 1;
+          break;
+        }
+      }
+    }
+  }
+
+  return { value: formatted, caret: nextCaret };
+};
+
+/** Formats a signed money delta with typographic minus sign (e.g. "−$184/mo", "+$120/mo"). */
+export const formatSignedMoney = (
+  delta: number,
+  country: Country,
+  cents = false,
+  suffix = ''
+): string => {
+  const abs = Math.abs(delta);
+  const sign = delta < 0 ? '−' : '+';
+  return `${sign}${formatMoney(abs, country, cents)}${suffix}`;
+};
+
+/** Generates a descriptive CSV filename (e.g. "truemortgage-CA-616k-5pct.csv"). */
+export const buildCsvFilename = (a: Analysis): string => {
+  const c = a.inputs.country;
+  const loan = Math.max(0, a.loanAmount);
+  let loanSlug: string;
+  if (loan >= 999_500) {
+    const m = Math.round((loan / 1_000_000) * 10) / 10;
+    loanSlug = `${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}M`;
+  } else if (loan >= 1_000) {
+    loanSlug = `${Math.round(loan / 1_000)}k`;
+  } else {
+    loanSlug = String(Math.round(loan));
+  }
+  const rateNum = Math.round(a.inputs.annualRate * 100) / 100;
+  const rateSlug = `${rateNum}pct`;
+  return `truemortgage-${c}-${loanSlug}-${rateSlug}.csv`;
+};
+
+/** Builds the full payment-by-payment CSV including cumulative interest and cumulative principal/equity. */
+export const buildScheduleCsv = (a: Analysis): string => {
+  const lines = [
+    'Payment #,Date,Payment,Interest,Principal,Extra,Balance,Cumulative Interest,Cumulative Principal / Equity'
+  ];
+  let cumInterest = 0;
+  let cumPrincipal = 0;
+  for (const r of a.plan.rows) {
+    cumInterest += r.interest;
+    cumPrincipal += r.principal + r.extra;
+    lines.push(
+      [
+        r.n,
+        isoDate(r.date),
+        (r.scheduled + r.extra).toFixed(2),
+        r.interest.toFixed(2),
+        r.principal.toFixed(2),
+        r.extra.toFixed(2),
+        r.balance.toFixed(2),
+        cumInterest.toFixed(2),
+        cumPrincipal.toFixed(2)
+      ].join(',')
+    );
+  }
+  return lines.join('\n');
+};
+
+/**
+ * Generates a crisp, human-readable executive brief suitable for pasting into email, SMS,
+ * or messaging a partner, realtor, or mortgage broker.
+ */
+export const buildExecutiveSummary = (
+  a: Analysis,
+  pinned?: Analysis | null,
+  renewalSummary?: { termYears: number; balanceAtTerm: number; shockRate: number; renewalMonthly: number } | null
+): string => {
+  const inp = a.inputs;
+  const c = inp.country;
+  const region = REGIONS[c];
+  const money = (x: number, cents = false) => formatMoney(x, c, cents);
+  const lines: string[] = [];
+
+  lines.push(`TrueMortgage — Executive Summary (${region.name})`);
+  if (inp.mode === 'purchase') {
+    const downPct = inp.homePrice > 0 ? ((inp.downPayment / inp.homePrice) * 100).toFixed(1) : '0.0';
+    const ltv = inp.homePrice > 0 ? (((inp.homePrice - inp.downPayment) / inp.homePrice) * 100).toFixed(1) : '0.0';
+    lines.push(
+      `Home Price: ${money(inp.homePrice)} | Down Payment: ${money(inp.downPayment)} (${downPct}%, ${ltv}% LTV)`
+    );
+  } else {
+    lines.push(`Current Balance: ${money(inp.currentBalance)}`);
+  }
+
+  const termLabel = inp.termYears > 0 ? ` | ${inp.termYears}-Yr Term` : '';
+  lines.push(
+    `Loan: ${money(a.loanAmount)} | Rate: ${inp.annualRate}% (${region.compounding}) | ${inp.amortizationYears} yrs${termLabel} | ${FREQUENCIES[inp.frequency].label}`
+  );
+
+  const freqNoun = FREQUENCIES[inp.frequency].noun;
+  const eqNote = inp.frequency !== 'monthly' ? ` (≈ ${money(a.monthlyEquivalent)}/mo)` : '';
+  lines.push(`Payment: ${money(a.plan.regularPayment, true)} ${freqNoun}${eqNote}`);
+
+  const perDollar = a.loanAmount > 0 ? (a.loanAmount + a.plan.totalInterest) / a.loanAmount : 0;
+  lines.push(
+    `Total Interest: ${money(a.plan.totalInterest)} (${money(perDollar, true)} repaid per ${money(1)} borrowed)`
+  );
+  lines.push(
+    `Mortgage-Free: ${formatMonthYear(a.plan.payoffDate, c)} (${formatDuration((a.plan.numPayments * 12) / a.plan.periodsPerYear)})`
+  );
+
+  if (a.hasStrategy && (a.interestSaved >= 1 || a.monthsSaved > 0)) {
+    const parts: string[] = [];
+    if (a.interestSaved >= 1) parts.push(`${money(a.interestSaved)} interest saved`);
+    if (a.monthsSaved > 0) parts.push(`${formatDuration(a.monthsSaved)} sooner`);
+    const earStr = inp.annualRate > 0 ? ` · ${a.effectiveAnnualRate.toFixed(2)}% guaranteed tax-free return` : '';
+    lines.push(`Prepayment Impact: ${parts.join(', ')}${earStr}`);
+  }
+
+  if (c === 'AU' && inp.offsetBalance > 0) {
+    lines.push(`Offset Account: ${money(inp.offsetBalance)}`);
+  }
+
+  if (inp.oneTimeLumpSum > 0) {
+    const dt = inp.oneTimeLumpSumDate || inp.startDate;
+    lines.push(`One-Time Lump Sum: ${money(inp.oneTimeLumpSum)} (${dt})`);
+  }
+
+  if (renewalSummary) {
+    lines.push(
+      `Year-${renewalSummary.termYears} Renewal: ${money(renewalSummary.balanceAtTerm)} remaining (at ${renewalSummary.shockRate.toFixed(2)}%: ${money(renewalSummary.renewalMonthly)}/mo)`
+    );
+  }
+
+  if (Math.abs(a.monthlyHousingCost - a.monthlyEquivalent) >= 1) {
+    lines.push(`Est. Monthly Housing Cost: ${money(a.monthlyHousingCost)}/mo`);
+  }
+
+  if (pinned && pinned.loanAmount > 0) {
+    const pmtDiff = a.monthlyEquivalent - pinned.monthlyEquivalent;
+    const intDiff = a.plan.totalInterest - pinned.plan.totalInterest;
+    const curMonths = (a.plan.numPayments * 12) / a.plan.periodsPerYear;
+    const pinMonths = (pinned.plan.numPayments * 12) / pinned.plan.periodsPerYear;
+    const moDiff = Math.round(curMonths - pinMonths);
+    const cmp: string[] = [];
+    if (Math.abs(pmtDiff) >= 1) cmp.push(formatSignedMoney(pmtDiff, c, false, '/mo'));
+    if (Math.abs(intDiff) >= 1) cmp.push(`${formatSignedMoney(intDiff, c, false)} interest`);
+    if (moDiff !== 0) cmp.push(`${formatDuration(Math.abs(moDiff))} ${moDiff < 0 ? 'sooner' : 'later'}`);
+    if (cmp.length > 0) {
+      lines.push(`vs. Pinned Plan A: ${cmp.join(', ')}`);
+    }
+  }
+
+  return lines.join('\n');
+};

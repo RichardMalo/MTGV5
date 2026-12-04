@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://richardmalo.github.io/MortgageV4/sitemap.xml

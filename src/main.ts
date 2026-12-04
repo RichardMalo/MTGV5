@@ -1,0 +1,2176 @@
+/**
+ * TrueMortgage — UI controller.
+ * One form in, one analysis out. All math lives in ./core/mortgage.ts & ./core/scenarios.ts.
+ */
+
+import {
+  addMonthsClamped,
+  analyzeMortgage,
+  canadianMinimumDown,
+  clamp,
+  computeBasePayment,
+  equivalentPreTaxRange,
+  parseDate,
+  parseUrlInputs,
+  round2,
+  sanitizeInputs,
+  serializeUrlInputs
+} from './core/mortgage.js';
+import { DEFAULT_INPUTS, FREQUENCIES, REGIONS, defaultStartDate } from './core/regions.js';
+import {
+  buildCsvFilename,
+  buildExecutiveSummary,
+  buildScheduleCsv,
+  formatCurrencyInput,
+  formatDuration,
+  formatLiveCurrencyInput,
+  formatMoney,
+  formatMonthYear,
+  formatShortDate,
+  formatSignedMoney,
+  parseCurrencyInput
+} from './core/format.js';
+import {
+  GoalSeekResult,
+  MilestoneData,
+  RenewalStressResult,
+  StrategyInputs,
+  buildMilestones,
+  compareAnalyses,
+  computeRenewalStressTest,
+  extractStrategyInputs,
+  scheduleMonths,
+  solveExtraForTarget
+} from './core/scenarios.js';
+import { Analysis, Country, LumpSumTiming, MortgageInputs, NoteAction } from './core/types.js';
+import { MortgageChartsManager, formatCompactMoney, setPrintLightMode } from './charts/mortgage-charts.js';
+import { prefersReducedMotion } from './charts/chart-utils.js';
+
+const STORAGE_KEY = 'truemortgage:v5.1';
+const PINNED_STORAGE_KEY = 'truemortgage:pinned:v5.1';
+const THEME_KEY = 'truemortgage:theme';
+const TEXT_KEYS = new Set<keyof MortgageInputs>(['country', 'mode', 'frequency', 'startDate', 'oneTimeLumpSumDate']);
+const STRATEGY_KEYS: Array<keyof MortgageInputs> = [
+  'frequency',
+  'extraMonthly',
+  'annualLumpSum',
+  'lumpSumTiming',
+  'oneTimeLumpSum',
+  'oneTimeLumpSumDate',
+  'offsetBalance',
+  'paymentIncreaseEnabled',
+  'customPayment'
+];
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+// ---------- state & url serialization ----------
+
+/** Parses URL search params into Partial<MortgageInputs> if present. */
+const loadFromUrl = (): Partial<MortgageInputs> | null => {
+  if (typeof window === 'undefined' || !window.location.search) return null;
+  return parseUrlInputs(window.location.search);
+};
+
+const clearUrlQueryIfPresent = () => {
+  if (typeof window !== 'undefined' && window.location.search) {
+    window.history.replaceState(null, '', window.location.pathname);
+  }
+};
+
+const loadState = (): MortgageInputs => {
+  const urlState = loadFromUrl();
+  if (urlState) {
+    // Allow country-aware defaultTermYears when URL specifies country without explicit term
+    const baseSeed: Partial<MortgageInputs> = { ...DEFAULT_INPUTS, startDate: defaultStartDate(), ...urlState };
+    if (urlState.country && urlState.termYears === undefined) {
+      delete baseSeed.termYears;
+    }
+    return sanitizeInputs(baseSeed);
+  }
+
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return sanitizeInputs(JSON.parse(raw));
+  } catch {
+    /* ignore corrupt storage */
+  }
+  return { ...DEFAULT_INPUTS, startDate: defaultStartDate() };
+};
+
+const loadPinnedState = (): MortgageInputs | null => {
+  try {
+    const raw = localStorage.getItem(PINNED_STORAGE_KEY);
+    if (raw) return sanitizeInputs(JSON.parse(raw));
+  } catch {
+    /* ignore corrupt storage */
+  }
+  return null;
+};
+
+const savePinnedState = () => {
+  try {
+    if (pinnedState) {
+      localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(pinnedState));
+    } else {
+      localStorage.removeItem(PINNED_STORAGE_KEY);
+    }
+  } catch {
+    /* storage unavailable */
+  }
+};
+
+const computeRatioFromState = (s: MortgageInputs): number => {
+  if (!s.paymentIncreaseEnabled || !s.customPayment) return 1;
+  const a = computeBasePayment(s);
+  return a.basePayment > 0 && s.customPayment >= a.basePayment
+    ? clamp(s.customPayment / a.basePayment, 1, 2)
+    : 1;
+};
+
+let state: MortgageInputs = loadState();
+let pinnedState: MortgageInputs | null = loadPinnedState();
+let pinnedAnalysis: Analysis | null = pinnedState ? analyzeMortgage(pinnedState) : null;
+let paymentIncreaseRatio: number = computeRatioFromState(state);
+let entryStrategy: StrategyInputs = extractStrategyInputs(state);
+let entryPaymentIncreaseRatio: number = paymentIncreaseRatio;
+let scheduleView: 'yearly' | 'monthly' = 'yearly';
+let lastRenderedTheadView: 'yearly' | 'monthly' | null = null;
+let lastVisibilityKey = '';
+let lastAnalysis: Analysis | null = null;
+let lastMilestones: MilestoneData[] = [];
+let lastNoteActions: Array<NoteAction | undefined> = [];
+let lastRenewalResult: RenewalStressResult | null = null;
+let renewalShockOffset: number | null = 1; // default +1% stress test
+let customRenewalRate: number | null = null;
+let goalSeekerOpen = false;
+let goalTargetMonths = Math.max(12, Math.min(180, Math.round(state.amortizationYears * 6)));
+let lastGoalResult: GoalSeekResult | null = null;
+let scheduleDirty = false;
+let chartsManager: MortgageChartsManager | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let srAnnounceTimer: ReturnType<typeof setTimeout> | undefined;
+
+// Cached static DOM collections (populated on first query after DOMContentLoaded)
+let downPctPills: HTMLButtonElement[] | null = null;
+let amortPills: HTMLButtonElement[] | null = null;
+let termPills: HTMLButtonElement[] | null = null;
+let renewalShockPills: HTMLButtonElement[] | null = null;
+let goalPresetPills: HTMLButtonElement[] | null = null;
+let formKeyControls: Array<HTMLInputElement | HTMLSelectElement> | null = null;
+let visibilityEls: HTMLElement[] | null = null;
+let segButtons: HTMLButtonElement[] | null = null;
+let lumpTimingButtons: HTMLButtonElement[] | null = null;
+let currencyEls: HTMLElement[] | null = null;
+let taxLabelEls: HTMLElement[] | null = null;
+let feesLabelEls: HTMLElement[] | null = null;
+let scheduleSwitchBtns: HTMLButtonElement[] | null = null;
+
+const getDownPctPills = () =>
+  (downPctPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-down-pct]')));
+const getAmortPills = () =>
+  (amortPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-amort]')));
+const getTermPills = () =>
+  (termPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-term]')));
+const getRenewalShockPills = () =>
+  (renewalShockPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-shock]')));
+const getGoalPresetPills = () =>
+  (goalPresetPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-goal-years]')));
+const getFormKeyControls = () =>
+  (formKeyControls ??= Array.from(document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-key]')));
+const getVisibilityEls = () =>
+  (visibilityEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-show], [data-show-country]')));
+const getSegButtons = () =>
+  (segButtons ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-mode]')));
+const getLumpTimingButtons = () =>
+  (lumpTimingButtons ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-lump-timing]')));
+const getCurrencyEls = () =>
+  (currencyEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-currency]')));
+const getTaxLabelEls = () =>
+  (taxLabelEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-label="tax"]')));
+const getFeesLabelEls = () =>
+  (feesLabelEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-label="fees"]')));
+const getScheduleSwitchBtns = () =>
+  (scheduleSwitchBtns ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.schedule-switch-btn')));
+
+const save = () => {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      /* storage unavailable (private mode) */
+    }
+  }, 250);
+};
+
+const triggerKineticPulse = () => {
+  if (prefersReducedMotion()) return;
+  for (const id of ['out-payment', 'out-payoff']) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.classList.remove('kinetic-pulse');
+    void el.offsetWidth;
+    el.classList.add('kinetic-pulse');
+  }
+};
+
+const update = (
+  patch: Partial<MortgageInputs>,
+  preserveEntryStrategy = false,
+  explicitRatio?: number,
+  forceInputs = false
+) => {
+  state = { ...state, ...patch };
+  if (explicitRatio !== undefined) {
+    paymentIncreaseRatio = clamp(explicitRatio, 1, 2);
+  } else if ('customPayment' in patch) {
+    const prelim = computeBasePayment(state);
+    if (state.paymentIncreaseEnabled && prelim.basePayment > 0 && state.customPayment) {
+      paymentIncreaseRatio = clamp(state.customPayment / prelim.basePayment, 1, 2);
+    } else {
+      paymentIncreaseRatio = 1;
+    }
+  } else if (state.paymentIncreaseEnabled) {
+    const prelim = computeBasePayment(state);
+    if (prelim.basePayment > 0) {
+      state.customPayment = round2(
+        clamp(prelim.basePayment * paymentIncreaseRatio, prelim.basePayment, prelim.maxPayment)
+      );
+    }
+  }
+  const hasStrategyKey = STRATEGY_KEYS.some((k) => k in patch);
+  if (!hasStrategyKey && entryStrategy.paymentIncreaseEnabled) {
+    const entryPrelim = computeBasePayment({ ...state, ...entryStrategy });
+    if (entryPrelim.basePayment > 0) {
+      entryStrategy.customPayment = round2(
+        clamp(entryPrelim.basePayment * entryPaymentIncreaseRatio, entryPrelim.basePayment, entryPrelim.maxPayment)
+      );
+    }
+  }
+  if (!preserveEntryStrategy && hasStrategyKey) {
+    entryStrategy = extractStrategyInputs(sanitizeInputs(state));
+    entryPaymentIncreaseRatio = paymentIncreaseRatio;
+  }
+  clearUrlQueryIfPresent();
+  save();
+  render(forceInputs);
+};
+
+// ---------- theme management ----------
+
+const initTheme = () => {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === 'dark' || saved === 'light') {
+      document.documentElement.setAttribute('data-theme', saved);
+    } else {
+      document.documentElement.removeAttribute('data-theme');
+    }
+  } catch {
+    /* ignore */
+  }
+};
+
+const toggleTheme = () => {
+  const current = document.documentElement.getAttribute('data-theme');
+  const isDark = current === 'dark' || (!current && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const next = isDark ? 'light' : 'dark';
+
+  document.documentElement.setAttribute('data-theme', next);
+  try {
+    localStorage.setItem(THEME_KEY, next);
+  } catch {
+    /* ignore */
+  }
+
+  chartsManager?.drawAll();
+};
+
+// ---------- toast notifications ----------
+
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+const showToast = (
+  message: string,
+  options?: { actionLabel?: string; onAction?: () => void }
+) => {
+  const toast = $('toast');
+  if (!toast) return;
+
+  clearTimeout(toastTimer);
+  const hasAction = Boolean(options?.actionLabel && options?.onAction);
+  toast.innerHTML = `<span class="toast-msg">${escapeHtml(message)}</span>`;
+  toast.classList.toggle('has-action', hasAction);
+
+  if (hasAction && options?.actionLabel && options?.onAction) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action';
+    btn.textContent = options.actionLabel;
+    btn.addEventListener('click', () => {
+      clearTimeout(toastTimer);
+      toast.hidden = true;
+      toast.classList.remove('has-action');
+      options.onAction?.();
+    });
+    toast.appendChild(btn);
+  }
+
+  toast.hidden = false;
+
+  toastTimer = setTimeout(() => {
+    toast.hidden = true;
+    toast.classList.remove('has-action');
+  }, hasAction ? 5200 : 2800);
+};
+
+// ---------- form & slider sync ----------
+
+const currencySymbolCache = new Map<Country, string>();
+
+const currencySymbol = (country: Country) => {
+  const cached = currencySymbolCache.get(country);
+  if (cached !== undefined) return cached;
+  const r = REGIONS[country];
+  const part = new Intl.NumberFormat(r.locale, { style: 'currency', currency: r.currency })
+    .formatToParts(0)
+    .find((p) => p.type === 'currency');
+  const sym = part?.value.replace(/[A-Z]/g, '') || '$';
+  currencySymbolCache.set(country, sym);
+  return sym;
+};
+
+const setField = (el: HTMLInputElement | HTMLSelectElement, value: string, force = false) => {
+  if ((force || document.activeElement !== el) && el.value !== value) el.value = value;
+};
+
+const fmtNum = (n: number) => (Number.isFinite(n) ? String(Math.round(n * 1e4) / 1e4) : '');
+
+const isCurrencyInput = (el: HTMLElement): boolean => el.dataset.format === 'currency';
+
+const formatForControl = (el: HTMLInputElement | HTMLSelectElement, v: unknown): string => {
+  if (typeof v !== 'number') return String(v ?? '');
+  if (v === 0 && el.getAttribute('placeholder') === '0') return '';
+  return isCurrencyInput(el) ? formatCurrencyInput(v) : fmtNum(v);
+};
+
+const syncSlider = (el: HTMLInputElement | null, val: number, min: number, max: number) => {
+  if (!el) return;
+  if (Number(el.min) !== min) el.min = String(min);
+  if (Number(el.max) !== max) el.max = String(max);
+  const clamped = clamp(Number.isFinite(val) ? val : min, min, max);
+  if (document.activeElement !== el) {
+    el.value = String(clamped);
+  }
+  const pct = max > min ? ((clamped - min) / (max - min)) * 100 : 0;
+  el.style.setProperty('--slider-pct', `${pct.toFixed(1)}%`);
+};
+
+const syncDownPct = (force = false) => {
+  const pct = state.homePrice > 0 ? (state.downPayment / state.homePrice) * 100 : 0;
+  const rounded = Math.round(pct * 100) / 100;
+  setField($<HTMLInputElement>('in-down-pct'), fmtNum(rounded), force);
+  syncSlider($<HTMLInputElement>('slider-down-pct'), rounded, 5, 50);
+
+  for (const pill of getDownPctPills()) {
+    const pVal = parseFloat(pill.dataset.downPct || '0');
+    pill.classList.toggle('active', Math.abs(rounded - pVal) < 0.2);
+  }
+};
+
+const syncAmortPills = () => {
+  for (const pill of getAmortPills()) {
+    const yVal = parseInt(pill.dataset.amort || '0', 10);
+    pill.classList.toggle('active', state.amortizationYears === yVal);
+  }
+};
+
+const syncTermPills = () => {
+  for (const pill of getTermPills()) {
+    const tVal = parseInt(pill.dataset.term || '0', 10);
+    pill.classList.toggle('active', state.termYears === tVal);
+  }
+};
+
+/** Writes state into every form control (skipping the one being typed in unless forced). */
+const syncForm = (force = false) => {
+  for (const el of getFormKeyControls()) {
+    const key = el.dataset.key as keyof MortgageInputs;
+    const v = state[key];
+    setField(el, formatForControl(el, v), force);
+  }
+  syncDownPct(force);
+  syncAmortPills();
+  syncTermPills();
+  syncSlider($<HTMLInputElement>('slider-rate'), state.annualRate, 1, 12);
+};
+
+/** Automatically opens the Optional Housing Costs section when non-zero housing costs are present in state. */
+const syncCostsSectionOpen = () => {
+  const hasCustomCosts =
+    state.propertyTaxYearly > 0 ||
+    state.homeInsuranceYearly > 0 ||
+    state.feesMonthly > 0 ||
+    (state.country === 'US' && state.mode === 'purchase' && state.pmiRate !== DEFAULT_INPUTS.pmiRate);
+  if (hasCustomCosts) {
+    const costsSection = $<HTMLDetailsElement>('costs-section');
+    if (costsSection) costsSection.open = true;
+  }
+};
+
+/** Shows/hides mode- and country-specific fields and localises labels. */
+const syncVisibility = () => {
+  const visKey = `${state.country}|${state.mode}|${state.frequency}|${state.lumpSumTiming}`;
+  if (visKey === lastVisibilityKey) return;
+  lastVisibilityKey = visKey;
+
+  const region = REGIONS[state.country];
+  for (const el of getVisibilityEls()) {
+    const modeOk = !el.dataset.show || el.dataset.show === state.mode;
+    const countryOk = !el.dataset.showCountry || el.dataset.showCountry === state.country;
+    el.hidden = !(modeOk && countryOk);
+  }
+  for (const b of getSegButtons()) {
+    const active = b.dataset.mode === state.mode;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-checked', String(active));
+  }
+  for (const b of getLumpTimingButtons()) {
+    const active = b.dataset.lumpTiming === state.lumpSumTiming;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-checked', String(active));
+  }
+  const lumpHintEl = $('lump-sum-hint');
+  if (lumpHintEl) {
+    lumpHintEl.textContent =
+      state.lumpSumTiming === 'start'
+        ? 'Extra payments go straight to principal. The yearly lump sum is applied at the beginning of each loan year (starting on your first payment).'
+        : 'Extra payments go straight to principal. The yearly lump sum is applied at the end of each loan year (on each loan anniversary).';
+  }
+  const symbol = currencySymbol(state.country);
+  for (const el of getCurrencyEls()) el.textContent = symbol;
+  for (const el of getTaxLabelEls()) el.textContent = region.propertyTaxLabel;
+  for (const el of getFeesLabelEls()) el.textContent = region.feesLabel;
+
+  const hints: string[] = [];
+  if (region.compounding === 'semi-annual') {
+    hints.push('Canadian fixed rates compound semi-annually — applied automatically.');
+  }
+  if (state.frequency.startsWith('accelerated')) {
+    hints.push(
+      'Accelerated = your monthly payment split in ' +
+        (state.frequency === 'accelerated-weekly' ? '4' : '2') +
+        ', which adds roughly one extra monthly payment per year.'
+    );
+  }
+  $('compounding-hint').textContent = hints.join(' ');
+};
+
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
+
+let milestoneHighlightTimer: ReturnType<typeof setTimeout> | undefined;
+let highlightedRow: HTMLElement | null = null;
+
+const scrollToMilestone = (targetYear: number, targetMonth: number) => {
+  const details = document.querySelector<HTMLDetailsElement>('details.schedule');
+  if (details && !details.open) {
+    details.open = true;
+  }
+  if (scheduleDirty && lastAnalysis) {
+    renderScheduleRows(lastAnalysis, lastMilestones);
+    scheduleDirty = false;
+  }
+
+  const isMonthly = scheduleView === 'monthly';
+  const targetRow = isMonthly
+    ? document.getElementById(`schedule-row-month-${targetMonth}`)
+    : document.getElementById(`schedule-row-year-${targetYear}`);
+
+  if (targetRow) {
+    clearTimeout(milestoneHighlightTimer);
+    if (highlightedRow && highlightedRow !== targetRow) {
+      highlightedRow.classList.remove('milestone-row-highlight');
+    }
+    targetRow.scrollIntoView({
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      block: 'center'
+    });
+    targetRow.classList.remove('milestone-row-highlight');
+    void targetRow.offsetWidth; // Force DOM reflow to re-trigger CSS pulse
+    targetRow.classList.add('milestone-row-highlight');
+    highlightedRow = targetRow;
+    milestoneHighlightTimer = setTimeout(() => {
+      targetRow.classList.remove('milestone-row-highlight');
+      if (highlightedRow === targetRow) highlightedRow = null;
+    }, 2400);
+  }
+};
+
+const renderMilestonesShowcase = (milestones: MilestoneData[]) => {
+  const container = $('milestones-showcase');
+  const wrap = $('milestones-showcase-wrap');
+  const countEl = $('milestones-count');
+  if (!container || !wrap) return;
+
+  if (milestones.length === 0) {
+    wrap.hidden = true;
+    return;
+  }
+  wrap.hidden = false;
+  if (countEl) {
+    countEl.textContent = `${milestones.length} Landmark${milestones.length === 1 ? '' : 's'}`;
+  }
+  container.style.setProperty('--milestone-cols', String(Math.max(1, milestones.length)));
+  container.dataset.cols = String(milestones.length);
+  const isMonthly = scheduleView === 'monthly';
+
+  container.innerHTML = milestones
+    .map(
+      (m) => `
+    <div class="milestone-card milestone-card-${m.key}" data-milestone="${m.key}" data-year="${m.year}" data-month="${m.monthIndex}" role="button" tabindex="0" aria-label="${escapeHtml(m.title)} milestone in Year ${m.year}">
+      <div class="milestone-card-top">
+        <span class="milestone-tag ${m.pillClass}">
+          <span class="milestone-tag-glyph" aria-hidden="true">${m.icon}</span>
+          <span class="milestone-tag-label">${escapeHtml(m.title)}</span>
+        </span>
+        <span class="milestone-card-target">${isMonthly ? `#${m.monthIndex}` : `Yr ${m.year}`}</span>
+      </div>
+      <div class="milestone-card-date">${escapeHtml(m.dateStr)}</div>
+      <div class="milestone-card-metric">
+        <span class="metric-main">${escapeHtml(m.mainMetric)}</span>
+        <span class="metric-sub">${escapeHtml(m.subMetric)}</span>
+      </div>
+      <div class="milestone-card-desc" title="${escapeHtml(m.descText)}">${escapeHtml(m.descText)}</div>
+      <div class="milestone-card-foot">
+        <span class="milestone-card-action">View in schedule</span>
+        <span class="milestone-card-arrow" aria-hidden="true">↓</span>
+      </div>
+    </div>`
+    )
+    .join('');
+};
+
+const syncHeroChips = (currentVal: number, baseVal: number, maxVal: number) => {
+  const chips: Array<[string, number]> = [
+    ['chip-base', baseVal],
+    ['chip-plus-10', Math.min(maxVal, round2(baseVal * 1.1))],
+    ['chip-plus-25', Math.min(maxVal, round2(baseVal * 1.25))],
+    ['chip-double', maxVal]
+  ];
+  for (const [id, target] of chips) {
+    const el = $<HTMLButtonElement>(id);
+    if (el) {
+      const active = baseVal > 0 && Math.abs(currentVal - target) < 0.05;
+      el.classList.toggle('active', active);
+      el.setAttribute('aria-pressed', String(active));
+    }
+  }
+};
+
+// ---------- Pin & Compare rendering ----------
+
+const setDeltaBadge = (
+  el: HTMLElement | null,
+  text: string | null,
+  tone: 'better' | 'worse' | 'neutral'
+) => {
+  if (!el) return;
+  if (!text) {
+    el.hidden = true;
+    el.textContent = '';
+    el.classList.remove('better', 'worse', 'neutral');
+    return;
+  }
+  el.hidden = false;
+  el.textContent = text;
+  el.classList.remove('better', 'worse', 'neutral');
+  el.classList.add(tone);
+};
+
+const renderPinnedComparison = (a: Analysis, hasLoan: boolean) => {
+  const pinBtn = $('btn-pin');
+  const pinText = $('btn-pin-text');
+  const pinnedBar = $('pinned-bar');
+  const heroDeltaRow = $('hero-delta-row');
+  const isPinned = Boolean(pinnedAnalysis && pinnedAnalysis.loanAmount > 0);
+
+  if (pinBtn) {
+    pinBtn.classList.toggle('is-pinned', isPinned);
+    pinBtn.setAttribute('aria-pressed', String(isPinned));
+    pinBtn.title = isPinned ? 'Unpin Plan A comparison' : 'Pin current plan as Plan A to compare against changes';
+  }
+  if (pinText) {
+    pinText.textContent = isPinned ? 'Pinned · Clear' : 'Pin to compare';
+  }
+
+  if (!isPinned || !pinnedAnalysis || !hasLoan) {
+    if (pinnedBar) pinnedBar.hidden = true;
+    if (heroDeltaRow) heroDeltaRow.hidden = true;
+    setDeltaBadge($('delta-payment'), null, 'neutral');
+    setDeltaBadge($('delta-housing'), null, 'neutral');
+    setDeltaBadge($('delta-loan'), null, 'neutral');
+    setDeltaBadge($('delta-interest'), null, 'neutral');
+    setDeltaBadge($('delta-payoff'), null, 'neutral');
+    return;
+  }
+
+  const p = pinnedAnalysis;
+  const c = a.inputs.country;
+  const delta = compareAnalyses(a, p);
+
+  if (pinnedBar) {
+    pinnedBar.hidden = false;
+    const metaEl = $('pinned-bar-meta');
+    if (metaEl) {
+      const countryPrefix = p.inputs.country !== c ? `${p.inputs.country} · ` : '';
+      metaEl.textContent = `(${countryPrefix}${formatCompactMoney(p.loanAmount, p.inputs.country)} · ${p.inputs.annualRate}% · ${p.inputs.amortizationYears}y)`;
+    }
+  }
+
+  const samePlan =
+    Math.abs(delta.monthlyPaymentDelta) < 0.5 &&
+    Math.abs(delta.monthlyHousingDelta) < 0.5 &&
+    Math.abs(delta.loanDelta) < 1 &&
+    Math.abs(delta.interestDelta) < 1 &&
+    delta.monthsDelta === 0;
+
+  if (heroDeltaRow) heroDeltaRow.hidden = false;
+  if (samePlan) {
+    setDeltaBadge($('delta-payment'), 'Matches Plan A — adjust any input to compare', 'neutral');
+    setDeltaBadge($('delta-housing'), null, 'neutral');
+    setDeltaBadge($('delta-loan'), null, 'neutral');
+    setDeltaBadge($('delta-interest'), null, 'neutral');
+    setDeltaBadge($('delta-payoff'), null, 'neutral');
+    return;
+  }
+
+  if (Math.abs(delta.monthlyPaymentDelta) >= 0.5) {
+    setDeltaBadge(
+      $('delta-payment'),
+      formatSignedMoney(delta.monthlyPaymentDelta, c, false, '/mo'),
+      delta.monthlyPaymentDelta < 0 ? 'better' : 'worse'
+    );
+  } else {
+    setDeltaBadge($('delta-payment'), 'Same payment/mo', 'neutral');
+  }
+
+  if (delta.hasHousingCostDiff && Math.abs(delta.monthlyHousingDelta) >= 1) {
+    setDeltaBadge(
+      $('delta-housing'),
+      `${formatSignedMoney(delta.monthlyHousingDelta, c, false, '/mo')} all-in`,
+      delta.monthlyHousingDelta < 0 ? 'better' : 'worse'
+    );
+  } else {
+    setDeltaBadge($('delta-housing'), null, 'neutral');
+  }
+
+  if (Math.abs(delta.loanDelta) >= 1) {
+    setDeltaBadge(
+      $('delta-loan'),
+      `${formatSignedMoney(delta.loanDelta, c)} vs. Plan A`,
+      delta.loanDelta < 0 ? 'better' : 'worse'
+    );
+  } else {
+    setDeltaBadge($('delta-loan'), null, 'neutral');
+  }
+
+  if (Math.abs(delta.interestDelta) >= 1) {
+    setDeltaBadge(
+      $('delta-interest'),
+      `${formatSignedMoney(delta.interestDelta, c)} interest`,
+      delta.interestDelta < 0 ? 'better' : 'worse'
+    );
+  } else {
+    setDeltaBadge($('delta-interest'), null, 'neutral');
+  }
+
+  if (delta.monthsDelta !== 0) {
+    setDeltaBadge(
+      $('delta-payoff'),
+      `${formatDuration(Math.abs(delta.monthsDelta))} ${delta.monthsDelta < 0 ? 'sooner' : 'later'}`,
+      delta.monthsDelta < 0 ? 'better' : 'worse'
+    );
+  } else {
+    setDeltaBadge($('delta-payoff'), null, 'neutral');
+  }
+};
+
+// ---------- Renewal Rate Stress-Test rendering ----------
+
+const activeRenewalRate = (a: Analysis): number => {
+  if (renewalShockOffset !== null) {
+    return clamp(round2(a.inputs.annualRate + renewalShockOffset), 0, 30);
+  }
+  return clamp(customRenewalRate ?? a.inputs.annualRate + 1, 0, 30);
+};
+
+const renderRenewalCard = (a: Analysis, hasLoan: boolean) => {
+  const card = $('renewal-card');
+  if (!card) return;
+
+  const rate = activeRenewalRate(a);
+  const res = hasLoan ? computeRenewalStressTest(a, rate, 250) : null;
+  lastRenewalResult = res;
+
+  if (!res) {
+    card.hidden = true;
+    return;
+  }
+
+  card.hidden = false;
+  const c = a.inputs.country;
+  const money = (x: number, cents = false) => formatMoney(x, c, cents);
+  const freqNoun = FREQUENCIES[a.inputs.frequency].noun;
+
+  $('renewal-title').textContent = `Year-${res.termYears} Renewal Stress-Test`;
+  $('renewal-meta').textContent = res.paidOffBeforeRenewal
+    ? `Retired before Year ${res.termYears}`
+    : `${formatMonthYear(res.renewalDate, c)} · ${res.remainingAmortYears} yrs remaining`;
+
+  for (const pill of getRenewalShockPills()) {
+    const shockVal = parseFloat(pill.dataset.shock || '0');
+    pill.classList.toggle('active', renewalShockOffset !== null && Math.abs(renewalShockOffset - shockVal) < 1e-6);
+  }
+
+  const rateInput = $<HTMLInputElement>('in-renewal-rate');
+  if (rateInput) {
+    setField(rateInput, fmtNum(res.renewalRate), false);
+  }
+
+  $('out-renewal-balance').textContent = money(res.planBalanceAtTerm);
+  $('out-renewal-rate-label').textContent = `At ${res.renewalRate.toFixed(2)}%`;
+
+  const deltaEl = $('out-renewal-delta');
+  deltaEl.classList.remove('delta-up', 'delta-down');
+
+  if (res.paidOffBeforeRenewal) {
+    $('out-renewal-payment').textContent = money(0);
+    deltaEl.textContent = 'Paid off!';
+    deltaEl.classList.add('delta-down');
+  } else {
+    $('out-renewal-payment').textContent =
+      a.inputs.frequency === 'monthly'
+        ? `${money(res.renewalPayment)}/mo`
+        : `${money(res.renewalPayment)} ${freqNoun}`;
+    if (Math.abs(res.monthlyDelta) < 1) {
+      deltaEl.textContent = 'No change';
+    } else {
+      deltaEl.textContent = formatSignedMoney(res.monthlyDelta, c, false, '/mo');
+      deltaEl.classList.add(res.monthlyDelta > 0 ? 'delta-up' : 'delta-down');
+    }
+  }
+
+  const cushionEl = $('out-renewal-cushion');
+  if (cushionEl) {
+    if (res.paidOffBeforeRenewal) {
+      cushionEl.hidden = false;
+      cushionEl.innerHTML = `<strong>Prepayment Renewal Cushion:</strong> Your current plan clears the entire loan before Year ${res.termYears}, eliminating renewal rate risk altogether.`;
+    } else if (res.balanceReduction >= 1 && res.monthlyCushion >= 1) {
+      cushionEl.hidden = false;
+      cushionEl.innerHTML = `<strong>Prepayment Renewal Cushion:</strong> Your strategy shrinks your Year-${res.termYears} renewal balance by <strong>${money(
+        res.balanceReduction
+      )}</strong>, cutting a ${res.renewalRate.toFixed(2)}% renewal payment by <strong>${money(
+        res.monthlyCushion
+      )}/mo</strong>.`;
+    } else if (res.previewBalanceReduction >= 1 && res.previewMonthlyCushion >= 1) {
+      cushionEl.hidden = false;
+      cushionEl.innerHTML = `<strong>Renewal Cushion Preview:</strong> Prepaying <strong>${money(
+        res.previewExtraMonthly
+      )}/mo</strong> now shrinks your Year-${res.termYears} renewal balance by <strong>${money(
+        res.previewBalanceReduction
+      )}</strong>, cutting a ${res.renewalRate.toFixed(2)}% renewal payment by <strong>${money(
+        res.previewMonthlyCushion
+      )}/mo</strong>.`;
+    } else {
+      cushionEl.hidden = true;
+    }
+  }
+};
+
+// ---------- Reverse Goal-Seeker rendering ----------
+
+const syncGoalInputs = (a: Analysis) => {
+  const start = parseDate(a.inputs.startDate);
+  const targetDate = addMonthsClamped(start, Math.max(0, goalTargetMonths - 1));
+  const yearsVal = Math.round((goalTargetMonths / 12) * 10) / 10;
+
+  setField($<HTMLInputElement>('in-goal-years'), fmtNum(yearsVal), false);
+  const monthSel = $<HTMLSelectElement>('in-goal-month');
+  const yearIn = $<HTMLInputElement>('in-goal-year');
+  if (monthSel && document.activeElement !== monthSel) {
+    monthSel.value = String(targetDate.getMonth());
+  }
+  if (yearIn) {
+    setField(yearIn, String(targetDate.getFullYear()), false);
+  }
+
+  for (const pill of getGoalPresetPills()) {
+    const py = parseInt(pill.dataset.goalYears || '0', 10);
+    pill.classList.toggle('active', Math.abs(goalTargetMonths - py * 12) <= 1);
+  }
+};
+
+const renderGoalSeeker = (a: Analysis, hasLoan: boolean) => {
+  const card = $('goal-seeker-card');
+  const statCard = $('stat-payoff-card');
+  if (!card) return;
+
+  const visible = goalSeekerOpen && hasLoan;
+  card.hidden = !visible;
+  if (statCard) {
+    statCard.classList.toggle('is-open', visible);
+    statCard.setAttribute('aria-expanded', String(visible));
+  }
+  if (!visible) {
+    lastGoalResult = null;
+    return;
+  }
+
+  syncGoalInputs(a);
+  const res = solveExtraForTarget(a, goalTargetMonths);
+  lastGoalResult = res;
+
+  const textEl = $('goal-result-text');
+  const applyBtn = $<HTMLButtonElement>('btn-goal-apply');
+  if (!res || !textEl || !applyBtn) return;
+
+  const c = a.inputs.country;
+  const money = (x: number) => formatMoney(x, c);
+  const targetStr = formatMonthYear(res.projectedPayoffDate, c);
+  const capWarn = res.exceedsCap
+    ? `<span class="goal-warn">⚠ Exceeds typical regional penalty-free annual prepayment limit — verify with your lender.</span>`
+    : '';
+
+  if (res.alreadyOnTrack && Math.abs(res.requiredExtraMonthly - a.inputs.extraMonthly) < 1) {
+    textEl.innerHTML = `You're already on track to be mortgage-free by <strong>${formatMonthYear(
+      a.plan.payoffDate,
+      c
+    )}</strong> (${formatDuration(scheduleMonths(a.plan))}).`;
+    applyBtn.disabled = true;
+    applyBtn.textContent = 'Target met';
+  } else if (res.alreadyMetWithoutExtra) {
+    textEl.innerHTML = `Your loan already pays off by <strong>${targetStr}</strong> with <strong>${money(
+      0
+    )}/mo</strong> extra.`;
+    applyBtn.disabled = a.inputs.extraMonthly <= 0;
+    applyBtn.textContent = `Set extra to ${money(0)}/mo`;
+  } else if (res.alreadyOnTrack) {
+    textEl.innerHTML = `Your current plan finishes earlier (${formatMonthYear(
+      a.plan.payoffDate,
+      c
+    )}). To hit <strong>${targetStr}</strong>, you'd need <strong>${money(res.requiredExtraMonthly)}/mo</strong> extra.${capWarn}`;
+    applyBtn.disabled = false;
+    applyBtn.textContent = `Set ${money(res.requiredExtraMonthly)}/mo`;
+  } else {
+    const deltaPart =
+      a.inputs.extraMonthly > 0
+        ? ` (${formatSignedMoney(res.deltaExtraMonthly, c)}/mo vs. current)`
+        : '';
+    const savedPart =
+      res.interestSavedVsCurrent >= 1
+        ? ` and saves <strong>${money(res.interestSavedVsCurrent)}</strong> more in interest`
+        : '';
+    textEl.innerHTML = `Requires <strong>+${money(
+      res.requiredExtraMonthly
+    )}/mo</strong> extra${deltaPart} to retire debt by <strong>${targetStr}</strong>${savedPart}.${capWarn}`;
+    applyBtn.disabled = false;
+    applyBtn.textContent = `Apply +${money(res.requiredExtraMonthly)}/mo`;
+  }
+};
+
+// ---------- Schedule Table ----------
+
+const renderScheduleRows = (a: Analysis, milestones: MilestoneData[]) => {
+  const inp = a.inputs;
+  const c = inp.country;
+  const money = (x: number, cents = false) => formatMoney(x, c, cents);
+  const { plan } = a;
+  const isMonthly = scheduleView === 'monthly';
+  const includeDay = plan.periodsPerYear > 12;
+
+  // Pre-index milestones in O(M) so row lookups are O(1) instead of O(N * M)
+  const milestoneMap = new Map<number, MilestoneData[]>();
+  for (const ms of milestones) {
+    const idx = isMonthly ? ms.monthIndex : ms.year;
+    let bucket = milestoneMap.get(idx);
+    if (!bucket) {
+      bucket = [];
+      milestoneMap.set(idx, bucket);
+    }
+    bucket.push(ms);
+  }
+
+  $('schedule-body').innerHTML = isMonthly
+    ? plan.rows
+        .map((r) => {
+          const m = formatShortDate(r.date, c, includeDay);
+          const y = r.date.getFullYear();
+          const y2 = String(y).slice(-2);
+          const matching = milestoneMap.get(r.n);
+          const primaryMilestone = matching?.[0];
+          const rowClass = primaryMilestone ? `milestone-row row-milestone-${primaryMilestone.key}` : '';
+          const badges = matching ? matching.map((ms) => ms.badgeDesktop).join('') : '';
+          const pips = matching ? matching.map((ms) => ms.pipMobile).join('') : '';
+          return `<tr class="${rowClass}" id="schedule-row-month-${r.n}">
+            <td class="col-num">${r.n}</td>
+            <td class="col-date">${m} <span class="date-yr-full">${y}</span><span class="date-yr-short">'${y2}</span>${badges ? `<span class="milestone-badge-desktop">${badges}</span>` : ''}${pips ? `<span class="milestone-pip-mobile">${pips}</span>` : ''}</td>
+            <td class="col-payment">${money(r.scheduled + r.extra, false)}</td>
+            <td class="col-interest">${money(r.interest, false)}</td>
+            <td class="col-principal">${money(r.principal, false)}</td>
+            <td class="col-extra">${r.extra > 0 ? money(r.extra, false) : '—'}</td>
+            <td class="col-balance">${money(r.balance, false)}</td>
+          </tr>`;
+        })
+        .join('')
+    : a.years
+        .map((y) => {
+          const matching = milestoneMap.get(y.year);
+          const badges = matching ? matching.map((ms) => ms.badgeDesktop).join('') : '';
+          const pips = matching ? matching.map((ms) => ms.pipMobile).join('') : '';
+          const primaryMilestone = matching?.[0];
+          const rowClass = primaryMilestone ? `milestone-row row-milestone-${primaryMilestone.key}` : '';
+          const y2 = String(y.endDate.getFullYear()).slice(-2);
+
+          return `<tr class="${rowClass}" id="schedule-row-year-${y.year}">
+            <td class="col-year">
+              <span class="year-num">${y.year}</span>
+              <span class="year-date muted"><span class="date-yr-full">${y.endDate.getFullYear()}</span><span class="date-yr-short">'${y2}</span></span>
+              ${badges ? `<span class="milestone-badge-desktop">${badges}</span>` : ''}
+              ${pips ? `<span class="milestone-pip-mobile">${pips}</span>` : ''}
+            </td>
+            <td class="col-interest">${money(y.interest)}</td>
+            <td class="col-principal">${money(y.principal)}</td>
+            <td class="col-extra">${y.extra > 0 ? money(y.extra) : '—'}</td>
+            <td class="col-balance">${money(y.endBalance)}</td>
+          </tr>`;
+        })
+        .join('');
+};
+
+// ---------- Screen-reader summary announcer ----------
+
+const scheduleSrAnnouncement = (a: Analysis, hasLoan: boolean) => {
+  clearTimeout(srAnnounceTimer);
+  srAnnounceTimer = setTimeout(() => {
+    const el = document.getElementById('sr-summary');
+    if (!el) return;
+    const c = a.inputs.country;
+    if (!hasLoan) {
+      el.textContent = 'Enter a loan amount to calculate your mortgage.';
+      return;
+    }
+    const freqNoun = FREQUENCIES[a.inputs.frequency].noun;
+    el.textContent = `Mortgage payment ${formatMoney(a.plan.regularPayment, c, true)} ${freqNoun}. Total interest ${formatMoney(
+      a.plan.totalInterest,
+      c
+    )}. Mortgage-free ${formatMonthYear(a.plan.payoffDate, c)}.`;
+  }, 400);
+};
+
+// ---------- rendering ----------
+
+const render = (forceInputs = false) => {
+  syncVisibility();
+  const a = analyzeMortgage(state);
+  lastAnalysis = a;
+  const inp = a.inputs;
+  const c = inp.country;
+  const money = (x: number, cents = false) => formatMoney(x, c, cents);
+  const { plan } = a;
+
+  const hasLoan = a.loanAmount > 0 && plan.numPayments > 0;
+
+  // Sync dynamic hairline sliders
+  const extraSliderMax = Math.max(
+    2000,
+    Math.ceil((Math.max(a.monthlyEquivalent * 1.25, inp.extraMonthly * 1.5)) / 500) * 500
+  );
+  syncSlider($<HTMLInputElement>('slider-extra'), inp.extraMonthly, 0, extraSliderMax);
+  syncSlider($<HTMLInputElement>('slider-rate'), inp.annualRate, 1, 12);
+  syncTermPills();
+
+  // LTV Badge
+  const ltvBadge = $('ltv-badge');
+  if (ltvBadge) {
+    if (inp.mode === 'purchase' && inp.homePrice > 0) {
+      const ltv = ((inp.homePrice - inp.downPayment) / inp.homePrice) * 100;
+      let status = 'Conventional';
+      if (ltv > 80 + 1e-7) {
+        if (c === 'CA' && inp.downPayment + 0.5 < canadianMinimumDown(inp.homePrice)) status = 'Below Min Down';
+        else if (a.insurance.kind === 'cmhc') status = 'Insured (CMHC)';
+        else if (a.insurance.kind === 'pmi') status = 'PMI Required';
+        else status = 'High LTV';
+      }
+      ltvBadge.textContent = `${ltv.toFixed(1)}% LTV · ${status}`;
+    } else {
+      ltvBadge.textContent = '';
+    }
+  }
+
+  // Hero
+  const enabled = Boolean(inp.paymentIncreaseEnabled);
+  const toggleEl = $<HTMLInputElement>('toggle-payment-increase');
+  if (toggleEl) {
+    if (toggleEl.checked !== enabled) toggleEl.checked = enabled;
+    toggleEl.disabled = !hasLoan;
+    toggleEl.setAttribute('aria-checked', String(enabled));
+  }
+
+  const staticDisplay = $('hero-display-static');
+  const inputWrap = $('hero-input-wrap');
+  const increaseBar = $('hero-increase-bar');
+  const outFreq = $('out-frequency');
+  const outFreqEditable = $('out-frequency-editable');
+
+  const freqNoun = FREQUENCIES[inp.frequency].noun;
+  if (outFreq) outFreq.textContent = freqNoun;
+  if (outFreqEditable) outFreqEditable.textContent = freqNoun;
+
+  const showEditable = enabled && hasLoan;
+  if (staticDisplay) staticDisplay.hidden = showEditable;
+  if (inputWrap) inputWrap.hidden = !showEditable;
+  if (increaseBar) increaseBar.hidden = !showEditable;
+
+  if (hasLoan) {
+    $('out-payment').textContent = money(plan.regularPayment, true);
+    if (showEditable) {
+      const customInput = $<HTMLInputElement>('in-payment-increase');
+      const currentVal =
+        inp.customPayment && inp.customPayment >= a.basePayment
+          ? round2(clamp(inp.customPayment, a.basePayment, a.maxPayment))
+          : a.basePayment;
+      if (customInput) {
+        setField(customInput, formatCurrencyInput(currentVal, 2), forceInputs);
+      }
+      $('hero-min-payment').textContent = money(a.basePayment, true);
+      $('hero-max-payment').textContent = money(a.maxPayment, true);
+      syncHeroChips(currentVal, a.basePayment, a.maxPayment);
+    }
+  } else {
+    $('out-payment').textContent = money(0);
+  }
+
+  const sub: string[] = [];
+  if (hasLoan && inp.frequency !== 'monthly') sub.push(`≈ ${money(a.monthlyEquivalent)} per month`);
+  if (hasLoan && a.paymentIncrease > 0) {
+    sub.push(`Base: ${money(a.basePayment, true)} · ${money(a.paymentIncrease, true)} extra to principal`);
+  }
+  if (hasLoan && inp.extraMonthly > 0) sub.push(`plus ${money(inp.extraMonthly)}/month extra`);
+  if (hasLoan && inp.annualLumpSum > 0) {
+    sub.push(
+      `plus ${money(inp.annualLumpSum)}/yr lump sum (${inp.lumpSumTiming === 'start' ? 'start' : 'end'} of year)`
+    );
+  }
+  if (hasLoan && inp.oneTimeLumpSum > 0) {
+    sub.push(`plus ${money(inp.oneTimeLumpSum)} one-time`);
+  }
+  if (hasLoan && c === 'AU' && inp.offsetBalance > 0) {
+    sub.push(`${money(inp.offsetBalance)} offset`);
+  }
+  if (!hasLoan) sub.push('Enter a loan amount to see your payment.');
+  const heroSubEl = $('out-hero-sub');
+  heroSubEl.textContent = sub.join(' · ');
+
+  // Print statement parameters summary (visible in @media print)
+  let printMetaEl = document.getElementById('out-print-meta');
+  if (!printMetaEl && heroSubEl.parentElement) {
+    printMetaEl = document.createElement('div');
+    printMetaEl.id = 'out-print-meta';
+    printMetaEl.className = 'hero-print-meta';
+    heroSubEl.parentElement.appendChild(printMetaEl);
+  }
+  if (printMetaEl) {
+    const metaParts: string[] = [];
+    if (inp.mode === 'purchase') {
+      const downPct = inp.homePrice > 0 ? ((inp.downPayment / inp.homePrice) * 100).toFixed(1) : '0';
+      metaParts.push(`Home price: ${money(inp.homePrice)}`, `Down payment: ${money(inp.downPayment)} (${downPct}%)`);
+    } else {
+      metaParts.push(`Balance: ${money(inp.currentBalance)}`);
+    }
+    metaParts.push(
+      `Rate: ${inp.annualRate}% (${REGIONS[c].compounding})`,
+      `Amortization: ${inp.amortizationYears} yrs`,
+      ...(inp.termYears > 0 ? [`Term: ${inp.termYears} yrs`] : []),
+      `Frequency: ${FREQUENCIES[inp.frequency].label}`,
+      `Start: ${inp.startDate}`
+    );
+    if (inp.annualLumpSum > 0) {
+      metaParts.push(
+        `Annual lump sum: ${money(inp.annualLumpSum)}/yr (${inp.lumpSumTiming === 'start' ? 'beginning' : 'end'} of year)`
+      );
+    }
+    if (inp.oneTimeLumpSum > 0) {
+      metaParts.push(`One-time lump sum: ${money(inp.oneTimeLumpSum)}${inp.oneTimeLumpSumDate ? ` (${inp.oneTimeLumpSumDate})` : ''}`);
+    }
+    if (c === 'AU' && inp.offsetBalance > 0) {
+      metaParts.push(`Offset balance: ${money(inp.offsetBalance)}`);
+    }
+    printMetaEl.textContent = metaParts.join(' · ');
+  }
+
+  // Stats
+  $('out-loan').textContent = money(a.loanAmount);
+  const loanSub = $('out-loan-sub');
+  if (loanSub) {
+    if (inp.mode === 'purchase') {
+      const baseLtv = inp.homePrice > 0 ? (((inp.homePrice - inp.downPayment) / inp.homePrice) * 100).toFixed(0) : '0';
+      const cmhcSuffix = a.insurance.kind === 'cmhc' ? ` + ${money(a.insurance.premium)} CMHC` : '';
+      loanSub.textContent = `${baseLtv}% LTV · ${money(inp.downPayment)} down${cmhcSuffix}`;
+    } else {
+      loanSub.textContent = 'Existing balance';
+    }
+  }
+
+  $('out-interest').textContent = money(plan.totalInterest);
+  const intSub = $('out-interest-sub');
+  if (intSub) {
+    const intPct = a.loanAmount > 0 ? Math.round((plan.totalInterest / a.loanAmount) * 100) : 0;
+    intSub.textContent = `${intPct}% of loan balance`;
+  }
+
+  $('out-payoff').textContent = formatMonthYear(plan.payoffDate, c);
+  $('out-payoff-time').textContent = hasLoan ? `in ${formatDuration((plan.numPayments * 12) / plan.periodsPerYear)}` : '';
+
+  // Pin & Compare inline deltas
+  renderPinnedComparison(a, hasLoan);
+
+  // Reverse Goal-Seeker
+  renderGoalSeeker(a, hasLoan);
+
+  // Savings + Guaranteed Equivalent Return
+  const savingsCard = $('savings-card');
+  const showSavings = hasLoan && a.hasStrategy && (a.interestSaved >= 1 || a.monthsSaved > 0);
+  savingsCard.hidden = !showSavings;
+  if (showSavings) {
+    $('out-savings-title').textContent =
+      a.interestSaved >= 1
+        ? `You'll save ${money(a.interestSaved)} in interest` +
+          (a.monthsSaved > 0 ? ` and be mortgage-free ${formatDuration(a.monthsSaved)} sooner.` : '.')
+        : `You'll be mortgage-free ${formatDuration(a.monthsSaved)} sooner.`;
+
+    const returnEl = $('out-savings-return');
+    if (returnEl) {
+      if (a.effectiveAnnualRate > 0) {
+        const preTax = equivalentPreTaxRange(a.effectiveAnnualRate);
+        returnEl.hidden = false;
+        returnEl.innerHTML = `Prepaying earns a guaranteed <strong>${a.effectiveAnnualRate.toFixed(
+          2
+        )}%</strong> tax-free return — equivalent to ~${preTax.low.toFixed(1)}%–${preTax.high.toFixed(
+          1
+        )}% pre-tax depending on your tax bracket.`;
+      } else {
+        returnEl.hidden = true;
+      }
+    }
+  }
+
+  // Notes (including actionable LTV cliff nudges)
+  lastNoteActions = a.notes.map((n) => n.action);
+  $('notes').innerHTML = a.notes
+    .map(
+      (n, idx) =>
+        `<li class="note ${n.level}"><span class="note-text">${escapeHtml(n.text)}</span>${
+          n.action
+            ? `<button type="button" class="note-action-btn" data-note-action="${idx}">${escapeHtml(
+                n.action.label
+              )}</button>`
+            : ''
+        }</li>`
+    )
+    .join('');
+
+  // Renewal Rate Stress-Test Card
+  renderRenewalCard(a, hasLoan);
+
+  // Calculate milestones before charts so Balance chart gets jewel markers!
+  const milestones = buildMilestones(a);
+  lastMilestones = milestones;
+
+  // Multi-graph carousel
+  if (!chartsManager) {
+    chartsManager = new MortgageChartsManager({
+      onApply: (action, chartId) => {
+        const previousState = { ...state };
+        const previousEntry = { ...entryStrategy };
+        const previousEntryRatio = entryPaymentIncreaseRatio;
+        const previousRatio = paymentIncreaseRatio;
+        const fromStrategies = chartId === 'strategies';
+        update(action.patch, fromStrategies, undefined, true);
+        syncForm(true);
+        triggerKineticPulse();
+        showToast(action.message, {
+          actionLabel: 'Undo',
+          onAction: () => {
+            entryStrategy = previousEntry;
+            entryPaymentIncreaseRatio = previousEntryRatio;
+            update(previousState, true, previousRatio, true);
+            syncForm(true);
+            triggerKineticPulse();
+            showToast('Reverted strategy change');
+          }
+        });
+      },
+      onMilestoneClick: (milestone) => {
+        scrollToMilestone(milestone.year, milestone.monthIndex);
+      }
+    });
+  }
+  chartsManager.render(a, hasLoan, entryStrategy, pinnedAnalysis, milestones);
+
+  // Elevated "Where Your Money Goes" Breakdown Card
+  const totalExtra = a.years.reduce((sum, y) => sum + y.extra, 0);
+  const regularPrincipal = Math.max(0, a.loanAmount - totalExtra);
+  const totalCost = regularPrincipal + totalExtra + plan.totalInterest;
+  const pPct = totalCost > 0 ? (regularPrincipal / totalCost) * 100 : 100;
+  const ePct = totalCost > 0 ? (totalExtra / totalCost) * 100 : 0;
+  const iPct = totalCost > 0 ? Math.max(0, 100 - pPct - ePct) : 0;
+
+  $('bar-principal').style.width = `${pPct}%`;
+  const barExtra = $('bar-extra');
+  if (barExtra) barExtra.style.width = `${ePct}%`;
+  $('bar-interest').style.width = `${iPct}%`;
+
+  $('out-total-principal').textContent = money(totalExtra > 0 ? regularPrincipal : a.loanAmount);
+  const legendExtra = $('legend-bar-extra');
+  if (legendExtra) {
+    legendExtra.hidden = totalExtra < 1;
+    $('out-total-extra').textContent = money(totalExtra);
+  }
+  $('out-total-interest').textContent = money(plan.totalInterest);
+
+  const ratioEl = $('out-repay-ratio');
+  if (ratioEl) {
+    if (hasLoan && a.loanAmount > 0) {
+      const perDollar = (a.loanAmount + plan.totalInterest) / a.loanAmount;
+      ratioEl.textContent = `${money(perDollar, true)} repaid per ${money(1)} borrowed`;
+    } else {
+      ratioEl.textContent = '';
+    }
+  }
+
+  // Monthly housing cost + Proportional Monthly Cash Flow Stacked Bar
+  const costRows: Array<[string, number]> = [
+    ['Mortgage payment', a.monthlyEquivalent],
+    ['Extra monthly payment', inp.extraMonthly],
+    [REGIONS[c].propertyTaxLabel, inp.propertyTaxYearly / 12],
+    ['Home insurance', inp.homeInsuranceYearly / 12],
+    [REGIONS[c].feesLabel, inp.feesMonthly],
+    ['PMI (until it cancels)', a.insurance.pmiMonthly]
+  ];
+  const hasCosts = hasLoan && costRows.slice(2).some(([, v]) => v > 0);
+  $('monthly-cost').hidden = !hasCosts;
+  if (hasCosts) {
+    // Year-1 monthly averages for equity vs interest vs non-recoverable carrying costs
+    const firstYear = a.years[0];
+    const yr1Periods = Math.min(plan.rows.length, plan.periodsPerYear);
+    const yr1Months = Math.max(1, (yr1Periods * 12) / plan.periodsPerYear);
+    const monthlyInterest = firstYear ? firstYear.interest / yr1Months : 0;
+    const monthlyEquity = Math.max(0, a.monthlyEquivalent + inp.extraMonthly - monthlyInterest);
+    const monthlyCarrying =
+      inp.propertyTaxYearly / 12 + inp.homeInsuranceYearly / 12 + inp.feesMonthly + a.insurance.pmiMonthly;
+    const flowTotal = Math.max(1, monthlyEquity + monthlyInterest + monthlyCarrying);
+
+    const eqPct = (monthlyEquity / flowTotal) * 100;
+    const inPct = (monthlyInterest / flowTotal) * 100;
+    const caPct = Math.max(0, 100 - eqPct - inPct);
+
+    $('flow-seg-equity').style.width = `${eqPct}%`;
+    $('flow-seg-interest').style.width = `${inPct}%`;
+    $('flow-seg-carrying').style.width = `${caPct}%`;
+    $('out-flow-equity').textContent = `${Math.round(eqPct)}%`;
+    $('out-flow-interest').textContent = `${Math.round(inPct)}%`;
+    $('out-flow-carrying').textContent = `${Math.round(caPct)}%`;
+    $('out-monthly-equity-share').textContent = `Yr-1 split: ${Math.round(eqPct)}% builds equity`;
+
+    $('monthly-cost-list').innerHTML =
+      costRows
+        .filter(([, v], i) => i === 0 || v > 0)
+        .map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${money(v)}</dd></div>`)
+        .join('') + `<div class="total"><dt>Total</dt><dd>${money(a.monthlyHousingCost)}</dd></div>`;
+  }
+
+  // Schedule table (Yearly vs Period/Monthly)
+  const isMonthly = scheduleView === 'monthly';
+
+  const periodBtn = $('schedule-btn-period');
+  if (periodBtn) {
+    const periodLabel =
+      inp.frequency === 'monthly'
+        ? 'Monthly'
+        : inp.frequency === 'semi-monthly'
+          ? 'Semi-mo'
+          : inp.frequency.includes('weekly') && !inp.frequency.includes('bi')
+            ? 'Weekly'
+            : 'Bi-weekly';
+    periodBtn.textContent = periodLabel;
+  }
+
+  if (lastRenderedTheadView !== scheduleView) {
+    lastRenderedTheadView = scheduleView;
+    const table = $('schedule-table');
+    if (table) {
+      table.setAttribute('data-view', scheduleView);
+    }
+    const theadRow = $('schedule-thead-row');
+    if (theadRow) {
+      theadRow.innerHTML = isMonthly
+        ? `<th class="col-num">#</th>
+           <th class="col-date">Date</th>
+           <th class="col-payment"><span class="th-full">Payment</span><span class="th-short">Pmt</span></th>
+           <th class="col-interest"><span class="th-full">Interest</span><span class="th-short">Int</span></th>
+           <th class="col-principal"><span class="th-full">Principal</span><span class="th-short">Prin</span></th>
+           <th class="col-extra">Extra</th>
+           <th class="col-balance"><span class="th-full">Balance</span><span class="th-short">Bal</span></th>`
+        : `<th class="col-year"><span class="th-full">Year</span><span class="th-short">Yr</span></th>
+           <th class="col-interest"><span class="th-full">Interest</span><span class="th-short">Int</span></th>
+           <th class="col-principal"><span class="th-full">Principal</span><span class="th-short">Prin</span></th>
+           <th class="col-extra">Extra</th>
+           <th class="col-balance"><span class="th-full">Balance</span><span class="th-short">Bal</span></th>`;
+    }
+    for (const btn of getScheduleSwitchBtns()) {
+      const active = btn.dataset.scheduleView === scheduleView;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', String(active));
+    }
+  }
+
+  const scheduleTitle = $('schedule-title');
+  if (scheduleTitle) {
+    scheduleTitle.textContent = isMonthly
+      ? inp.frequency === 'monthly'
+        ? 'Monthly schedule'
+        : 'Payment schedule'
+      : 'Yearly schedule';
+  }
+
+  renderMilestonesShowcase(milestones);
+
+  const scheduleDetails = $<HTMLDetailsElement>('schedule-details');
+  if (!scheduleDetails || scheduleDetails.open) {
+    renderScheduleRows(a, milestones);
+    scheduleDirty = false;
+  } else {
+    scheduleDirty = true;
+  }
+
+  scheduleSrAnnouncement(a, hasLoan);
+};
+
+// ---------- CSV, Copy Summary & Native Share ----------
+
+const downloadCsv = () => {
+  const a = lastAnalysis;
+  if (!a || !a.plan.rows.length) return;
+  const csv = buildScheduleCsv(a);
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = buildCsvFilename(a);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(`Downloaded ${buildCsvFilename(a)}`);
+};
+
+const copyExecutiveSummary = () => {
+  const a = lastAnalysis;
+  if (!a || a.loanAmount <= 0) return;
+  const renewalBrief =
+    lastRenewalResult && !lastRenewalResult.paidOffBeforeRenewal
+      ? {
+          termYears: lastRenewalResult.termYears,
+          balanceAtTerm: lastRenewalResult.planBalanceAtTerm,
+          shockRate: lastRenewalResult.renewalRate,
+          renewalMonthly: lastRenewalResult.renewalMonthly
+        }
+      : null;
+  const text = buildExecutiveSummary(a, pinnedAnalysis, renewalBrief);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(
+      () => showToast('Executive summary copied to clipboard'),
+      () => showToast('Could not copy summary to clipboard')
+    );
+  } else {
+    showToast('Clipboard unavailable in this browser');
+  }
+};
+
+const sharePlan = () => {
+  const url = new URL(window.location.href);
+  url.hash = '';
+  url.search = serializeUrlInputs(state).toString();
+  const shareUrl = url.toString();
+
+  const isCoarsePointer = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches;
+  if (isCoarsePointer && typeof navigator.share === 'function') {
+    const a = lastAnalysis;
+    const summaryLine =
+      a && a.loanAmount > 0
+        ? `${formatMoney(a.loanAmount, a.inputs.country)} @ ${a.inputs.annualRate}% — ${formatMoney(
+            a.plan.regularPayment,
+            a.inputs.country,
+            true
+          )} ${FREQUENCIES[a.inputs.frequency].noun}`
+        : 'TrueMortgage plan';
+    navigator
+      .share({
+        title: 'TrueMortgage Plan',
+        text: summaryLine,
+        url: shareUrl
+      })
+      .catch((err: unknown) => {
+        if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'AbortError') {
+          return;
+        }
+        copyUrlFallback(shareUrl);
+      });
+    return;
+  }
+
+  copyUrlFallback(shareUrl);
+};
+
+const copyUrlFallback = (shareUrl: string) => {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(shareUrl).then(
+      () => showToast('Mortgage plan link copied to clipboard'),
+      () => showToast('Could not copy link to clipboard')
+    );
+  } else {
+    window.history.replaceState(null, '', shareUrl);
+    showToast('Plan link updated in address bar');
+  }
+};
+
+// ---------- events ----------
+
+/** Ensures mobile screens remain dead-center with zero horizontal drift after keyboard dismissal. */
+const resetMobileViewportOffset = () => {
+  if (typeof window === 'undefined') return;
+  const recenter = () => {
+    if (window.scrollX !== 0) {
+      window.scrollTo({ left: 0, top: window.scrollY, behavior: 'instant' as ScrollBehavior });
+    }
+  };
+  recenter();
+  requestAnimationFrame(recenter);
+  setTimeout(recenter, 120);
+};
+
+const applySanitizedOnBlur = () => {
+  const sanitized = sanitizeInputs(state);
+  if (sanitized.paymentIncreaseEnabled) {
+    const prelim = computeBasePayment(sanitized);
+    if (prelim.basePayment > 0) {
+      sanitized.customPayment = round2(
+        clamp(prelim.basePayment * paymentIncreaseRatio, prelim.basePayment, prelim.maxPayment)
+      );
+    }
+  }
+  if (entryStrategy.paymentIncreaseEnabled) {
+    const entryPrelim = computeBasePayment({ ...sanitized, ...entryStrategy });
+    if (entryPrelim.basePayment > 0) {
+      entryStrategy.customPayment = round2(
+        clamp(entryPrelim.basePayment * entryPaymentIncreaseRatio, entryPrelim.basePayment, entryPrelim.maxPayment)
+      );
+    }
+  }
+  const changed = (Object.keys(sanitized) as Array<keyof MortgageInputs>).some(
+    (k) => sanitized[k] !== state[k]
+  );
+  state = sanitized;
+  syncForm(true);
+  if (changed) {
+    save();
+    render();
+  }
+  resetMobileViewportOffset();
+};
+
+const bind = () => {
+  // Input fields (with live comma formatting & caret preservation for currency fields)
+  for (const el of getFormKeyControls()) {
+    const key = el.dataset.key as keyof MortgageInputs;
+    const isCurrency = isCurrencyInput(el);
+    const handler = () => {
+      if (TEXT_KEYS.has(key)) {
+        if (key === 'startDate' && !el.value) return; // ignore half-typed dates
+        if (key === 'country') {
+          const nextCountry = el.value as Country;
+          const patch: Partial<MortgageInputs> = { country: nextCountry };
+          if (Object.hasOwn(REGIONS, nextCountry)) {
+            patch.termYears = REGIONS[nextCountry].defaultTermYears;
+          }
+          update(patch);
+          syncForm(true);
+          triggerKineticPulse();
+          return;
+        }
+        update({ [key]: el.value } as Partial<MortgageInputs>);
+      } else if (isCurrency && el instanceof HTMLInputElement) {
+        const caret = el.selectionStart ?? el.value.length;
+        const formatted = formatLiveCurrencyInput(el.value, caret, 2);
+        if (el.value !== formatted.value) {
+          el.value = formatted.value;
+          try {
+            el.setSelectionRange(formatted.caret, formatted.caret);
+          } catch {
+            /* ignore unsupported selectionRange */
+          }
+        }
+        const n = parseCurrencyInput(formatted.value);
+        update({ [key]: Number.isFinite(n) ? n : 0 } as Partial<MortgageInputs>);
+      } else {
+        const n = parseFloat(el.value);
+        update({ [key]: Number.isFinite(n) ? n : 0 } as Partial<MortgageInputs>);
+      }
+      if (key === 'homePrice' || key === 'downPayment') syncDownPct();
+      if (key === 'amortizationYears') syncAmortPills();
+    };
+    el.addEventListener(el.tagName === 'SELECT' || el.getAttribute('type') === 'date' ? 'change' : 'input', handler);
+    el.addEventListener('keydown', (e) => {
+      if ((e as KeyboardEvent).key === 'Enter' && el.tagName === 'INPUT') {
+        e.preventDefault();
+        el.blur();
+      }
+    });
+    el.addEventListener('blur', applySanitizedOnBlur);
+  }
+
+  // Down payment percentage input
+  const downPctInput = $<HTMLInputElement>('in-down-pct');
+  downPctInput.addEventListener('input', (e) => {
+    const rawPct = parseFloat((e.target as HTMLInputElement).value);
+    const pct = Number.isFinite(rawPct) ? clamp(rawPct, 0, 100) : 0;
+    const down = Math.round((state.homePrice * pct) / 100);
+    update({ downPayment: down });
+    setField($<HTMLInputElement>('in-down'), formatCurrencyInput(down));
+    syncDownPct();
+  });
+  downPctInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      downPctInput.blur();
+    }
+  });
+  downPctInput.addEventListener('blur', applySanitizedOnBlur);
+
+  // Tactile Hairline Sliders (60fps live curve scrubbing)
+  const sliderDownPct = $<HTMLInputElement>('slider-down-pct');
+  sliderDownPct?.addEventListener('input', () => {
+    const pct = clamp(parseFloat(sliderDownPct.value) || 0, 0, 100);
+    const down = Math.round((state.homePrice * pct) / 100);
+    syncSlider(sliderDownPct, pct, Number(sliderDownPct.min), Number(sliderDownPct.max));
+    update({ downPayment: down });
+    setField($<HTMLInputElement>('in-down'), formatCurrencyInput(down), true);
+    setField($<HTMLInputElement>('in-down-pct'), fmtNum(pct), true);
+    syncDownPct();
+  });
+
+  const sliderRate = $<HTMLInputElement>('slider-rate');
+  sliderRate?.addEventListener('input', () => {
+    const rate = clamp(parseFloat(sliderRate.value) || 0, 0, 30);
+    syncSlider(sliderRate, rate, Number(sliderRate.min), Number(sliderRate.max));
+    update({ annualRate: rate });
+    setField($<HTMLInputElement>('in-rate'), fmtNum(rate), true);
+  });
+
+  const sliderExtra = $<HTMLInputElement>('slider-extra');
+  sliderExtra?.addEventListener('input', () => {
+    const extra = Math.max(0, Math.round(parseFloat(sliderExtra.value) || 0));
+    syncSlider(sliderExtra, extra, Number(sliderExtra.min), Number(sliderExtra.max));
+    update({ extraMonthly: extra });
+    setField($<HTMLInputElement>('in-extra'), extra > 0 ? formatCurrencyInput(extra) : '', true);
+  });
+
+  // Down payment preset micro-pills
+  getDownPctPills().forEach((pill) => {
+    pill.addEventListener('click', () => {
+      const pct = parseFloat(pill.dataset.downPct || '0');
+      if (Number.isFinite(pct) && state.homePrice > 0) {
+        const down = Math.round((state.homePrice * pct) / 100);
+        update({ downPayment: down });
+        setField($<HTMLInputElement>('in-down'), formatCurrencyInput(down), true);
+        syncDownPct(true);
+        triggerKineticPulse();
+      }
+    });
+  });
+
+  // Amortization preset micro-pills
+  getAmortPills().forEach((pill) => {
+    pill.addEventListener('click', () => {
+      const years = parseInt(pill.dataset.amort || '0', 10);
+      if (years >= 1 && years <= 40) {
+        update({ amortizationYears: years });
+        setField($<HTMLInputElement>('in-amort'), String(years), true);
+        syncAmortPills();
+        triggerKineticPulse();
+      }
+    });
+  });
+
+  // Term length micro-pills (2y / 3y / 5y / Full)
+  getTermPills().forEach((pill) => {
+    pill.addEventListener('click', () => {
+      const term = parseInt(pill.dataset.term || '0', 10);
+      if (term >= 0 && term <= 40) {
+        update({ termYears: term });
+        syncTermPills();
+        triggerKineticPulse();
+      }
+    });
+  });
+
+  // Rate micro-steppers
+  $('btn-rate-minus')?.addEventListener('click', () => {
+    const nextRate = clamp(Math.round((clamp(state.annualRate, 0, 30) - 0.25) * 1e4) / 1e4, 0, 30);
+    update({ annualRate: nextRate });
+    setField($<HTMLInputElement>('in-rate'), fmtNum(nextRate), true);
+    triggerKineticPulse();
+  });
+
+  $('btn-rate-plus')?.addEventListener('click', () => {
+    const nextRate = clamp(Math.round((clamp(state.annualRate, 0, 30) + 0.25) * 1e4) / 1e4, 0, 30);
+    update({ annualRate: nextRate });
+    setField($<HTMLInputElement>('in-rate'), fmtNum(nextRate), true);
+    triggerKineticPulse();
+  });
+
+  // Mode switcher (click + WAI-ARIA radiogroup keyboard navigation)
+  const modeButtons = getSegButtons();
+  modeButtons.forEach((b, idx) => {
+    b.addEventListener('click', () => {
+      update({ mode: b.dataset.mode as MortgageInputs['mode'] });
+      triggerKineticPulse();
+    });
+    b.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const nextBtn = modeButtons[(idx + 1) % modeButtons.length];
+        if (nextBtn) {
+          nextBtn.focus();
+          update({ mode: nextBtn.dataset.mode as MortgageInputs['mode'] });
+          triggerKineticPulse();
+        }
+      }
+    });
+  });
+
+  // Lump sum timing switcher (click + WAI-ARIA radiogroup keyboard navigation)
+  const lumpButtons = getLumpTimingButtons();
+  lumpButtons.forEach((b, idx) => {
+    const selectTiming = (timing: LumpSumTiming | undefined) => {
+      if (timing && timing !== state.lumpSumTiming) {
+        update({ lumpSumTiming: timing });
+      }
+    };
+    b.addEventListener('click', () => selectTiming(b.dataset.lumpTiming as LumpSumTiming | undefined));
+    b.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const nextBtn = lumpButtons[(idx + 1) % lumpButtons.length];
+        if (nextBtn) {
+          nextBtn.focus();
+          selectTiming(nextBtn.dataset.lumpTiming as LumpSumTiming | undefined);
+        }
+      }
+    });
+  });
+
+  // Pin & Compare actions
+  $('btn-pin')?.addEventListener('click', () => {
+    if (pinnedState) {
+      pinnedState = null;
+      pinnedAnalysis = null;
+      savePinnedState();
+      render();
+      showToast('Pinned comparison cleared');
+    } else {
+      pinnedState = sanitizeInputs(state);
+      pinnedAnalysis = analyzeMortgage(pinnedState);
+      savePinnedState();
+      render();
+      showToast('Plan A pinned — adjust any input to compare');
+    }
+  });
+
+  $('btn-pin-clear')?.addEventListener('click', () => {
+    pinnedState = null;
+    pinnedAnalysis = null;
+    savePinnedState();
+    render();
+    showToast('Pinned comparison cleared');
+  });
+
+  $('btn-pin-swap')?.addEventListener('click', () => {
+    if (!pinnedState) return;
+    const prevCurrent = sanitizeInputs(state);
+    const nextCurrent = { ...pinnedState };
+    pinnedState = prevCurrent;
+    pinnedAnalysis = analyzeMortgage(pinnedState);
+    savePinnedState();
+    paymentIncreaseRatio = computeRatioFromState(nextCurrent);
+    entryStrategy = extractStrategyInputs(nextCurrent);
+    entryPaymentIncreaseRatio = paymentIncreaseRatio;
+    update(nextCurrent, true, paymentIncreaseRatio, true);
+    syncForm(true);
+    syncCostsSectionOpen();
+    triggerKineticPulse();
+    showToast('Swapped Plan A and current Plan B');
+  });
+
+  $('btn-pin-restore')?.addEventListener('click', () => {
+    if (!pinnedState) return;
+    const prevState = { ...state };
+    const prevRatio = paymentIncreaseRatio;
+    const nextCurrent = { ...pinnedState };
+    paymentIncreaseRatio = computeRatioFromState(nextCurrent);
+    entryStrategy = extractStrategyInputs(nextCurrent);
+    entryPaymentIncreaseRatio = paymentIncreaseRatio;
+    update(nextCurrent, true, paymentIncreaseRatio, true);
+    syncForm(true);
+    syncCostsSectionOpen();
+    triggerKineticPulse();
+    showToast('Restored pinned Plan A', {
+      actionLabel: 'Undo',
+      onAction: () => {
+        update(prevState, true, prevRatio, true);
+        syncForm(true);
+        triggerKineticPulse();
+      }
+    });
+  });
+
+  // Renewal Rate Stress-Test controls
+  getRenewalShockPills().forEach((pill) => {
+    pill.addEventListener('click', () => {
+      const shock = parseFloat(pill.dataset.shock || '0');
+      if (Number.isFinite(shock)) {
+        renewalShockOffset = shock;
+        customRenewalRate = null;
+        if (lastAnalysis) {
+          setField($<HTMLInputElement>('in-renewal-rate'), fmtNum(activeRenewalRate(lastAnalysis)), true);
+          renderRenewalCard(lastAnalysis, lastAnalysis.loanAmount > 0 && lastAnalysis.plan.numPayments > 0);
+        }
+      }
+    });
+  });
+
+  const renewalRateInput = $<HTMLInputElement>('in-renewal-rate');
+  renewalRateInput?.addEventListener('input', () => {
+    const val = parseFloat(renewalRateInput.value);
+    if (Number.isFinite(val)) {
+      renewalShockOffset = null;
+      customRenewalRate = clamp(val, 0, 30);
+      if (lastAnalysis) {
+        renderRenewalCard(lastAnalysis, lastAnalysis.loanAmount > 0 && lastAnalysis.plan.numPayments > 0);
+      }
+    }
+  });
+
+  // Reverse Goal-Seeker controls
+  const toggleGoalSeeker = (forceOpen?: boolean, scrollToCard = false) => {
+    const nextOpen = forceOpen !== undefined ? forceOpen : !goalSeekerOpen;
+    if (nextOpen && !goalSeekerOpen && lastAnalysis) {
+      // Pick a sensible default target shorter than current payoff
+      const curMonths = Math.round(scheduleMonths(lastAnalysis.plan));
+      const suggested = curMonths > 180 ? 180 : Math.max(12, Math.round(curMonths * 0.75));
+      goalTargetMonths = suggested;
+    }
+    goalSeekerOpen = nextOpen;
+    if (lastAnalysis) {
+      renderGoalSeeker(lastAnalysis, lastAnalysis.loanAmount > 0 && lastAnalysis.plan.numPayments > 0);
+    }
+    if (nextOpen && scrollToCard) {
+      const card = $('goal-seeker-card');
+      card?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+      $<HTMLInputElement>('in-goal-years')?.focus();
+    }
+  };
+
+  const statPayoffCard = $('stat-payoff-card');
+  statPayoffCard?.addEventListener('click', () => toggleGoalSeeker());
+  statPayoffCard?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggleGoalSeeker();
+    }
+  });
+  $('btn-open-goal-form')?.addEventListener('click', () => toggleGoalSeeker(true, true));
+  $('btn-goal-close')?.addEventListener('click', () => toggleGoalSeeker(false));
+
+  getGoalPresetPills().forEach((pill) => {
+    pill.addEventListener('click', () => {
+      const yrs = parseInt(pill.dataset.goalYears || '15', 10);
+      if (yrs >= 1 && yrs <= 40) {
+        goalTargetMonths = yrs * 12;
+        if (lastAnalysis) {
+          renderGoalSeeker(lastAnalysis, true);
+        }
+      }
+    });
+  });
+
+  const goalYearsInput = $<HTMLInputElement>('in-goal-years');
+  goalYearsInput?.addEventListener('input', () => {
+    const yrs = parseFloat(goalYearsInput.value);
+    if (Number.isFinite(yrs) && yrs >= 0.5 && yrs <= 40) {
+      goalTargetMonths = Math.max(1, Math.round(yrs * 12));
+      if (lastAnalysis) renderGoalSeeker(lastAnalysis, true);
+    }
+  });
+
+  const syncGoalFromDate = () => {
+    if (!lastAnalysis) return;
+    const start = parseDate(lastAnalysis.inputs.startDate);
+    const m = parseInt($<HTMLSelectElement>('in-goal-month').value || '0', 10);
+    const y = parseInt($<HTMLInputElement>('in-goal-year').value || String(start.getFullYear()), 10);
+    if (Number.isFinite(m) && Number.isFinite(y) && y >= 1990 && y <= 2150) {
+      const months = (y - start.getFullYear()) * 12 + (m - start.getMonth()) + 1;
+      goalTargetMonths = clamp(months, 1, 480);
+      renderGoalSeeker(lastAnalysis, true);
+    }
+  };
+  $('in-goal-month')?.addEventListener('change', syncGoalFromDate);
+  $('in-goal-year')?.addEventListener('input', syncGoalFromDate);
+
+  $('btn-goal-apply')?.addEventListener('click', () => {
+    if (!lastGoalResult || !lastAnalysis) return;
+    const previousState = { ...state };
+    const previousEntry = { ...entryStrategy };
+    const previousEntryRatio = entryPaymentIncreaseRatio;
+    const previousRatio = paymentIncreaseRatio;
+    const req = lastGoalResult.requiredExtraMonthly;
+    const c = lastAnalysis.inputs.country;
+    const targetStr = formatMonthYear(lastGoalResult.projectedPayoffDate, c);
+
+    update({ extraMonthly: req }, false, undefined, true);
+    syncForm(true);
+    triggerKineticPulse();
+    showToast(`Extra set to ${formatMoney(req, c)}/mo (target: ${targetStr})`, {
+      actionLabel: 'Undo',
+      onAction: () => {
+        entryStrategy = previousEntry;
+        entryPaymentIncreaseRatio = previousEntryRatio;
+        update(previousState, true, previousRatio, true);
+        syncForm(true);
+        triggerKineticPulse();
+        showToast('Reverted target payoff change');
+      }
+    });
+  });
+
+  // Actionable Notes delegation (e.g. LTV Cliff 20% Nudge)
+  $('notes')?.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-note-action]');
+    if (!btn) return;
+    const idx = parseInt(btn.dataset.noteAction || '-1', 10);
+    const action = lastNoteActions[idx];
+    if (!action) return;
+
+    const previousState = { ...state };
+    const previousRatio = paymentIncreaseRatio;
+    update(action.patch, false, undefined, true);
+    syncForm(true);
+    triggerKineticPulse();
+    showToast(action.toastMessage || 'Applied recommendation', {
+      actionLabel: 'Undo',
+      onAction: () => {
+        update(previousState, true, previousRatio, true);
+        syncForm(true);
+        triggerKineticPulse();
+        showToast('Reverted change');
+      }
+    });
+  });
+
+  // Schedule view switch & lazy-open rendering
+  const scheduleDetailsEl = $<HTMLDetailsElement>('schedule-details');
+  document.querySelector<HTMLElement>('.schedule-switch')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+  });
+  const schedButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.schedule-switch-btn'));
+  schedButtons.forEach((btn, idx) => {
+    const selectScheduleView = (view: 'yearly' | 'monthly') => {
+      if (scheduleDetailsEl && !scheduleDetailsEl.open) {
+        scheduleDetailsEl.open = true;
+      }
+      if (view !== scheduleView) {
+        scheduleView = view;
+        render();
+      }
+    };
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const view = btn.dataset.scheduleView as 'yearly' | 'monthly';
+      if (view) selectScheduleView(view);
+    });
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        e.stopPropagation();
+        const nextBtn = schedButtons[(idx + 1) % schedButtons.length];
+        const view = nextBtn?.dataset.scheduleView as 'yearly' | 'monthly' | undefined;
+        if (nextBtn && view) {
+          nextBtn.focus();
+          selectScheduleView(view);
+        }
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        const view = btn.dataset.scheduleView as 'yearly' | 'monthly' | undefined;
+        if (view) selectScheduleView(view);
+      }
+    });
+    btn.addEventListener('keyup', (e) => {
+      if (e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    });
+  });
+  if (scheduleDetailsEl) {
+    scheduleDetailsEl.addEventListener('toggle', () => {
+      if (scheduleDetailsEl.open && scheduleDirty && lastAnalysis) {
+        renderScheduleRows(lastAnalysis, lastMilestones);
+        scheduleDirty = false;
+      }
+    });
+  }
+
+  // Payment Increase Privilege (comma-formatted Hero input)
+  const toggleEl = $<HTMLInputElement>('toggle-payment-increase');
+  if (toggleEl) {
+    toggleEl.addEventListener('change', () => {
+      const enabled = toggleEl.checked;
+      if (!enabled) {
+        update({ paymentIncreaseEnabled: false, customPayment: 0 }, false, 1);
+        return;
+      }
+      const patch: Partial<MortgageInputs> = { paymentIncreaseEnabled: true };
+      if (lastAnalysis) {
+        const baseVal = lastAnalysis.basePayment;
+        const maxVal = lastAnalysis.maxPayment;
+        if (!state.customPayment || state.customPayment < baseVal || state.customPayment > maxVal) {
+          patch.customPayment = round2(clamp(baseVal * paymentIncreaseRatio, baseVal, maxVal));
+        }
+      }
+      update(patch, false, undefined, true);
+      const input = $<HTMLInputElement>('in-payment-increase');
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    });
+  }
+
+  const customInput = $<HTMLInputElement>('in-payment-increase');
+  if (customInput) {
+    customInput.addEventListener('input', () => {
+      const caret = customInput.selectionStart ?? customInput.value.length;
+      const formatted = formatLiveCurrencyInput(customInput.value, caret, 2);
+      if (customInput.value !== formatted.value) {
+        customInput.value = formatted.value;
+        try {
+          customInput.setSelectionRange(formatted.caret, formatted.caret);
+        } catch {
+          /* ignore */
+        }
+      }
+      if (formatted.value.trim() === '') {
+        if (lastAnalysis) {
+          update({ customPayment: lastAnalysis.basePayment }, false, 1);
+        }
+        return;
+      }
+      const val = parseCurrencyInput(formatted.value);
+      if (Number.isFinite(val)) {
+        if (lastAnalysis && val > lastAnalysis.maxPayment) {
+          customInput.value = formatCurrencyInput(lastAnalysis.maxPayment, 2);
+          update({ customPayment: lastAnalysis.maxPayment }, false, 2);
+        } else {
+          update({ customPayment: val });
+        }
+      }
+    });
+
+    customInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        customInput.blur();
+      }
+    });
+
+    customInput.addEventListener('blur', () => {
+      if (lastAnalysis) {
+        const val = parseCurrencyInput(customInput.value);
+        const clamped = round2(
+          clamp(
+            Number.isFinite(val) ? val : lastAnalysis.basePayment,
+            lastAnalysis.basePayment,
+            lastAnalysis.maxPayment
+          )
+        );
+        customInput.value = formatCurrencyInput(clamped, 2);
+        if (clamped !== state.customPayment) {
+          update({ customPayment: clamped });
+        }
+      }
+      resetMobileViewportOffset();
+    });
+  }
+
+  const applyChip = (ratio: number, calc: (base: number, max: number) => number) => {
+    if (lastAnalysis) {
+      const val = calc(lastAnalysis.basePayment, lastAnalysis.maxPayment);
+      const input = $<HTMLInputElement>('in-payment-increase');
+      if (input) setField(input, formatCurrencyInput(val, 2), true);
+      update({ customPayment: val }, false, ratio, true);
+      triggerKineticPulse();
+    }
+  };
+
+  $('chip-base')?.addEventListener('click', () => applyChip(1, (base) => base));
+  $('chip-plus-10')?.addEventListener('click', () =>
+    applyChip(1.1, (base, max) => Math.min(max, round2(base * 1.1)))
+  );
+  $('chip-plus-25')?.addEventListener('click', () =>
+    applyChip(1.25, (base, max) => Math.min(max, round2(base * 1.25)))
+  );
+  $('chip-double')?.addEventListener('click', () => applyChip(2, (_, max) => max));
+
+  // Reset
+  $('btn-reset').addEventListener('click', () => {
+    const previousState = { ...state };
+    const previousEntry = { ...entryStrategy };
+    const previousEntryRatio = entryPaymentIncreaseRatio;
+    const previousRatio = paymentIncreaseRatio;
+    state = {
+      ...DEFAULT_INPUTS,
+      country: state.country,
+      termYears: REGIONS[state.country].defaultTermYears,
+      startDate: defaultStartDate()
+    };
+    paymentIncreaseRatio = 1;
+    entryPaymentIncreaseRatio = 1;
+    entryStrategy = extractStrategyInputs(state);
+    clearUrlQueryIfPresent();
+    save();
+    syncForm(true);
+    render(true);
+    triggerKineticPulse();
+    showToast('Parameters reset to default', {
+      actionLabel: 'Undo',
+      onAction: () => {
+        entryStrategy = previousEntry;
+        entryPaymentIncreaseRatio = previousEntryRatio;
+        update(previousState, true, previousRatio, true);
+        syncForm(true);
+        syncCostsSectionOpen();
+        triggerKineticPulse();
+        showToast('Restored previous parameters');
+      }
+    });
+  });
+
+  // Header & table print helper
+  const triggerPrint = () => {
+    prepareForPrint();
+    window.print();
+  };
+
+  // Header & schedule actions
+  $('btn-share')?.addEventListener('click', sharePlan);
+  $('btn-theme')?.addEventListener('click', toggleTheme);
+  $('btn-print')?.addEventListener('click', triggerPrint);
+  $('btn-print-table')?.addEventListener('click', triggerPrint);
+  $('btn-csv')?.addEventListener('click', downloadCsv);
+  $('btn-copy-summary')?.addEventListener('click', copyExecutiveSummary);
+
+  // Milestone Showcase navigation
+  const showcase = $('milestones-showcase');
+  if (showcase) {
+    showcase.addEventListener('click', (e) => {
+      const card = (e.target as HTMLElement).closest<HTMLElement>('.milestone-card');
+      if (!card) return;
+      const yr = parseInt(card.dataset.year || '0', 10);
+      const mo = parseInt(card.dataset.month || '0', 10);
+      scrollToMilestone(yr, mo);
+    });
+    showcase.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        const card = (e.target as HTMLElement).closest<HTMLElement>('.milestone-card');
+        if (!card) return;
+        e.preventDefault();
+        const yr = parseInt(card.dataset.year || '0', 10);
+        const mo = parseInt(card.dataset.month || '0', 10);
+        scrollToMilestone(yr, mo);
+      }
+    });
+  }
+
+  $('mortgage-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    resetMobileViewportOffset();
+  });
+};
+
+let printPrepared = false;
+let scheduleWasClosedBeforePrint = false;
+
+const prepareForPrint = () => {
+  if (printPrepared) return;
+  const details = document.querySelector<HTMLDetailsElement>('details.schedule');
+  if (details && !details.open) {
+    scheduleWasClosedBeforePrint = true;
+    details.open = true;
+  }
+  if (scheduleDirty && lastAnalysis) {
+    renderScheduleRows(lastAnalysis, lastMilestones);
+    scheduleDirty = false;
+  }
+  printPrepared = true;
+  setPrintLightMode(true);
+  chartsManager?.preparePrintCharts();
+};
+
+const restoreAfterPrint = () => {
+  if (scheduleWasClosedBeforePrint) {
+    const details = document.querySelector<HTMLDetailsElement>('details.schedule');
+    if (details) details.open = false;
+    scheduleWasClosedBeforePrint = false;
+  }
+  if (printPrepared) {
+    printPrepared = false;
+    setPrintLightMode(false);
+    chartsManager?.drawAll();
+  }
+};
+
+window.addEventListener('DOMContentLoaded', () => {
+  initTheme();
+  save();
+  syncForm();
+  syncCostsSectionOpen();
+  bind();
+  render();
+});
+
+// Register lightweight offline Service Worker in production builds
+if (import.meta.env.PROD && 'serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {
+      /* ignore registration failure in restricted environments */
+    });
+  });
+}
+
+// Crisp vector print redraw in high-contrast light mode
+window.addEventListener('beforeprint', prepareForPrint);
+window.addEventListener('afterprint', restoreAfterPrint);

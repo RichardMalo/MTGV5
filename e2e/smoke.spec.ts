@@ -1,0 +1,221 @@
+import { expect, test } from '@playwright/test';
+
+test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
+  test('zero horizontal overflow at 375px mobile across default, pinned, goal-seeker, monthly schedule, and AU views', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/');
+
+    const assertNoOverflow = async (label: string) => {
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth
+      }));
+      expect(overflow.scrollWidth, `overflow in ${label}`).toBeLessThanOrEqual(overflow.clientWidth);
+    };
+
+    await assertNoOverflow('default purchase view');
+
+    // Pin Plan A and tweak rate + add condo fees
+    await page.click('#btn-pin');
+    await page.click('#btn-rate-minus');
+    await page.click('#costs-section summary');
+    await page.fill('#in-fees', '450');
+    await assertNoOverflow('pinned comparison + housing costs');
+
+    // Open Reverse Goal-Seeker
+    await page.click('#stat-payoff-card');
+    await expect(page.locator('#goal-seeker-card')).toBeVisible();
+    await assertNoOverflow('goal-seeker open');
+    await page.click('#btn-goal-close');
+
+    // Switch to Monthly schedule view
+    await page.click('#schedule-btn-period');
+    await assertNoOverflow('monthly schedule');
+
+    // Switch to Australia (offset field visible)
+    await page.selectOption('#in-country', 'AU');
+    await expect(page.locator('#in-offset')).toBeVisible();
+    await assertNoOverflow('Australia view');
+  });
+
+  test('URL round-trip hydration with comma-formatted currency display, term, one-time lump, and AU offset', async ({
+    page
+  }) => {
+    const query =
+      '?country=AU&mode=purchase&price=850000&down=170000&rate=5.85&years=25&term=3&once=15000&onceDate=2026-06-01&offset=40000&extra=200';
+    await page.goto(`/${query}`);
+
+    await expect(page.locator('#in-country')).toHaveValue('AU');
+    await expect(page.locator('#in-price')).toHaveValue('850,000');
+    await expect(page.locator('#in-down')).toHaveValue('170,000');
+    await expect(page.locator('#in-extra')).toHaveValue('200');
+    await expect(page.locator('#in-onetime-lump')).toHaveValue('15,000');
+    await expect(page.locator('#in-offset')).toBeVisible();
+    await expect(page.locator('#in-offset')).toHaveValue('40,000');
+    await expect(page.locator('[data-term="3"]')).toHaveClass(/active/);
+    await expect(page.locator('#renewal-card')).toBeVisible();
+    await expect(page.locator('#renewal-title')).toHaveText('Year-3 Renewal Stress-Test');
+    await expect(page.locator('#out-savings-return')).toBeVisible();
+  });
+
+  test('Pin & Compare flow shows inline deltas, ghost curve legend, Swap, and Clear', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('#pinned-bar')).toBeHidden();
+
+    // Pin Plan A (CA 770k, 20% down, 5%, 30y)
+    await page.click('#btn-pin');
+    await expect(page.locator('#pinned-bar')).toBeVisible();
+    await expect(page.locator('#legend-pinned')).toBeVisible();
+
+    // Change amortization to 20y -> lower total interest & sooner payoff, higher monthly payment
+    await page.click('[data-amort="20"]');
+    await expect(page.locator('#delta-payment')).toBeVisible();
+    await expect(page.locator('#delta-interest')).toBeVisible();
+    await expect(page.locator('#delta-payoff')).toContainText('sooner');
+
+    // Swap restores 30y into current and pins 20y
+    await page.click('#btn-pin-swap');
+    await expect(page.locator('#in-amort')).toHaveValue('30');
+    await expect(page.locator('#delta-payoff')).toContainText('later');
+
+    // Clear removes comparison state
+    await page.click('#btn-pin-clear');
+    await expect(page.locator('#pinned-bar')).toBeHidden();
+    await expect(page.locator('#delta-interest')).toBeHidden();
+  });
+
+  test('Configurable Term pills, Renewal Stress-Test, Reverse Goal-Seeker with Undo, and LTV Cliff nudge', async ({
+    page
+  }) => {
+    await page.goto('/');
+
+    // Term pill 2y updates renewal stress-test & horizons milestone
+    await page.click('[data-term="2"]');
+    await expect(page.locator('#renewal-title')).toHaveText('Year-2 Renewal Stress-Test');
+    await expect(page.locator('#milestones-showcase')).toContainText('2-Yr Term');
+    await expect(page.locator('#out-renewal-cushion')).toBeVisible();
+
+    // Shock +2% updates renewal rate input
+    await page.click('[data-shock="2"]');
+    await expect(page.locator('#in-renewal-rate')).toHaveValue('7');
+
+    // Reverse Goal-Seeker solves for 15 yrs, applies, and supports Undo
+    await page.click('#stat-payoff-card');
+    await expect(page.locator('#goal-seeker-card')).toBeVisible();
+    await page.click('[data-goal-years="15"]');
+    await expect(page.locator('#goal-result-text')).toContainText('Requires');
+    await page.click('#btn-goal-apply');
+    const appliedExtra = await page.locator('#in-extra').inputValue();
+    expect(appliedExtra.length).toBeGreaterThan(0);
+    await expect(page.locator('#toast')).toBeVisible();
+
+    // Undo restores $0 extra
+    await page.click('.toast-action');
+    await expect(page.locator('#in-extra')).toHaveValue('');
+
+    // LTV Cliff Nudge at 18% down in CA -> 1-click Apply 20% down
+    await page.fill('#in-down-pct', '18');
+    await expect(page.locator('#notes')).toContainText('LTV cliff');
+    await page.click('.note-action-btn');
+    await expect(page.locator('#in-down')).toHaveValue('154,000');
+  });
+
+  test('Keyboard tablist & chart navigation, tighter a11y live region, and canvas aria-labels', async ({ page }) => {
+    await page.goto('/');
+
+    // Results section no longer wraps the 360-row table in aria-live; dedicated sr-summary handles announcements
+    await expect(page.locator('section.results')).not.toHaveAttribute('aria-live', 'polite');
+    await expect(page.locator('#sr-summary')).toHaveAttribute('aria-live', 'polite');
+
+    // Balance canvas has role="img" and descriptive aria-label
+    const balanceCanvas = page.locator('#chart-balance canvas');
+    await expect(balanceCanvas).toHaveAttribute('role', 'img');
+    const ariaLabel = await balanceCanvas.getAttribute('aria-label');
+    expect(ariaLabel).toContain('Balance over time chart');
+
+    // Keyboard tablist ArrowRight switches to Cash Flow
+    await page.locator('#chart-tab-0').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('#chart-tab-1')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#chart-active-title')).toHaveText('Annual Cash Flow');
+
+    // Keyboard ArrowDown on viewport opens floating tooltip, Escape closes it
+    await page.locator('#chart-carousel-viewport').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('.chart-floating-tooltip')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.chart-floating-tooltip')).toBeHidden();
+  });
+
+  test('Curated multi-chart print mode shows Balance + Tipping Point together regardless of active tab', async ({
+    page
+  }) => {
+    await page.goto('/');
+
+    // Switch away to Lifetime tab (index 7) before printing
+    await page.click('#chart-tab-7');
+    await expect(page.locator('#chart-active-title')).toHaveText('Lifetime Breakdown');
+
+    // Trigger print preparation & print media emulation
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    await page.emulateMedia({ media: 'print' });
+
+    await expect(page.locator('#chart-slide-0')).toBeVisible();
+    await expect(page.locator('#chart-slide-4')).toBeVisible();
+    await expect(page.locator('#chart-slide-0 .print-chart-title')).toBeVisible();
+    await expect(page.locator('#chart-slide-4 .print-chart-title')).toBeVisible();
+    await expect(page.locator('#chart-slide-7')).toBeHidden();
+    await expect(page.locator('#mortgage-form')).toBeHidden();
+
+    // Restore screen mode
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  });
+
+  test('Eliminates theme FOUC on load via inline head script and supports upgraded Breakdown card', async ({
+    page
+  }) => {
+    await page.goto('/');
+    await page.evaluate(() => localStorage.setItem('truemortgage:theme', 'dark'));
+
+    // Reload and verify data-theme="dark" is applied immediately by <head> script
+    await page.reload();
+    const themeAttr = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+    expect(themeAttr).toBe('dark');
+
+    // Breakdown header shows repayment ratio, extra segment appears when extraMonthly > 0, and monthly flow bar appears with tax
+    await expect(page.locator('#out-repay-ratio')).toContainText('repaid per');
+    await page.fill('#in-extra', '300');
+    await expect(page.locator('#legend-bar-extra')).toBeVisible();
+
+    await page.click('#costs-section summary');
+    await page.fill('#in-tax', '6000');
+    await expect(page.locator('#monthly-cost')).toBeVisible();
+    await expect(page.locator('#monthly-flow-bar')).toBeVisible();
+    await expect(page.locator('#out-monthly-equity-share')).toContainText('builds equity');
+  });
+
+  test('Hairline extra slider updates inputs live, CSV downloads with descriptive filename, and service worker asset is served', async ({
+    page
+  }) => {
+    await page.goto('/');
+
+    // Scrub hairline extra slider to $500/mo
+    await page.locator('#slider-extra').fill('500');
+    await page.locator('#slider-extra').dispatchEvent('input');
+    await expect(page.locator('#in-extra')).toHaveValue('500');
+    await expect(page.locator('#savings-card')).toBeVisible();
+
+    // Download CSV and verify descriptive filename + cumulative columns
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-csv')]);
+    expect(download.suggestedFilename()).toBe('truemortgage-CA-616k-5pct.csv');
+
+    // Verify offline service worker script is packaged and served cleanly
+    const swRes = await page.request.get('/sw.js');
+    expect(swRes.ok()).toBe(true);
+    const swText = await swRes.text();
+    expect(swText).toContain('CACHE_NAME');
+  });
+});
