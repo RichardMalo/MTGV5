@@ -486,6 +486,98 @@ const escapeHtml = (s: string) =>
 let milestoneHighlightTimer: ReturnType<typeof setTimeout> | undefined;
 let highlightedRow: HTMLElement | null = null;
 
+const setScheduleRovingRow = (targetRow: HTMLElement) => {
+  const tbody = $('schedule-body');
+  if (!tbody) return;
+  const prev = tbody.querySelector<HTMLElement>('tr[tabindex="0"]');
+  if (prev && prev !== targetRow) prev.setAttribute('tabindex', '-1');
+  targetRow.setAttribute('tabindex', '0');
+};
+
+const jumpToBalanceChart = (
+  period: number,
+  options: {
+    milestoneKey?: MilestoneData['key'];
+    label?: string;
+    announcement?: string;
+  } = {}
+) => {
+  if (!chartsManager || !lastAnalysis || !lastAnalysis.plan.rows.length || !Number.isFinite(period) || period < 1) {
+    return;
+  }
+  const ok = chartsManager.highlightBalancePoint({
+    period,
+    milestoneKey: options.milestoneKey,
+    label: options.label
+  });
+  if (ok && options.announcement) {
+    const sr = document.getElementById('sr-summary');
+    if (sr) sr.textContent = options.announcement;
+  }
+};
+
+const activateScheduleRow = (row: HTMLTableRowElement, explicitChip: HTMLElement | null) => {
+  if (!lastAnalysis || !lastAnalysis.plan.rows.length) return;
+  const c = lastAnalysis.inputs.country;
+
+  if (explicitChip) {
+    const chipPeriod = parseInt(explicitChip.dataset.period || '0', 10);
+    const chipKey = explicitChip.dataset.milestone as MilestoneData['key'] | undefined;
+    if (chipPeriod > 0) {
+      const ms = chipKey ? lastMilestones.find((m) => m.key === chipKey) : undefined;
+      jumpToBalanceChart(chipPeriod, {
+        milestoneKey: chipKey,
+        announcement: ms
+          ? `Highlighted ${ms.title} (${ms.dateStr}) on Balance over time chart.`
+          : undefined
+      });
+      return;
+    }
+  }
+
+  const period = parseInt(row.dataset.period || '0', 10);
+  if (period < 1) return;
+
+  const milestoneKey = row.dataset.milestone as MilestoneData['key'] | undefined;
+  if (milestoneKey) {
+    const ms = lastMilestones.find((m) => m.key === milestoneKey);
+    jumpToBalanceChart(period, {
+      milestoneKey,
+      announcement: ms
+        ? `Highlighted ${ms.title} (${ms.dateStr}) on Balance over time chart.`
+        : undefined
+    });
+    return;
+  }
+
+  const yearNum = parseInt(row.dataset.year || '0', 10);
+  if (yearNum > 0) {
+    const yrObj = lastAnalysis.years.find((y) => y.year === yearNum);
+    if (yrObj) {
+      jumpToBalanceChart(period, {
+        label: `Yr ${yrObj.year} (${yrObj.endDate.getFullYear()}) · ${formatCompactMoney(yrObj.endBalance, c)}`,
+        announcement: `Highlighted Year ${yrObj.year} (${yrObj.endDate.getFullYear()}, balance ${formatMoney(
+          yrObj.endBalance,
+          c
+        )}) on Balance over time chart.`
+      });
+      return;
+    }
+  }
+
+  const planRow = lastAnalysis.plan.rows[Math.min(lastAnalysis.plan.rows.length - 1, period - 1)];
+  if (planRow) {
+    const dateStr = formatMonthYear(planRow.date, c);
+    jumpToBalanceChart(period, {
+      label: `${dateStr} (#${planRow.n}) · ${formatCompactMoney(planRow.balance, c)}`,
+      announcement: `Highlighted payment #${planRow.n} (${dateStr}, balance ${formatMoney(
+        planRow.balance,
+        c
+      )}) on Balance over time chart.`
+    });
+  }
+};
+
 const scrollToMilestone = (targetYear: number, targetMonth: number) => {
   const details = document.querySelector<HTMLDetailsElement>('details.schedule');
   if (details && !details.open) {
@@ -502,6 +594,7 @@ const scrollToMilestone = (targetYear: number, targetMonth: number) => {
     : document.getElementById(`schedule-row-year-${targetYear}`);
 
   if (targetRow) {
+    setScheduleRovingRow(targetRow);
     clearTimeout(milestoneHighlightTimer);
     if (highlightedRow && highlightedRow !== targetRow) {
       highlightedRow.classList.remove('milestone-row-highlight');
@@ -542,7 +635,7 @@ const renderMilestonesShowcase = (milestones: MilestoneData[]) => {
   container.innerHTML = milestones
     .map(
       (m) => `
-    <div class="milestone-card milestone-card-${m.key}" data-milestone="${m.key}" data-year="${m.year}" data-month="${m.monthIndex}" role="button" tabindex="0" aria-label="${escapeHtml(m.title)} milestone in Year ${m.year}">
+    <div class="milestone-card milestone-card-${m.key}" data-milestone="${m.key}" data-year="${m.year}" data-month="${m.monthIndex}">
       <div class="milestone-card-top">
         <span class="milestone-tag ${m.pillClass}">
           <span class="milestone-tag-glyph" aria-hidden="true">${m.icon}</span>
@@ -557,8 +650,14 @@ const renderMilestonesShowcase = (milestones: MilestoneData[]) => {
       </div>
       <div class="milestone-card-desc" title="${escapeHtml(m.descText)}">${escapeHtml(m.descText)}</div>
       <div class="milestone-card-foot">
-        <span class="milestone-card-action">View in schedule</span>
-        <span class="milestone-card-arrow" aria-hidden="true">↓</span>
+        <button type="button" class="milestone-foot-btn milestone-foot-schedule" data-milestone-action="schedule" aria-label="View ${escapeHtml(m.title)} (Year ${m.year}) in schedule">
+          <span>Schedule</span>
+          <span class="milestone-card-arrow" aria-hidden="true">↓</span>
+        </button>
+        <button type="button" class="milestone-foot-btn milestone-foot-chart" data-milestone-action="chart" aria-label="Highlight ${escapeHtml(m.title)} (${escapeHtml(m.dateStr)}) on Balance over time chart">
+          <span>Chart</span>
+          <span class="milestone-card-arrow milestone-card-arrow-up" aria-hidden="true">↑</span>
+        </button>
       </div>
     </div>`
     )
@@ -915,18 +1014,47 @@ const renderScheduleRows = (a: Analysis, milestones: MilestoneData[]) => {
     bucket.push(ms);
   }
 
+  const renderBadges = (matching: MilestoneData[] | undefined) =>
+    matching
+      ? matching
+          .map(
+            (ms) =>
+              `<span class="milestone-chip-link" data-milestone="${ms.key}" data-period="${ms.monthIndex}" title="Highlight ${escapeHtml(
+                ms.title
+              )} on Balance chart">${ms.badgeDesktop}</span>`
+          )
+          .join('')
+      : '';
+  const renderPips = (matching: MilestoneData[] | undefined) =>
+    matching
+      ? matching
+          .map(
+            (ms) =>
+              `<span class="milestone-chip-link" data-milestone="${ms.key}" data-period="${ms.monthIndex}" title="Highlight ${escapeHtml(
+                ms.title
+              )} on Balance chart">${ms.pipMobile}</span>`
+          )
+          .join('')
+      : '';
+
   $('schedule-body').innerHTML = isMonthly
     ? plan.rows
-        .map((r) => {
+        .map((r, idx) => {
           const m = formatShortDate(r.date, c, includeDay);
           const y = r.date.getFullYear();
           const y2 = String(y).slice(-2);
           const matching = milestoneMap.get(r.n);
           const primaryMilestone = matching?.[0];
-          const rowClass = primaryMilestone ? `milestone-row row-milestone-${primaryMilestone.key}` : '';
-          const badges = matching ? matching.map((ms) => ms.badgeDesktop).join('') : '';
-          const pips = matching ? matching.map((ms) => ms.pipMobile).join('') : '';
-          return `<tr class="${rowClass}" id="schedule-row-month-${r.n}">
+          const rowClass = primaryMilestone
+            ? `milestone-row row-milestone-${primaryMilestone.key} schedule-row-interactive`
+            : 'schedule-row-interactive';
+          const badges = renderBadges(matching);
+          const pips = renderPips(matching);
+          const rowTitle = primaryMilestone
+            ? `Highlight ${primaryMilestone.title} on Balance chart`
+            : `Highlight payment #${r.n} (${m} ${y}) on Balance chart`;
+          const milestoneAttr = primaryMilestone ? ` data-milestone="${primaryMilestone.key}"` : '';
+          return `<tr class="${rowClass}" id="schedule-row-month-${r.n}" data-period="${r.n}"${milestoneAttr} tabindex="${idx === 0 ? '0' : '-1'}" title="${escapeHtml(rowTitle)}" aria-label="${escapeHtml(`${rowTitle}, balance ${money(r.balance, false)}`)}">
             <td class="col-num">${r.n}</td>
             <td class="col-date">${m} <span class="date-yr-full">${y}</span><span class="date-yr-short">'${y2}</span>${badges ? `<span class="milestone-badge-desktop">${badges}</span>` : ''}${pips ? `<span class="milestone-pip-mobile">${pips}</span>` : ''}</td>
             <td class="col-payment">${money(r.scheduled + r.extra, false)}</td>
@@ -938,15 +1066,23 @@ const renderScheduleRows = (a: Analysis, milestones: MilestoneData[]) => {
         })
         .join('')
     : a.years
-        .map((y) => {
+        .map((y, idx) => {
           const matching = milestoneMap.get(y.year);
-          const badges = matching ? matching.map((ms) => ms.badgeDesktop).join('') : '';
-          const pips = matching ? matching.map((ms) => ms.pipMobile).join('') : '';
+          const badges = renderBadges(matching);
+          const pips = renderPips(matching);
           const primaryMilestone = matching?.[0];
-          const rowClass = primaryMilestone ? `milestone-row row-milestone-${primaryMilestone.key}` : '';
+          const rowClass = primaryMilestone
+            ? `milestone-row row-milestone-${primaryMilestone.key} schedule-row-interactive`
+            : 'schedule-row-interactive';
           const y2 = String(y.endDate.getFullYear()).slice(-2);
+          const endPeriod = Math.min(plan.rows.length, y.year * plan.periodsPerYear);
+          const targetPeriod = primaryMilestone ? primaryMilestone.monthIndex : endPeriod;
+          const rowTitle = primaryMilestone
+            ? `Highlight ${primaryMilestone.title} (Year ${y.year}) on Balance chart`
+            : `Highlight Year ${y.year} (${y.endDate.getFullYear()}) on Balance chart`;
+          const milestoneAttr = primaryMilestone ? ` data-milestone="${primaryMilestone.key}"` : '';
 
-          return `<tr class="${rowClass}" id="schedule-row-year-${y.year}">
+          return `<tr class="${rowClass}" id="schedule-row-year-${y.year}" data-period="${targetPeriod}" data-year="${y.year}"${milestoneAttr} tabindex="${idx === 0 ? '0' : '-1'}" title="${escapeHtml(rowTitle)}" aria-label="${escapeHtml(`${rowTitle}, balance ${money(y.endBalance)}`)}">
             <td class="col-year">
               <span class="year-num">${y.year}</span>
               <span class="year-date muted"><span class="date-yr-full">${y.endDate.getFullYear()}</span><span class="date-yr-short">'${y2}</span></span>
@@ -1368,6 +1504,9 @@ const render = (forceInputs = false) => {
   }
 
   renderMilestonesShowcase(milestones);
+
+  const scheduleHint = $('schedule-table-hint');
+  if (scheduleHint) scheduleHint.hidden = !hasLoan;
 
   const scheduleDetails = $<HTMLDetailsElement>('schedule-details');
   if (!scheduleDetails || scheduleDetails.open) {
@@ -2134,24 +2273,61 @@ const bind = () => {
   $('btn-csv')?.addEventListener('click', downloadCsv);
   $('btn-copy-summary')?.addEventListener('click', copyExecutiveSummary);
 
-  // Milestone Showcase navigation
+  // Milestone Showcase navigation (Schedule ↓ and Balance Chart ↑)
   const showcase = $('milestones-showcase');
   if (showcase) {
     showcase.addEventListener('click', (e) => {
-      const card = (e.target as HTMLElement).closest<HTMLElement>('.milestone-card');
+      const target = e.target as HTMLElement;
+      const card = target.closest<HTMLElement>('.milestone-card');
       if (!card) return;
+      const actionBtn = target.closest<HTMLButtonElement>('[data-milestone-action]');
       const yr = parseInt(card.dataset.year || '0', 10);
       const mo = parseInt(card.dataset.month || '0', 10);
+      const key = card.dataset.milestone as MilestoneData['key'] | undefined;
+      if (actionBtn?.dataset.milestoneAction === 'chart') {
+        const ms = key ? lastMilestones.find((m) => m.key === key) : undefined;
+        jumpToBalanceChart(mo, {
+          milestoneKey: key,
+          announcement: ms
+            ? `Highlighted ${ms.title} (${ms.dateStr}) on Balance over time chart.`
+            : undefined
+        });
+        return;
+      }
       scrollToMilestone(yr, mo);
     });
-    showcase.addEventListener('keydown', (e) => {
+  }
+
+  // Amortization schedule row -> Balance over time chart spotlight
+  const scheduleBody = $('schedule-body');
+  if (scheduleBody) {
+    scheduleBody.addEventListener('click', (e) => {
+      const sel = window.getSelection();
+      if (sel && sel.toString().trim().length > 0) return;
+      const target = e.target as HTMLElement;
+      const chip = target.closest<HTMLElement>('.milestone-chip-link');
+      const row = target.closest<HTMLTableRowElement>('tr[data-period]');
+      if (!row) return;
+      setScheduleRovingRow(row);
+      activateScheduleRow(row, chip);
+    });
+    scheduleBody.addEventListener('keydown', (e) => {
+      const row = (e.target as HTMLElement).closest<HTMLTableRowElement>('tr[data-period]');
+      if (!row) return;
       if (e.key === 'Enter' || e.key === ' ') {
-        const card = (e.target as HTMLElement).closest<HTMLElement>('.milestone-card');
-        if (!card) return;
         e.preventDefault();
-        const yr = parseInt(card.dataset.year || '0', 10);
-        const mo = parseInt(card.dataset.month || '0', 10);
-        scrollToMilestone(yr, mo);
+        activateScheduleRow(row, null);
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        let next: HTMLTableRowElement | null = null;
+        if (e.key === 'ArrowDown') next = row.nextElementSibling as HTMLTableRowElement | null;
+        else if (e.key === 'ArrowUp') next = row.previousElementSibling as HTMLTableRowElement | null;
+        else if (e.key === 'Home') next = scheduleBody.firstElementChild as HTMLTableRowElement | null;
+        else if (e.key === 'End') next = scheduleBody.lastElementChild as HTMLTableRowElement | null;
+        if (next && next.hasAttribute('data-period')) {
+          setScheduleRovingRow(next);
+          next.focus();
+        }
       }
     });
   }

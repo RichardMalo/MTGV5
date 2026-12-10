@@ -28,6 +28,7 @@ import {
   drawMoneyGrid,
   drawPill,
   drawYearAxis,
+  formatCompactMoney,
   getMilestoneColor,
   getNiceTicks,
   getThemeColors,
@@ -58,6 +59,15 @@ interface SlideDef {
   /** Present for registry-driven insight charts; built-in charts use dedicated methods. */
   insight?: InsightChart;
   canvas: HTMLCanvasElement;
+}
+
+export interface BalanceHighlightTarget {
+  /** 1-based payment period index (`row.n`). */
+  period: number;
+  /** Optional milestone landmark key to match its signature jewel color and pill. */
+  milestoneKey?: MilestoneData['key'];
+  /** Optional custom pill label shown above the highlighted point. */
+  label?: string;
 }
 
 export interface ChartsManagerOptions {
@@ -125,6 +135,15 @@ export class MortgageChartsManager {
   // Hover states
   private hoverBalancePeriod: number | null = null;
   private hoverBalanceMilestone: MilestoneData | null = null;
+  private balanceHighlight: {
+    period: number;
+    milestoneKey?: MilestoneData['key'];
+    label?: string;
+    startedAt: number;
+    durationMs: number;
+  } | null = null;
+  private balanceHighlightRaf: number | null = null;
+  private balanceHighlightTimer: ReturnType<typeof setTimeout> | undefined;
   private hoverLifetimeSegment: 'interest' | 'principal' | 'extra' | null = null;
   private hoverCashFlowYearIdx: number | null = null;
   private hoverCashFlowCategory: 'interest' | 'principal' | 'extra' | null = null;
@@ -226,6 +245,7 @@ export class MortgageChartsManager {
     this.hasLoan = hasLoan;
     this.insightData = hasLoan ? computeInsights(analysis, entryStrategy) : null;
     this.totalExtra = analysis.years.reduce((sum, y) => sum + y.extra, 0);
+    this.clearBalanceHighlight(false);
     this.hideTooltip(false);
 
     // Toggle baseline & pinned legend visibility on the balance slide
@@ -288,6 +308,7 @@ export class MortgageChartsManager {
 
   /** Renders curated executive report charts (Balance + Tipping Point) with print captions. */
   public preparePrintCharts() {
+    this.clearBalanceHighlight(false);
     this.drawAll();
     const a = this.currentAnalysis;
     if (!a || !this.hasLoan) return;
@@ -489,6 +510,103 @@ export class MortgageChartsManager {
     );
   }
 
+  /**
+   * Switches to the Balance over time chart, scrolls it into view, and briefly spotlights
+   * a specific payment period (or milestone landmark) with a calm luminous pulse.
+   */
+  public highlightBalancePoint(
+    target: BalanceHighlightTarget,
+    options: { scrollIntoView?: boolean } = {}
+  ): boolean {
+    if (!this.hasLoan || !this.currentAnalysis || this.currentAnalysis.plan.rows.length === 0) {
+      return false;
+    }
+
+    const totalRows = this.currentAnalysis.plan.rows.length;
+    const period = Math.max(1, Math.min(totalRows, Math.round(target.period)));
+    const matchedMilestone = target.milestoneKey
+      ? this.milestones.find((m) => m.key === target.milestoneKey)
+      : this.milestones.find((m) => m.monthIndex === period);
+
+    if (this.activeIndex !== 0) {
+      this.setActiveIndex(0, true);
+    }
+
+    this.hideTooltip(false);
+    this.clearBalanceHighlight(false);
+
+    const reduced = prefersReducedMotion();
+    const durationMs = reduced ? 2400 : 2800;
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.balanceHighlight = {
+      period,
+      milestoneKey: matchedMilestone?.key ?? target.milestoneKey,
+      label: target.label,
+      startedAt,
+      durationMs
+    };
+
+    this.canvasBalance.dataset.highlightPeriod = String(period);
+    if (this.balanceHighlight.milestoneKey) {
+      this.canvasBalance.dataset.highlightMilestone = this.balanceHighlight.milestoneKey;
+    } else {
+      delete this.canvasBalance.dataset.highlightMilestone;
+    }
+
+    this.dirtySlides.delete('balance');
+
+    if (options.scrollIntoView !== false && typeof this.card.scrollIntoView === 'function') {
+      const cardHeight = this.card.getBoundingClientRect().height;
+      const tallCard = typeof window !== 'undefined' && cardHeight > window.innerHeight * 0.85;
+      this.card.scrollIntoView({
+        behavior: reduced ? 'auto' : 'smooth',
+        block: tallCard ? 'start' : 'center'
+      });
+    }
+
+    this.drawBalanceChart();
+
+    if (reduced) {
+      this.balanceHighlightTimer = setTimeout(() => {
+        this.clearBalanceHighlight(true);
+      }, durationMs);
+    } else {
+      const step = (now: number) => {
+        if (!this.balanceHighlight || this.activeIndex !== 0) {
+          this.balanceHighlightRaf = null;
+          return;
+        }
+        if (now - this.balanceHighlight.startedAt >= this.balanceHighlight.durationMs) {
+          this.clearBalanceHighlight(true);
+          return;
+        }
+        this.drawBalanceChart();
+        this.balanceHighlightRaf = requestAnimationFrame(step);
+      };
+      this.balanceHighlightRaf = requestAnimationFrame(step);
+    }
+
+    return true;
+  }
+
+  public clearBalanceHighlight(redraw = false) {
+    const hadHighlight = this.balanceHighlight !== null;
+    if (this.balanceHighlightRaf !== null) {
+      cancelAnimationFrame(this.balanceHighlightRaf);
+      this.balanceHighlightRaf = null;
+    }
+    clearTimeout(this.balanceHighlightTimer);
+    this.balanceHighlightTimer = undefined;
+    this.balanceHighlight = null;
+    if (this.canvasBalance) {
+      delete this.canvasBalance.dataset.highlightPeriod;
+      delete this.canvasBalance.dataset.highlightMilestone;
+    }
+    if (redraw && hadHighlight && this.activeIndex === 0) {
+      this.drawBalanceChart();
+    }
+  }
+
   private drawBalanceChart() {
     const dims = this.getDimensions(this.canvasBalance, 240);
     const ctx = initHiDpiCanvas(this.canvasBalance, dims.width, dims.height);
@@ -639,6 +757,109 @@ export class MortgageChartsManager {
       }
     }
 
+    // Brief Spotlight Highlight (when returning from the amortization schedule)
+    if (this.balanceHighlight && this.hoverBalancePeriod === null && a.plan.rows.length > 0) {
+      const hl = this.balanceHighlight;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const elapsed = Math.max(0, now - hl.startedAt);
+      const reduced = prefersReducedMotion();
+      const env = computeHighlightEnvelope(elapsed, hl.durationMs, reduced);
+
+      if (env > 0.005) {
+        const targetIdx = Math.max(0, Math.min(a.plan.rows.length - 1, hl.period - 1));
+        const planRow = a.plan.rows[targetIdx]!;
+        const planYr = planRow.n / a.plan.periodsPerYear;
+        const hX = getX(planYr);
+        const hY = getY(planRow.balance);
+
+        const matchedHit = hl.milestoneKey
+          ? this.balanceMilestoneHits.find((h) => h.milestone.key === hl.milestoneKey)
+          : this.balanceMilestoneHits.find((h) => h.milestone.monthIndex === planRow.n);
+        const spotColor = matchedHit ? matchedHit.color : colors.accentColor;
+
+        ctx.save();
+
+        // Soft vertical hairline guide anchoring point to timeline
+        ctx.strokeStyle = spotColor;
+        ctx.globalAlpha = 0.42 * env;
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(hX, dims.padding.top);
+        ctx.lineTo(hX, dims.padding.top + dims.plotHeight);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Baseline & Pinned Plan A reference points on the vertical hairline
+        if (a.hasStrategy && a.baseline.rows.length > 0) {
+          const baseBal = baselineBalanceAtYears(a, planYr);
+          ctx.globalAlpha = 0.85 * env;
+          ctx.fillStyle = colors.baselineColor;
+          ctx.beginPath();
+          ctx.arc(hX, getY(baseBal), 3.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (pinned && pinned.plan.rows.length > 0) {
+          const pinBal = scheduleBalanceAtYears(pinned.plan, pinned.loanAmount, planYr);
+          ctx.globalAlpha = 0.9 * env;
+          ctx.fillStyle = colors.pinnedColor;
+          ctx.beginPath();
+          ctx.arc(hX, getY(pinBal), 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = colors.cardBg;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+
+        // Expanding luminous pulse ripples (skipped under prefers-reduced-motion)
+        if (!reduced) {
+          const cycleMs = 1050;
+          for (const delayMs of [0, cycleMs * 0.5]) {
+            const waveElapsed = elapsed - delayMs;
+            if (waveElapsed < 0 || waveElapsed >= cycleMs * 2) continue;
+            const waveT = (waveElapsed % cycleMs) / cycleMs;
+            const eased = 1 - Math.pow(1 - waveT, 2.2);
+            const ringR = 6.5 + eased * 18;
+            ctx.strokeStyle = spotColor;
+            ctx.globalAlpha = (1 - waveT) * 0.55 * env;
+            ctx.lineWidth = Math.max(0.8, 2 - waveT * 0.9);
+            ctx.beginPath();
+            ctx.arc(hX, hY, ringR, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+
+        // Soft glowing aura halo
+        const haloR = reduced ? 12.5 : 12 + Math.sin(elapsed / 220) * 1.4;
+        ctx.fillStyle = spotColor;
+        ctx.globalAlpha = 0.28 * env;
+        ctx.beginPath();
+        ctx.arc(hX, hY, haloR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp elevated jewel / point core
+        ctx.globalAlpha = Math.min(1, env * 1.15);
+        ctx.fillStyle = spotColor;
+        ctx.beginPath();
+        ctx.arc(hX, hY, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = colors.cardBg;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        // Concise floating pill label positioned cleanly above (or below if near top edge)
+        const pillText = buildBalanceHighlightLabel(a, planRow.n, matchedHit?.milestone ?? null, hl.label);
+        if (pillText) {
+          const pillY = hY - dims.padding.top < 32 ? hY + 34 : hY - 18;
+          const pillFg = colors.isDark ? '#090b10' : '#ffffff';
+          ctx.globalAlpha = env;
+          drawPill(ctx, pillText, hX, pillY, spotColor, pillFg, dims);
+        }
+
+        ctx.restore();
+      }
+    }
+
     // Interactive Hover indicator
     if (this.hoverBalancePeriod !== null && a.plan.rows.length > 0) {
       const targetIdx = Math.max(
@@ -687,13 +908,14 @@ export class MortgageChartsManager {
       if (this.hoverBalanceMilestone) {
         const hit = this.balanceMilestoneHits.find((h) => h.milestone.key === this.hoverBalanceMilestone!.key);
         if (hit) {
+          const pillY = hit.y - dims.padding.top < 28 ? hit.y + 30 : Math.max(dims.padding.top + 18, hit.y - 12);
           drawPill(
             ctx,
             `${hit.milestone.icon} ${hit.milestone.title}`,
             hit.x,
-            Math.max(dims.padding.top + 18, hit.y - 12),
+            pillY,
             hit.color,
-            '#ffffff',
+            colors.isDark ? '#090b10' : '#ffffff',
             dims
           );
         }
@@ -1003,7 +1225,10 @@ export class MortgageChartsManager {
       dot.setAttribute('aria-current', active ? 'true' : 'false');
     });
 
-    // Hide tooltip when changing slide
+    // Hide tooltip when changing slide; clear Balance spotlight when navigating away from slide 0
+    if (bounded !== 0) {
+      this.clearBalanceHighlight(false);
+    }
     this.hideTooltip();
     this.updateCaption();
 
@@ -1151,6 +1376,7 @@ export class MortgageChartsManager {
     }
 
     if (slide.id === 'balance') {
+      this.clearBalanceHighlight(false);
       const total = a.plan.rows.length;
       if (total === 0) return;
       const step = Math.max(1, a.plan.periodsPerYear);
@@ -1400,6 +1626,7 @@ export class MortgageChartsManager {
           }
         }
       } else if (e.key === 'Escape') {
+        this.clearBalanceHighlight(true);
         this.hideTooltip(true);
       }
     });
@@ -1588,6 +1815,7 @@ export class MortgageChartsManager {
         return;
       }
 
+      this.clearBalanceHighlight(false);
       this.hoverBalancePeriod = nextPeriod;
       this.hoverBalanceMilestone = nextMilestone;
       this.drawBalanceChart();
@@ -1614,6 +1842,7 @@ export class MortgageChartsManager {
       const rect = this.canvasBalance.getBoundingClientRect();
       const jewelHit = this.findClosestMilestoneJewel(e.clientX - rect.left, e.clientY - rect.top, 18);
       if (jewelHit) {
+        this.clearBalanceHighlight(false);
         this.hideTooltip(true);
         this.options.onMilestoneClick?.(jewelHit.milestone);
       }
@@ -1912,6 +2141,7 @@ export class MortgageChartsManager {
   }
 
   public destroy() {
+    this.clearBalanceHighlight(false);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     if (this.onWindowScroll) {
@@ -1949,3 +2179,47 @@ export const scheduleBalanceAtYears = (s: ScheduleResult, initialPrincipal: numb
 /** Linearly interpolates the plotted baseline balance curve at `years` elapsed. */
 export const baselineBalanceAtYears = (a: Analysis, years: number): number =>
   scheduleBalanceAtYears(a.baseline, a.loanAmount, years);
+
+/** Computes a smooth [0, 1] visibility envelope for the brief Balance chart spotlight highlight. */
+export const computeHighlightEnvelope = (
+  elapsedMs: number,
+  durationMs: number,
+  reducedMotion = false
+): number => {
+  if (durationMs <= 0 || elapsedMs < 0 || elapsedMs >= durationMs) return 0;
+  if (reducedMotion) return 1;
+  const fadeInMs = Math.min(180, durationMs * 0.15);
+  const fadeOutMs = Math.min(550, durationMs * 0.25);
+  if (elapsedMs < fadeInMs) {
+    const t = elapsedMs / fadeInMs;
+    return 1 - (1 - t) * (1 - t);
+  }
+  if (elapsedMs > durationMs - fadeOutMs) {
+    const t = (elapsedMs - (durationMs - fadeOutMs)) / fadeOutMs;
+    return Math.max(0, 1 - t * t);
+  }
+  return 1;
+};
+
+/** Formats the concise pill label displayed on the Balance chart during a spotlight highlight. */
+export const buildBalanceHighlightLabel = (
+  a: Analysis,
+  period: number,
+  milestone?: MilestoneData | null,
+  customLabel?: string
+): string => {
+  if (customLabel) return customLabel;
+  if (!a.plan.rows.length) return '';
+  const idx = Math.max(0, Math.min(a.plan.rows.length - 1, Math.round(period) - 1));
+  const row = a.plan.rows[idx];
+  if (!row) return '';
+  const c = a.inputs.country;
+  if (milestone) {
+    const detail =
+      milestone.key === 'free' || row.balance <= 0.005
+        ? formatMonthYear(row.date, c)
+        : formatCompactMoney(row.balance, c);
+    return `${milestone.icon} ${milestone.title} · ${detail}`;
+  }
+  return `${formatMonthYear(row.date, c)} · ${formatCompactMoney(row.balance, c)}`;
+};

@@ -268,4 +268,51 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
     const restoredInterest = parseMoney((await page.locator('#out-interest').textContent()) || '0');
     expect(restoredInterest).toBe(endInterest);
   });
+
+  test('Amortization schedule rows and Mortgage Horizons cards jump back to Balance over time chart and briefly highlight the point', async ({
+    page
+  }) => {
+    await page.goto('/');
+
+    const balanceCanvas = page.locator('#chart-balance canvas');
+
+    // Switch away to Lifetime tab (index 7) to verify jumping back restores the Balance tab
+    await page.click('#chart-tab-7');
+    await expect(page.locator('#chart-active-title')).toHaveText('Lifetime Breakdown');
+
+    // Click Year 10 (regular yearly row) -> switches to Balance chart and highlights period 120
+    await page.click('#schedule-row-year-10');
+    await expect(page.locator('#chart-tab-0')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#chart-active-title')).toHaveText('Balance over time');
+    await expect(balanceCanvas).toHaveAttribute('data-highlight-period', '120');
+    await expect(page.locator('#sr-summary')).toContainText('Highlighted Year 10');
+
+    // Click a milestone row (Year 5 = 5-Yr Term) -> highlights the term landmark jewel
+    await page.click('#schedule-row-year-5');
+    await expect(balanceCanvas).toHaveAttribute('data-highlight-period', '60');
+    await expect(balanceCanvas).toHaveAttribute('data-highlight-milestone', 'term');
+
+    // Click "Chart ↑" button on the 50% Equity Mortgage Horizons card -> highlights the half-equity landmark
+    await page.click('#chart-tab-1');
+    await expect(page.locator('#chart-active-title')).toHaveText('Annual Cash Flow');
+    await page.click('.milestone-card-half [data-milestone-action="chart"]');
+    await expect(page.locator('#chart-tab-0')).toHaveAttribute('aria-selected', 'true');
+    await expect(balanceCanvas).toHaveAttribute('data-highlight-milestone', 'half');
+
+    // Switch to Monthly view and click Payment #42 -> highlights exact period 42
+    await page.click('#schedule-btn-period');
+    await page.click('#schedule-row-month-42');
+    await expect(balanceCanvas).toHaveAttribute('data-highlight-period', '42');
+    await expect(page.locator('#sr-summary')).toContainText('payment #42');
+
+    // Keyboard roving navigation (ArrowDown + Enter) jumps back to Balance chart for payment #43
+    await page.locator('#schedule-row-month-42').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('#schedule-row-month-43')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(balanceCanvas).toHaveAttribute('data-highlight-period', '43');
+
+    // Highlight briefly illuminates then clears automatically
+    await expect(balanceCanvas).not.toHaveAttribute('data-highlight-period', /.+/, { timeout: 4500 });
+  });
 });

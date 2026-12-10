@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   baselineBalanceAtYears,
+  buildBalanceHighlightLabel,
+  computeHighlightEnvelope,
   formatCompactMoney,
   getNiceTicks,
   getThemeColors,
@@ -9,6 +11,7 @@ import {
 } from '../src/charts/mortgage-charts.js';
 import { computeInsights, INSIGHT_CHARTS } from '../src/charts/insight-charts.js';
 import { analyzeMortgage } from '../src/core/mortgage.js';
+import { buildMilestones } from '../src/core/scenarios.js';
 
 describe('Chart Utilities', () => {
   describe('getNiceTicks', () => {
@@ -422,5 +425,56 @@ describe('Guaranteed return caption & Pinned balance interpolation', () => {
     const mid = scheduleBalanceAtYears(planA.plan, planA.loanAmount, 12.5);
     expect(mid).toBeGreaterThan(0);
     expect(mid).toBeLessThan(planA.loanAmount);
+  });
+});
+
+describe('Balance chart spotlight highlight helpers', () => {
+  it('computes a smooth fade-in, hold, and fade-out envelope and honors reduced motion', () => {
+    expect(computeHighlightEnvelope(-10, 2800)).toBe(0);
+    expect(computeHighlightEnvelope(2800, 2800)).toBe(0);
+    expect(computeHighlightEnvelope(0, 2800)).toBe(0);
+
+    const fadeInMid = computeHighlightEnvelope(90, 2800);
+    expect(fadeInMid).toBeGreaterThan(0);
+    expect(fadeInMid).toBeLessThan(1);
+
+    expect(computeHighlightEnvelope(1200, 2800)).toBe(1);
+
+    const fadeOutMid = computeHighlightEnvelope(2525, 2800);
+    expect(fadeOutMid).toBeGreaterThan(0);
+    expect(fadeOutMid).toBeLessThan(1);
+
+    // Reduced motion keeps a steady full-contrast spotlight without ramping
+    expect(computeHighlightEnvelope(0, 2400, true)).toBe(1);
+    expect(computeHighlightEnvelope(2399, 2400, true)).toBe(1);
+    expect(computeHighlightEnvelope(2400, 2400, true)).toBe(0);
+  });
+
+  it('formats crisp spotlight pill labels for milestones, payoff, regular periods, and custom overrides', () => {
+    const analysis = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      startDate: '2026-01-01'
+    });
+    const milestones = buildMilestones(analysis);
+    const term = milestones.find((m) => m.key === 'term')!;
+    const free = milestones.find((m) => m.key === 'free')!;
+
+    const termLabel = buildBalanceHighlightLabel(analysis, term.monthIndex, term);
+    expect(termLabel).toContain('5-Yr Term');
+    expect(termLabel).toContain('$');
+
+    const freeLabel = buildBalanceHighlightLabel(analysis, free.monthIndex, free);
+    expect(freeLabel).toContain('Mortgage-Free');
+    expect(freeLabel).toContain('2050');
+
+    const regularLabel = buildBalanceHighlightLabel(analysis, 120, null);
+    expect(regularLabel).toContain('2035');
+    expect(regularLabel).toContain('$');
+
+    expect(buildBalanceHighlightLabel(analysis, 120, null, 'Yr 10 (2035) · $442k')).toBe('Yr 10 (2035) · $442k');
   });
 });
