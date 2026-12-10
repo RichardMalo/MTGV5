@@ -232,6 +232,19 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
     await expect(endBtn).toHaveAttribute('aria-checked', 'true');
     await expect(startBtn).toHaveAttribute('aria-checked', 'false');
 
+    // Verify vertical grouping: Extra each month -> Apply extra each month -> Lump sum each year -> Apply yearly lump sum
+    const extraBox = await page.locator('#in-extra').boundingBox();
+    const extraTimingBox = await page.locator('#extra-timing-switch').boundingBox();
+    const lumpBox = await page.locator('#in-lump').boundingBox();
+    const lumpTimingBox = await page.locator('#lump-timing-switch').boundingBox();
+    expect(extraBox).not.toBeNull();
+    expect(extraTimingBox).not.toBeNull();
+    expect(lumpBox).not.toBeNull();
+    expect(lumpTimingBox).not.toBeNull();
+    expect(extraBox!.y).toBeLessThan(extraTimingBox!.y);
+    expect(extraTimingBox!.y).toBeLessThan(lumpBox!.y);
+    expect(lumpBox!.y).toBeLessThan(lumpTimingBox!.y);
+
     await page.fill('#in-extra', '2500');
     const parseMoney = (s: string) => Number(s.replace(/[^0-9.-]/g, ''));
     const endInterest = parseMoney((await page.locator('#out-interest').textContent()) || '0');

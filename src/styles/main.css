@@ -725,7 +725,11 @@ input[type='number']::-webkit-outer-spin-button {
 
 .extra-timing-field,
 .lump-timing-field {
-  margin-top: 12px;
+  margin-top: 8px;
+}
+
+.lump-amount-field {
+  margin-top: 16px;
 }
 
 /* Quick preset pills */
@@ -3603,7 +3607,7 @@ select:focus-visible {
 }
 
 .onetime-row {
-  margin-top: 12px;
+  margin-top: 16px;
 }
 
 .offset-field {

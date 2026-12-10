@@ -230,24 +230,14 @@
 
         <details class="section" open>
           <summary>Pay it off faster <span class="optional">optional</span></summary>
-          <div class="row-2">
-            <div class="field grow">
-              <label for="in-extra">Extra each month</label>
-              <div class="input-wrap">
-                <span class="prefix" data-currency>$</span>
-                <input id="in-extra" data-key="extraMonthly" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
-              </div>
-              <div class="slider-wrap">
-                <input id="slider-extra" class="hairline-slider" type="range" min="0" max="2000" step="25" value="0" aria-label="Adjust extra monthly payment" />
-              </div>
+          <div class="field">
+            <label for="in-extra">Extra each month</label>
+            <div class="input-wrap">
+              <span class="prefix" data-currency>$</span>
+              <input id="in-extra" data-key="extraMonthly" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
             </div>
-            <div class="field grow">
-              <label for="in-lump">Lump sum each year</label>
-              <div class="input-wrap">
-                <span class="prefix" data-currency>$</span>
-                <input id="in-lump" data-key="annualLumpSum" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
-              </div>
-              <div class="slider-spacer" aria-hidden="true"></div>
+            <div class="slider-wrap">
+              <input id="slider-extra" class="hairline-slider" type="range" min="0" max="2000" step="25" value="0" aria-label="Adjust extra monthly payment" />
             </div>
           </div>
 
@@ -256,6 +246,14 @@
             <div class="segmented segmented-compact" id="extra-timing-switch" role="radiogroup" aria-labelledby="extra-timing-label">
               <button type="button" class="seg-btn" data-extra-timing="start" role="radio" aria-checked="false">Beginning of month</button>
               <button type="button" class="seg-btn active" data-extra-timing="end" role="radio" aria-checked="true">End of month</button>
+            </div>
+          </div>
+
+          <div class="field lump-amount-field">
+            <label for="in-lump">Lump sum each year</label>
+            <div class="input-wrap">
+              <span class="prefix" data-currency>$</span>
+              <input id="in-lump" data-key="annualLumpSum" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
             </div>
           </div>
 
