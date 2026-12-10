@@ -265,6 +265,129 @@ describe('paying it off faster', () => {
     expect(pmiStart.insurance.pmiEndDate).toEqual(pmiStart.plan.rows[1]!.date);
   });
 
+  it('applies extra monthly payments at beginning vs end of month with exact accounting and parity with simulateScheduleSummary', () => {
+    const freqs = [
+      'monthly',
+      'semi-monthly',
+      'bi-weekly',
+      'accelerated-bi-weekly',
+      'weekly',
+      'accelerated-weekly'
+    ] as const;
+
+    for (const frequency of freqs) {
+      const common = {
+        principal: 616_000,
+        annualRate: 5,
+        compounding: 'semi-annual' as const,
+        years: 30,
+        frequency,
+        startDate: '2026-01-01',
+        extraMonthly: 2_500
+      };
+      const startSched = buildSchedule({ ...common, extraMonthlyTiming: 'start' });
+      const endSched = buildSchedule({ ...common, extraMonthlyTiming: 'end' });
+      const startSummary = simulateScheduleSummary({ ...common, extraMonthlyTiming: 'start' });
+
+      // Period 1 interest is strictly lower when extra is applied before interest accrues
+      expect(startSched.rows[0]!.interest).toBeLessThan(endSched.rows[0]!.interest);
+      expect(startSched.totalInterest).toBeLessThan(endSched.totalInterest);
+      expect(startSched.numPayments).toBeLessThanOrEqual(endSched.numPayments);
+      expect(startSched.rows.at(-1)!.balance).toBe(0);
+
+      const repaid = startSched.rows.reduce((t, r) => t + r.principal + r.extra, 0);
+      expect(repaid).toBeCloseTo(616_000, 1);
+      expect(startSched.totalPaid).toBeCloseTo(616_000 + startSched.totalInterest, 1);
+
+      // Fast summary must match full schedule identically
+      expect(startSummary.totalInterest).toBe(startSched.totalInterest);
+      expect(startSummary.totalPaid).toBe(startSched.totalPaid);
+      expect(startSummary.numPayments).toBe(startSched.numPayments);
+      expect(startSummary.payoffDate?.getTime()).toBe(startSched.payoffDate?.getTime());
+    }
+  });
+
+  it('handles beginning-of-month extra payment edge cases (zero extra, instant payoff with $0 interest, 0% rate, AU offset)', () => {
+    // Zero extra: timing toggle alone does not trigger a strategy or alter numbers
+    const zeroStart = analyzeMortgage(base({ extraMonthly: 0, extraMonthlyTiming: 'start' }));
+    const zeroEnd = analyzeMortgage(base({ extraMonthly: 0, extraMonthlyTiming: 'end' }));
+    expect(zeroStart.hasStrategy).toBe(false);
+    expect(zeroStart.interestSaved).toBe(0);
+    expect(zeroStart.plan.totalInterest).toBe(zeroEnd.plan.totalInterest);
+
+    // Extra >= loan balance at start of Month 1 pays off immediately with $0 interest
+    const instantPayoff = analyzeMortgage(
+      base({
+        mode: 'existing',
+        currentBalance: 100_000,
+        annualRate: 5,
+        extraMonthly: 150_000,
+        extraMonthlyTiming: 'start'
+      })
+    );
+    expect(instantPayoff.plan.numPayments).toBe(1);
+    expect(instantPayoff.plan.totalInterest).toBe(0);
+    expect(instantPayoff.plan.rows[0]!.scheduled).toBe(0);
+    expect(instantPayoff.plan.rows[0]!.principal).toBe(0);
+    expect(instantPayoff.plan.rows[0]!.extra).toBe(100_000);
+    expect(instantPayoff.plan.rows[0]!.balance).toBe(0);
+    expect(instantPayoff.plan.totalPaid).toBe(100_000);
+
+    // 0% interest loan: timing produces identical totalPaid and payoff length
+    const zeroRateStart = analyzeMortgage(
+      base({
+        mode: 'existing',
+        currentBalance: 12_000,
+        annualRate: 0,
+        amortizationYears: 1,
+        extraMonthly: 200,
+        extraMonthlyTiming: 'start'
+      })
+    );
+    const zeroRateEnd = analyzeMortgage(
+      base({
+        mode: 'existing',
+        currentBalance: 12_000,
+        annualRate: 0,
+        amortizationYears: 1,
+        extraMonthly: 200,
+        extraMonthlyTiming: 'end'
+      })
+    );
+    expect(zeroRateStart.plan.numPayments).toBe(10);
+    expect(zeroRateStart.plan.numPayments).toBe(zeroRateEnd.plan.numPayments);
+    expect(zeroRateStart.plan.totalInterest).toBe(0);
+    expect(zeroRateStart.plan.totalPaid).toBe(12_000);
+
+    // AU offset stacks cleanly with beginning-of-month extra
+    const auStart = analyzeMortgage(
+      base({
+        country: 'AU',
+        mode: 'existing',
+        currentBalance: 300_000,
+        annualRate: 6,
+        amortizationYears: 20,
+        offsetBalance: 50_000,
+        extraMonthly: 1_000,
+        extraMonthlyTiming: 'start'
+      })
+    );
+    const auEnd = analyzeMortgage(
+      base({
+        country: 'AU',
+        mode: 'existing',
+        currentBalance: 300_000,
+        annualRate: 6,
+        amortizationYears: 20,
+        offsetBalance: 50_000,
+        extraMonthly: 1_000,
+        extraMonthlyTiming: 'end'
+      })
+    );
+    expect(auStart.plan.totalInterest).toBeLessThan(auEnd.plan.totalInterest);
+    expect(auStart.plan.rows.at(-1)!.balance).toBe(0);
+  });
+
   it('no strategy → no savings reported', () => {
     const a = analyzeMortgage(base());
     expect(a.hasStrategy).toBe(false);
@@ -481,6 +604,9 @@ describe('inputs and dates', () => {
     expect(s.amortizationYears).toBe(40);
     expect(s.frequency).toBe('monthly');
     expect(s.startDate).toBe(DEFAULT_INPUTS.startDate);
+    expect(s.extraMonthlyTiming).toBe('end');
+    expect(sanitizeInputs({ extraMonthlyTiming: 'start' }).extraMonthlyTiming).toBe('start');
+    expect(sanitizeInputs({ extraMonthlyTiming: 'middle' as never }).extraMonthlyTiming).toBe('end');
     expect(s.lumpSumTiming).toBe('end');
     expect(sanitizeInputs({ lumpSumTiming: 'start' }).lumpSumTiming).toBe('start');
     expect(sanitizeInputs({ lumpSumTiming: 'middle' as never }).lumpSumTiming).toBe('end');
@@ -590,6 +716,7 @@ describe('inputs and dates', () => {
       amortizationYears: 30,
       frequency: 'accelerated-bi-weekly',
       extraMonthly: 250,
+      extraMonthlyTiming: 'start',
       annualLumpSum: 5000,
       lumpSumTiming: 'start',
       paymentIncreaseEnabled: true,
@@ -615,16 +742,22 @@ describe('inputs and dates', () => {
     expect(roundTrip.inputs.amortizationYears).toBe(30);
     expect(roundTrip.inputs.frequency).toBe('accelerated-bi-weekly');
     expect(roundTrip.inputs.extraMonthly).toBe(250);
+    expect(roundTrip.inputs.extraMonthlyTiming).toBe('start');
     expect(roundTrip.inputs.annualLumpSum).toBe(5000);
     expect(roundTrip.inputs.lumpSumTiming).toBe('start');
     expect(roundTrip.inputs.paymentIncreaseEnabled).toBe(true);
     expect(roundTrip.plan.regularPayment).toBeCloseTo(expectedAnalysis.plan.regularPayment, 2);
     expect(roundTrip.plan.totalInterest).toBeCloseTo(expectedAnalysis.plan.totalInterest, 2);
+    expect(params.get('extraTiming')).toBe('start');
     expect(params.get('lumpTiming')).toBe('start');
 
-    // End-of-year (default) omits lumpTiming param and round-trips to 'end'
-    const endParams = serializeUrlInputs(base({ annualLumpSum: 5000, lumpSumTiming: 'end' }));
+    // End-of-month / end-of-year (defaults) omit timing params and round-trip to 'end'
+    const endParams = serializeUrlInputs(
+      base({ extraMonthly: 250, extraMonthlyTiming: 'end', annualLumpSum: 5000, lumpSumTiming: 'end' })
+    );
+    expect(endParams.has('extraTiming')).toBe(false);
     expect(endParams.has('lumpTiming')).toBe(false);
+    expect(sanitizeInputs(parseUrlInputs(endParams.toString())!).extraMonthlyTiming).toBe('end');
     expect(sanitizeInputs(parseUrlInputs(endParams.toString())!).lumpSumTiming).toBe('end');
 
     // Existing mode URL serialization

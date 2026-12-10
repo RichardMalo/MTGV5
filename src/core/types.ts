@@ -18,6 +18,9 @@ export type Frequency =
 
 export type Compounding = 'semi-annual' | 'monthly';
 
+/** When the monthly extra prepayment is applied in each period: 'start' (beginning of month, before interest accrues) or 'end' (end of month, with payment). */
+export type ExtraMonthlyTiming = 'start' | 'end';
+
 /** When the yearly lump sum prepayment is applied in each loan year: 'start' (first payment) or 'end' (last payment / anniversary). */
 export type LumpSumTiming = 'start' | 'end';
 
@@ -44,6 +47,8 @@ export interface MortgageInputs {
 
   /** Pay it off faster */
   extraMonthly: number;
+  /** Whether the extra monthly payment is applied at the beginning ('start') or end ('end') of each month/period. */
+  extraMonthlyTiming: ExtraMonthlyTiming;
   annualLumpSum: number;
   /** Whether the yearly lump sum is applied at the beginning ('start') or end ('end') of each loan year. */
   lumpSumTiming: LumpSumTiming;

@@ -355,6 +355,35 @@ describe('Chart Utilities', () => {
       const caption = INSIGHT_CHARTS.kept.caption(day1Payoff, data);
       expect(caption).toContain('By payoff');
       expect(caption).not.toContain('$0 ahead');
+
+      // Zero extra monthly with beginning-of-month timing still uses example mode for Cost of Waiting
+      const zeroExtraStart = analyzeMortgage({
+        country: 'CA',
+        homePrice: 500_000,
+        downPayment: 100_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        extraMonthly: 0,
+        extraMonthlyTiming: 'start',
+        startDate: '2026-01-01'
+      });
+      expect(computeInsights(zeroExtraStart).waitingIsExample).toBe(true);
+
+      // Instant payoff on Payment #1 via beginning-of-month extra monthly produces clean Money Kept caption
+      const day1ExtraPayoff = analyzeMortgage({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 100_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        extraMonthly: 150_000,
+        extraMonthlyTiming: 'start',
+        startDate: '2026-01-01'
+      });
+      const extraData = computeInsights(day1ExtraPayoff);
+      const extraCaption = INSIGHT_CHARTS.kept.caption(day1ExtraPayoff, extraData);
+      expect(extraCaption).toContain('By payoff');
+      expect(extraCaption).not.toContain('$0 ahead');
     });
   });
 });

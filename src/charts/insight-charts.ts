@@ -96,6 +96,7 @@ export const computeInsights = (a: Analysis, entryStrategy?: StrategyInputs): In
           ? costOfWaiting(a, undefined, {
               frequency: 'monthly',
               extraMonthly: EXAMPLE_EXTRA,
+              extraMonthlyTiming: a.inputs.extraMonthlyTiming,
               annualLumpSum: 0,
               paymentIncrease: 0
             })
@@ -774,6 +775,7 @@ const isSameActiveStrategy = (a: Analysis, patch: Partial<MortgageInputs> | null
   if (!patch) return true;
   const freq = patch.frequency ?? 'monthly';
   const extra = patch.extraMonthly ?? 0;
+  const extraTiming = patch.extraMonthlyTiming ?? a.inputs.extraMonthlyTiming;
   const lumpVal = patch.annualLumpSum ?? 0;
   const lumpTiming = patch.lumpSumTiming ?? a.inputs.lumpSumTiming;
   const incVal =
@@ -783,6 +785,7 @@ const isSameActiveStrategy = (a: Analysis, patch: Partial<MortgageInputs> | null
   return (
     a.inputs.frequency === freq &&
     Math.abs(a.inputs.extraMonthly - extra) < 0.05 &&
+    (extra <= 0 || a.inputs.extraMonthlyTiming === extraTiming) &&
     Math.abs(a.inputs.annualLumpSum - lumpVal) < 0.5 &&
     (lumpVal <= 0 || a.inputs.lumpSumTiming === lumpTiming) &&
     Math.abs(a.paymentIncrease - incVal) < 0.05

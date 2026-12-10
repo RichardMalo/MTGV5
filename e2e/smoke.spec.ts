@@ -44,13 +44,15 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
     page
   }) => {
     const query =
-      '?country=AU&mode=purchase&price=850000&down=170000&rate=5.85&years=25&term=3&once=15000&onceDate=2026-06-01&offset=40000&extra=200';
+      '?country=AU&mode=purchase&price=850000&down=170000&rate=5.85&years=25&term=3&once=15000&onceDate=2026-06-01&offset=40000&extra=200&extraTiming=start';
     await page.goto(`/${query}`);
 
     await expect(page.locator('#in-country')).toHaveValue('AU');
     await expect(page.locator('#in-price')).toHaveValue('850,000');
     await expect(page.locator('#in-down')).toHaveValue('170,000');
     await expect(page.locator('#in-extra')).toHaveValue('200');
+    await expect(page.locator('[data-extra-timing="start"]')).toHaveClass(/active/);
+    await expect(page.locator('[data-extra-timing="start"]')).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('#in-onetime-lump')).toHaveValue('15,000');
     await expect(page.locator('#in-offset')).toBeVisible();
     await expect(page.locator('#in-offset')).toHaveValue('40,000');
@@ -217,5 +219,40 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
     expect(swRes.ok()).toBe(true);
     const swText = await swRes.text();
     expect(swText).toContain('CACHE_NAME');
+  });
+
+  test('Apply extra each month switch toggles Beginning vs End of month, updates interest, hint, and hero subtitle', async ({
+    page
+  }) => {
+    await page.goto('/');
+
+    const startBtn = page.locator('[data-extra-timing="start"]');
+    const endBtn = page.locator('[data-extra-timing="end"]');
+    await expect(endBtn).toHaveClass(/active/);
+    await expect(endBtn).toHaveAttribute('aria-checked', 'true');
+    await expect(startBtn).toHaveAttribute('aria-checked', 'false');
+
+    await page.fill('#in-extra', '2500');
+    const parseMoney = (s: string) => Number(s.replace(/[^0-9.-]/g, ''));
+    const endInterest = parseMoney((await page.locator('#out-interest').textContent()) || '0');
+    await expect(page.locator('#out-hero-sub')).toContainText('end of month');
+    await expect(page.locator('#lump-sum-hint')).toContainText('end of each month');
+
+    await startBtn.click();
+    await expect(startBtn).toHaveClass(/active/);
+    await expect(startBtn).toHaveAttribute('aria-checked', 'true');
+    await expect(endBtn).toHaveAttribute('aria-checked', 'false');
+
+    const startInterest = parseMoney((await page.locator('#out-interest').textContent()) || '0');
+    expect(startInterest).toBeLessThan(endInterest);
+    await expect(page.locator('#out-hero-sub')).toContainText('start of month');
+    await expect(page.locator('#lump-sum-hint')).toContainText('beginning of each month');
+
+    // Keyboard ArrowRight switches back to End of month
+    await startBtn.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(endBtn).toHaveClass(/active/);
+    const restoredInterest = parseMoney((await page.locator('#out-interest').textContent()) || '0');
+    expect(restoredInterest).toBe(endInterest);
   });
 });

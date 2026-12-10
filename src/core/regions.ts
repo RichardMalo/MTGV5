@@ -118,6 +118,7 @@ export const DEFAULT_INPUTS: MortgageInputs = {
   frequency: 'monthly',
   startDate: defaultStartDate(),
   extraMonthly: 0,
+  extraMonthlyTiming: 'end',
   annualLumpSum: 0,
   lumpSumTiming: 'end',
   oneTimeLumpSum: 0,

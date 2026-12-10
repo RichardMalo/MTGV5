@@ -91,27 +91,30 @@ describe('Scenario & Decision Math Engine', () => {
       expect(sweep.perDollar).toBeGreaterThan(0);
     });
 
-    it('keeps perDollar accurate when extraMonthly is combined with large annual lump sums (end and beginning of year)', () => {
-      for (const lumpSumTiming of ['end', 'start'] as const) {
-        for (const extraMonthly of [200, 240]) {
-          const combo = analyzeMortgage({
-            country: 'CA',
-            homePrice: 770_000,
-            downPayment: 154_000,
-            annualRate: 5,
-            amortizationYears: 25,
-            frequency: 'monthly',
-            extraMonthly,
-            annualLumpSum: 30_000,
-            lumpSumTiming,
-            startDate: '2026-01-01'
-          });
-          const sweep = extraPaymentSweep(combo);
-          expect(sweep).not.toBeNull();
-          expect(sweep!.current.interestSaved).toBe(combo.interestSaved);
-          expect(sweep!.perDollar).not.toBeNull();
-          expect(sweep!.perDollar!).toBeGreaterThan(0.1);
-          expect(sweep!.perDollar!).toBeLessThan(1.0);
+    it('keeps perDollar accurate when extraMonthly is combined with large annual lump sums (end and beginning of year/month)', () => {
+      for (const extraMonthlyTiming of ['end', 'start'] as const) {
+        for (const lumpSumTiming of ['end', 'start'] as const) {
+          for (const extraMonthly of [200, 240]) {
+            const combo = analyzeMortgage({
+              country: 'CA',
+              homePrice: 770_000,
+              downPayment: 154_000,
+              annualRate: 5,
+              amortizationYears: 25,
+              frequency: 'monthly',
+              extraMonthly,
+              extraMonthlyTiming,
+              annualLumpSum: 30_000,
+              lumpSumTiming,
+              startDate: '2026-01-01'
+            });
+            const sweep = extraPaymentSweep(combo);
+            expect(sweep).not.toBeNull();
+            expect(sweep!.current.interestSaved).toBe(combo.interestSaved);
+            expect(sweep!.perDollar).not.toBeNull();
+            expect(sweep!.perDollar!).toBeGreaterThan(0.1);
+            expect(sweep!.perDollar!).toBeLessThan(1.0);
+          }
         }
       }
     });
@@ -189,6 +192,7 @@ describe('Scenario & Decision Math Engine', () => {
       expect(current?.patch).toEqual({
         frequency: 'accelerated-bi-weekly',
         extraMonthly: 200,
+        extraMonthlyTiming: 'end',
         annualLumpSum: 2000,
         lumpSumTiming: 'end',
         paymentIncreaseEnabled: false,
@@ -321,6 +325,51 @@ describe('Scenario & Decision Math Engine', () => {
       expect(restoreCurrent.patch?.lumpSumTiming).toBe('start');
       expect(restoreCurrent.patch?.annualLumpSum).toBe(5_000);
       expect(restoreCurrent.interestSaved).toBe(startLumpAnalysis.interestSaved);
+    });
+
+    it('honors extraMonthlyTiming in both flat extra presets and restored entry strategy', () => {
+      const startExtraAnalysis = analyzeMortgage({
+        country: 'CA',
+        homePrice: 770_000,
+        downPayment: 154_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        frequency: 'monthly',
+        extraMonthly: 1_000,
+        extraMonthlyTiming: 'start',
+        startDate: '2026-01-01'
+      });
+      const endExtraAnalysis = analyzeMortgage({
+        ...startExtraAnalysis.inputs,
+        extraMonthlyTiming: 'end'
+      });
+
+      const startList = strategyLeaderboard(startExtraAnalysis);
+      const endList = strategyLeaderboard(endExtraAnalysis);
+
+      const startPreset = startList.find((s) => s.id === 'extra-250')!;
+      const endPreset = endList.find((s) => s.id === 'extra-250')!;
+      expect(startPreset.interestSaved).toBeGreaterThan(endPreset.interestSaved);
+      expect(startPreset.detail).toContain('beginning of month');
+      expect(endPreset.detail).toContain('end of month');
+      expect(startPreset.patch?.extraMonthlyTiming).toBe('start');
+
+      const startCurrent = startList.find((s) => s.isCurrent)!;
+      expect(startCurrent.badge).toContain('(start)');
+      expect(startCurrent.interestSaved).toBe(startExtraAnalysis.interestSaved);
+
+      // Exploring another preset and restoring keeps extraMonthlyTiming: 'start'
+      const entry = extractStrategyInputs(startExtraAnalysis.inputs);
+      const explored = analyzeMortgage({
+        ...startExtraAnalysis.inputs,
+        frequency: 'accelerated-bi-weekly',
+        extraMonthly: 0
+      });
+      const afterExplore = strategyLeaderboard(explored, entry);
+      const restoreCurrent = afterExplore.find((s) => s.isCurrent)!;
+      expect(restoreCurrent.patch?.extraMonthlyTiming).toBe('start');
+      expect(restoreCurrent.patch?.extraMonthly).toBe(1_000);
+      expect(restoreCurrent.interestSaved).toBe(startExtraAnalysis.interestSaved);
     });
   });
 
@@ -528,6 +577,33 @@ describe('Scenario & Decision Math Engine', () => {
         expect(waitingStart[i]!.lostSavings).toBeGreaterThan(waitingStart[i - 1]!.lostSavings);
         expect(waitingStart[i]!.interestSaved).toBeLessThan(waitingStart[i - 1]!.interestSaved);
         // Delaying a beginning-of-year lump sum still saves more than delaying an end-of-year lump sum by the same years
+        expect(waitingStart[i]!.interestSaved).toBeGreaterThan(waitingEnd[i]!.interestSaved);
+      }
+    });
+
+    it('preserves extraMonthlyTiming: start across delayed phases in costOfWaiting', () => {
+      const startExtra = analyzeMortgage({
+        country: 'CA',
+        homePrice: 770_000,
+        downPayment: 154_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        frequency: 'monthly',
+        extraMonthly: 2_500,
+        extraMonthlyTiming: 'start',
+        startDate: '2026-01-01'
+      });
+      const endExtra = analyzeMortgage({
+        ...startExtra.inputs,
+        extraMonthlyTiming: 'end'
+      });
+
+      const waitingStart = costOfWaiting(startExtra, [0, 1, 2, 3, 5]);
+      const waitingEnd = costOfWaiting(endExtra, [0, 1, 2, 3, 5]);
+
+      expect(waitingStart[0]!.interestSaved).toBe(startExtra.interestSaved);
+      for (let i = 1; i < waitingStart.length; i++) {
+        expect(waitingStart[i]!.lostSavings).toBeGreaterThan(waitingStart[i - 1]!.lostSavings);
         expect(waitingStart[i]!.interestSaved).toBeGreaterThan(waitingEnd[i]!.interestSaved);
       }
     });
@@ -773,6 +849,20 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     expect(stressPrepay!.balanceReduction).toBeGreaterThan(15_000);
     expect(stressPrepay!.monthlyCushion).toBeGreaterThan(90);
     expect(stressPrepay!.renewalMonthly).toBeLessThan(stressBase!.renewalMonthly);
+
+    // Beginning-of-month extra reduces Year-5 renewal balance further than end-of-month (both active and preview)
+    const prepayStartPlan = analyzeMortgage({
+      ...basePlan.inputs,
+      extraMonthly: 250,
+      extraMonthlyTiming: 'start'
+    });
+    const stressPrepayStart = computeRenewalStressTest(prepayStartPlan, 6);
+    expect(stressPrepayStart!.balanceReduction).toBeGreaterThan(stressPrepay!.balanceReduction);
+
+    const baseStartTiming = analyzeMortgage({ ...basePlan.inputs, extraMonthlyTiming: 'start' });
+    const stressPreviewStart = computeRenewalStressTest(baseStartTiming, 6, 250);
+    expect(stressPreviewStart!.previewBalanceReduction).toBeCloseTo(stressPrepayStart!.balanceReduction, 1);
+    expect(stressPreviewStart!.previewBalanceReduction).toBeGreaterThan(stressBase!.previewBalanceReduction);
 
     // Full term (0) returns null
     const fullTerm = analyzeMortgage({ ...basePlan.inputs, termYears: 0 });

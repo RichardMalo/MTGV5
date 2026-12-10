@@ -7,7 +7,7 @@
  * numbers line up with the savings card.
  */
 
-import { Analysis, ComparisonDelta, LumpSumTiming, MortgageInputs, ScheduleResult } from './types.js';
+import { Analysis, ComparisonDelta, ExtraMonthlyTiming, LumpSumTiming, MortgageInputs, ScheduleResult } from './types.js';
 import {
   cappedPrepaymentPerYear,
   clamp,
@@ -117,6 +117,7 @@ export const extraPaymentSweep = (a: Analysis, steps = 20, nudge = 100): ExtraSw
             ...base,
             frequency: a.inputs.frequency,
             extraMonthly: extra,
+            extraMonthlyTiming: a.inputs.extraMonthlyTiming,
             annualLumpSum: a.inputs.annualLumpSum,
             lumpSumTiming: a.inputs.lumpSumTiming,
             oneTimeLumpSum: a.inputs.oneTimeLumpSum,
@@ -164,6 +165,8 @@ export const extraPaymentSweep = (a: Analysis, steps = 20, nudge = 100): ExtraSw
       const plannedTotal = extraPerPeriod + plannedOther;
       if (plannedOther <= 0) {
         extraMonthlyPaid += r.extra;
+      } else if (a.inputs.extraMonthlyTiming === 'start') {
+        extraMonthlyPaid += Math.min(r.extra, round2(extraPerPeriod));
       } else if (r.extra >= round2(plannedTotal) - 0.01) {
         extraMonthlyPaid += extraPerPeriod;
       } else if (plannedTotal > 0) {
@@ -209,6 +212,7 @@ export type StrategyInputs = Pick<
   MortgageInputs,
   'frequency' | 'extraMonthly' | 'annualLumpSum' | 'paymentIncreaseEnabled' | 'customPayment'
 > & {
+  extraMonthlyTiming?: ExtraMonthlyTiming;
   lumpSumTiming?: LumpSumTiming;
   oneTimeLumpSum?: number;
   oneTimeLumpSumDate?: string;
@@ -217,6 +221,7 @@ export type StrategyInputs = Pick<
 export const extractStrategyInputs = (inputs: MortgageInputs): StrategyInputs => ({
   frequency: inputs.frequency,
   extraMonthly: inputs.extraMonthly,
+  extraMonthlyTiming: inputs.extraMonthlyTiming,
   annualLumpSum: inputs.annualLumpSum,
   lumpSumTiming: inputs.lumpSumTiming,
   ...(inputs.oneTimeLumpSum > 0
@@ -269,10 +274,11 @@ const describeStrategy = (
   }
 
   if (entry.extraMonthly > 0) {
+    const startSuffix = entry.extraMonthlyTiming === 'start' ? ' (start)' : '';
     parts.push(
       entry.frequency === 'monthly' && entry.annualLumpSum <= 0 && paymentIncrease <= 0
-        ? `+${money(entry.extraMonthly)}/mo extra`
-        : `+${money(entry.extraMonthly)}/mo`
+        ? `+${money(entry.extraMonthly)}/mo extra${startSuffix}`
+        : `+${money(entry.extraMonthly)}/mo${startSuffix}`
     );
   }
 
@@ -344,6 +350,7 @@ export const strategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs): 
   const isEntrySameAsActive =
     entry.frequency === a.inputs.frequency &&
     Math.abs(entry.extraMonthly - a.inputs.extraMonthly) < 0.05 &&
+    ((entry.extraMonthly <= 0 && a.inputs.extraMonthly <= 0) || entry.extraMonthlyTiming === a.inputs.extraMonthlyTiming) &&
     Math.abs(entry.annualLumpSum - a.inputs.annualLumpSum) < 0.5 &&
     ((entry.annualLumpSum <= 0 && a.inputs.annualLumpSum <= 0) || entry.lumpSumTiming === a.inputs.lumpSumTiming) &&
     Math.abs(entryOneTime - a.inputs.oneTimeLumpSum) < 0.5 &&
@@ -354,12 +361,14 @@ export const strategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs): 
     if (!patch || isEntrySameAsActive) return false;
     const freq = patch.frequency ?? 'monthly';
     const extra = patch.extraMonthly ?? 0;
+    const extraTiming = patch.extraMonthlyTiming ?? a.inputs.extraMonthlyTiming;
     const lumpVal = patch.annualLumpSum ?? 0;
     const lumpTiming = patch.lumpSumTiming ?? a.inputs.lumpSumTiming;
     const incVal = patch.paymentIncreaseEnabled && patch.customPayment ? round2(patch.customPayment - monthlyBase) : 0;
     return (
       a.inputs.frequency === freq &&
       Math.abs(a.inputs.extraMonthly - extra) < 0.05 &&
+      (extra <= 0 || a.inputs.extraMonthlyTiming === extraTiming) &&
       Math.abs(a.inputs.annualLumpSum - lumpVal) < 0.5 &&
       (lumpVal <= 0 || a.inputs.lumpSumTiming === lumpTiming) &&
       Math.abs(a.paymentIncrease - incVal) < 0.05
@@ -433,15 +442,30 @@ export const strategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs): 
     );
   }
 
-  // Flat extra per month.
+  // Flat extra per month, respecting the user's extra monthly timing preference.
+  const extraTiming = a.inputs.extraMonthlyTiming;
   for (const extra of [100, 250]) {
-    const s = simulateScheduleSummary({ ...base, frequency: 'monthly', extraMonthly: extra });
+    const s = simulateScheduleSummary({
+      ...base,
+      frequency: 'monthly',
+      extraMonthly: extra,
+      extraMonthlyTiming: extraTiming
+    });
     const capped = cappedPrepaymentPerYear(a.inputs.country, extra, 0, 0, 12);
     list.push(
-      build(`extra-${extra}`, `+${money(extra)}/mo extra`, `${money(extra)} extra each month`, s, extra * 12, capped, {
-        ...RESET_STRATEGY,
-        extraMonthly: extra
-      })
+      build(
+        `extra-${extra}`,
+        `+${money(extra)}/mo extra`,
+        `${money(extra)} extra each month (${extraTiming === 'start' ? 'beginning of month' : 'end of month'})`,
+        s,
+        extra * 12,
+        capped,
+        {
+          ...RESET_STRATEGY,
+          extraMonthly: extra,
+          extraMonthlyTiming: extraTiming
+        }
+      )
     );
   }
 
@@ -478,6 +502,7 @@ export const strategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs): 
         ...base,
         frequency: entry.frequency,
         extraMonthly: entry.extraMonthly,
+        extraMonthlyTiming: entry.extraMonthlyTiming,
         annualLumpSum: entry.annualLumpSum,
         lumpSumTiming: entry.lumpSumTiming,
         oneTimeLumpSum: entryOneTime,
@@ -501,6 +526,7 @@ export const strategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs): 
     : {
         frequency: entry.frequency,
         extraMonthly: entry.extraMonthly,
+        extraMonthlyTiming: entry.extraMonthlyTiming,
         annualLumpSum: entry.annualLumpSum,
         lumpSumTiming: entry.lumpSumTiming,
         ...(includeOneTimeInPatch
@@ -679,6 +705,7 @@ export interface DelayPoint {
 export interface PrepayStrategy {
   frequency: MortgageInputs['frequency'];
   extraMonthly: number;
+  extraMonthlyTiming?: ExtraMonthlyTiming;
   annualLumpSum: number;
   lumpSumTiming?: LumpSumTiming;
   oneTimeLumpSum?: number;
@@ -690,6 +717,7 @@ export interface PrepayStrategy {
 export const currentStrategy = (a: Analysis): PrepayStrategy => ({
   frequency: a.inputs.frequency,
   extraMonthly: a.inputs.extraMonthly,
+  extraMonthlyTiming: a.inputs.extraMonthlyTiming,
   annualLumpSum: a.inputs.annualLumpSum,
   lumpSumTiming: a.inputs.lumpSumTiming,
   oneTimeLumpSum: a.inputs.oneTimeLumpSum,
@@ -1030,6 +1058,7 @@ const simulateBalanceAtYear = (p: ScheduleParams, termYears: number): number => 
   const lastScheduled = Math.max(1, Math.round(p.years * perYear));
   const targetPeriods = Math.min(lastScheduled, Math.round(termYears * perYear));
   const extraPerPeriod = (Math.max(0, p.extraMonthly || 0) * 12) / perYear;
+  const extraTiming: ExtraMonthlyTiming = p.extraMonthlyTiming === 'start' ? 'start' : 'end';
   const lump = Math.max(0, p.annualLumpSum || 0);
   const lumpTiming: LumpSumTiming = p.lumpSumTiming === 'start' ? 'start' : 'end';
   const oneTime = Math.max(0, p.oneTimeLumpSum || 0);
@@ -1039,25 +1068,27 @@ const simulateBalanceAtYear = (p: ScheduleParams, termYears: number): number => 
 
   let balance = round2(p.principal);
   for (let n = 1; n <= targetPeriods && balance > 0; n++) {
-    const interest = round2(Math.max(0, balance - offset) * r);
-    const owing = round2(balance + interest);
+    const extraStart = extraTiming === 'start' && extraPerPeriod > 0 ? Math.min(balance, round2(extraPerPeriod)) : 0;
+    const balanceAfterStart = extraStart > 0 ? round2(balance - extraStart) : balance;
+    const interest = round2(Math.max(0, balanceAfterStart - offset) * r);
+    const owing = round2(balanceAfterStart + interest);
     let scheduled = basePayment;
-    let extra = round2(
-      extraPerPeriod +
+    let extraEnd = round2(
+      (extraTiming === 'end' ? extraPerPeriod : 0) +
         paymentIncrease +
         (isLumpSumPeriod(n, perYear, lumpTiming) ? lump : 0) +
         (oneTimePeriod === n ? oneTime : 0)
     );
     if (scheduled >= owing) {
       scheduled = owing;
-      extra = 0;
-    } else if (scheduled + extra >= owing) {
-      extra = round2(owing - scheduled);
+      extraEnd = 0;
+    } else if (scheduled + extraEnd >= owing) {
+      extraEnd = round2(owing - scheduled);
     } else if (n === lastScheduled) {
-      scheduled = round2(owing - extra);
+      scheduled = round2(owing - extraEnd);
     }
     const principal = round2(scheduled - interest);
-    balance = round2(balance - principal - extra);
+    balance = round2(balanceAfterStart - principal - extraEnd);
     if (balance < 0.005) balance = 0;
   }
   return balance;
@@ -1134,6 +1165,7 @@ export const computeRenewalStressTest = (
         ...baseParams(a),
         frequency: a.inputs.frequency,
         extraMonthly: a.inputs.extraMonthly + previewExtraMonthly,
+        extraMonthlyTiming: a.inputs.extraMonthlyTiming,
         annualLumpSum: a.inputs.annualLumpSum,
         lumpSumTiming: a.inputs.lumpSumTiming,
         oneTimeLumpSum: a.inputs.oneTimeLumpSum,
@@ -1212,6 +1244,7 @@ export const solveExtraForTarget = (a: Analysis, targetMonthsRaw: number): GoalS
       ...base,
       frequency: a.inputs.frequency,
       extraMonthly,
+      extraMonthlyTiming: a.inputs.extraMonthlyTiming,
       annualLumpSum: a.inputs.annualLumpSum,
       lumpSumTiming: a.inputs.lumpSumTiming,
       oneTimeLumpSum: a.inputs.oneTimeLumpSum,

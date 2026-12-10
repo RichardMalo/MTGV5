@@ -251,6 +251,14 @@
             </div>
           </div>
 
+          <div class="field extra-timing-field">
+            <label id="extra-timing-label">Apply extra each month</label>
+            <div class="segmented segmented-compact" id="extra-timing-switch" role="radiogroup" aria-labelledby="extra-timing-label">
+              <button type="button" class="seg-btn" data-extra-timing="start" role="radio" aria-checked="false">Beginning of month</button>
+              <button type="button" class="seg-btn active" data-extra-timing="end" role="radio" aria-checked="true">End of month</button>
+            </div>
+          </div>
+
           <div class="field lump-timing-field">
             <label id="lump-timing-label">Apply yearly lump sum</label>
             <div class="segmented segmented-compact" id="lump-timing-switch" role="radiogroup" aria-labelledby="lump-timing-label">
@@ -282,7 +290,7 @@
             <p class="hint">Reduces your interest-bearing balance each period while keeping cash accessible.</p>
           </div>
 
-          <p class="hint" id="lump-sum-hint">Extra payments go straight to principal. The yearly lump sum is applied at the end of each loan year (on each loan anniversary).</p>
+          <p class="hint" id="lump-sum-hint">Extra payments go straight to principal. Extra monthly payments are applied at the end of each month (with each payment). The yearly lump sum is applied at the end of each loan year (on each loan anniversary).</p>
 
           <button type="button" class="goal-trigger-link" id="btn-open-goal-form">
             <span>Set target payoff date</span>

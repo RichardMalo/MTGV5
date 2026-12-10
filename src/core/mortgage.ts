@@ -8,6 +8,7 @@ import {
   Analysis,
   Compounding,
   Country,
+  ExtraMonthlyTiming,
   Frequency,
   LumpSumTiming,
   MortgageInputs,
@@ -78,6 +79,7 @@ export const sanitizeInputs = (raw: Partial<MortgageInputs>): MortgageInputs => 
     frequency,
     startDate: isValidIsoDate(raw.startDate) ? raw.startDate : defaultStartDate(),
     extraMonthly: clamp(num(raw.extraMonthly, 0), 0, 1e7),
+    extraMonthlyTiming: raw.extraMonthlyTiming === 'start' ? 'start' : 'end',
     annualLumpSum: clamp(num(raw.annualLumpSum, 0), 0, 1e9),
     lumpSumTiming: raw.lumpSumTiming === 'start' ? 'start' : 'end',
     oneTimeLumpSum: clamp(num(raw.oneTimeLumpSum, 0), 0, 1e9),
@@ -109,6 +111,7 @@ export const parseUrlInputs = (search: string): Partial<MortgageInputs> | null =
   if (p.has('freq')) patch.frequency = p.get('freq') as MortgageInputs['frequency'];
   if (p.has('start')) patch.startDate = p.get('start') || undefined;
   if (p.has('extra')) patch.extraMonthly = parseFloat(p.get('extra') || '');
+  if (p.has('extraTiming')) patch.extraMonthlyTiming = p.get('extraTiming') as ExtraMonthlyTiming;
   if (p.has('lump')) patch.annualLumpSum = parseFloat(p.get('lump') || '');
   if (p.has('lumpTiming')) patch.lumpSumTiming = p.get('lumpTiming') as LumpSumTiming;
   if (p.has('once')) patch.oneTimeLumpSum = parseFloat(p.get('once') || '');
@@ -148,7 +151,10 @@ export const serializeUrlInputs = (raw: Partial<MortgageInputs>): URLSearchParam
   }
   params.set('freq', inp.frequency);
   params.set('start', inp.startDate);
-  if (inp.extraMonthly > 0) params.set('extra', String(inp.extraMonthly));
+  if (inp.extraMonthly > 0) {
+    params.set('extra', String(inp.extraMonthly));
+    if (inp.extraMonthlyTiming === 'start') params.set('extraTiming', 'start');
+  }
   if (inp.annualLumpSum > 0) {
     params.set('lump', String(inp.annualLumpSum));
     if (inp.lumpSumTiming === 'start') params.set('lumpTiming', 'start');
@@ -291,6 +297,7 @@ export interface ScheduleParams {
   frequency: Frequency;
   startDate: string;
   extraMonthly?: number;
+  extraMonthlyTiming?: ExtraMonthlyTiming;
   annualLumpSum?: number;
   lumpSumTiming?: LumpSumTiming;
   oneTimeLumpSum?: number;
@@ -360,6 +367,7 @@ export const buildSchedule = (p: ScheduleParams): ScheduleResult => {
   const r = periodicRate(p.annualRate, p.compounding, perYear);
   const lastScheduled = Math.max(1, Math.round(p.years * perYear));
   const extraPerPeriod = (Math.max(0, p.extraMonthly || 0) * 12) / perYear;
+  const extraTiming: ExtraMonthlyTiming = p.extraMonthlyTiming === 'start' ? 'start' : 'end';
   const lump = Math.max(0, p.annualLumpSum || 0);
   const lumpTiming: LumpSumTiming = p.lumpSumTiming === 'start' ? 'start' : 'end';
   const oneTime = Math.max(0, p.oneTimeLumpSum || 0);
@@ -374,32 +382,36 @@ export const buildSchedule = (p: ScheduleParams): ScheduleResult => {
   let totalPaid = 0;
 
   for (let n = 1; n <= lastScheduled && balance > 0; n++) {
-    const interestBearing = Math.max(0, balance - offset);
+    const extraStart = extraTiming === 'start' && extraPerPeriod > 0 ? Math.min(balance, round2(extraPerPeriod)) : 0;
+    const balanceAfterStart = extraStart > 0 ? round2(balance - extraStart) : balance;
+    const interestBearing = Math.max(0, balanceAfterStart - offset);
     const interest = round2(interestBearing * r);
-    const owing = round2(balance + interest);
+    const owing = round2(balanceAfterStart + interest);
     let scheduled = basePayment;
+    // Extra monthly payment applies either at the beginning of each period (before interest accrues) or at the end with the payment.
     // Lump sum lands at the beginning (first payment) or end (last payment / anniversary) of each loan year.
     // Payment increase prepayment privilege (TD Payment Increase / RBC Double-Up) adds directly to principal.
-    let extra = round2(
-      extraPerPeriod +
+    let extraEnd = round2(
+      (extraTiming === 'end' ? extraPerPeriod : 0) +
         paymentIncrease +
         (isLumpSumPeriod(n, perYear, lumpTiming) ? lump : 0) +
         (oneTimePeriod === n ? oneTime : 0)
     );
 
     if (scheduled >= owing) {
-      // Scheduled payment alone clears whatever is left.
+      // Scheduled payment alone clears whatever is left after any start-of-period extra.
       scheduled = owing;
-      extra = 0;
-    } else if (scheduled + extra >= owing) {
-      extra = round2(owing - scheduled);
+      extraEnd = 0;
+    } else if (scheduled + extraEnd >= owing) {
+      extraEnd = round2(owing - scheduled);
     } else if (n === lastScheduled) {
       // Final scheduled payment absorbs any cent-rounding drift while preserving extra.
-      scheduled = round2(owing - extra);
+      scheduled = round2(owing - extraEnd);
     }
 
     const principal = round2(scheduled - interest);
-    balance = round2(balance - principal - extra);
+    const extra = round2(extraStart + extraEnd);
+    balance = round2(balanceAfterStart - principal - extraEnd);
     if (balance < 0.005) balance = 0;
 
     totalInterest += interest;
@@ -456,6 +468,7 @@ export const simulateScheduleSummary = (p: ScheduleParams): ScheduleSummary => {
   const r = periodicRate(p.annualRate, p.compounding, perYear);
   const lastScheduled = Math.max(1, Math.round(p.years * perYear));
   const extraPerPeriod = (Math.max(0, p.extraMonthly || 0) * 12) / perYear;
+  const extraTiming: ExtraMonthlyTiming = p.extraMonthlyTiming === 'start' ? 'start' : 'end';
   const lump = Math.max(0, p.annualLumpSum || 0);
   const lumpTiming: LumpSumTiming = p.lumpSumTiming === 'start' ? 'start' : 'end';
   const oneTime = Math.max(0, p.oneTimeLumpSum || 0);
@@ -471,12 +484,14 @@ export const simulateScheduleSummary = (p: ScheduleParams): ScheduleSummary => {
   let numPayments = 0;
 
   for (let n = 1; n <= lastScheduled && balance > 0; n++) {
-    const interestBearing = Math.max(0, balance - offset);
+    const extraStart = extraTiming === 'start' && extraPerPeriod > 0 ? Math.min(balance, round2(extraPerPeriod)) : 0;
+    const balanceAfterStart = extraStart > 0 ? round2(balance - extraStart) : balance;
+    const interestBearing = Math.max(0, balanceAfterStart - offset);
     const interest = round2(interestBearing * r);
-    const owing = round2(balance + interest);
+    const owing = round2(balanceAfterStart + interest);
     let scheduled = basePayment;
-    let extra = round2(
-      extraPerPeriod +
+    let extraEnd = round2(
+      (extraTiming === 'end' ? extraPerPeriod : 0) +
         paymentIncrease +
         (isLumpSumPeriod(n, perYear, lumpTiming) ? lump : 0) +
         (oneTimePeriod === n ? oneTime : 0)
@@ -484,15 +499,16 @@ export const simulateScheduleSummary = (p: ScheduleParams): ScheduleSummary => {
 
     if (scheduled >= owing) {
       scheduled = owing;
-      extra = 0;
-    } else if (scheduled + extra >= owing) {
-      extra = round2(owing - scheduled);
+      extraEnd = 0;
+    } else if (scheduled + extraEnd >= owing) {
+      extraEnd = round2(owing - scheduled);
     } else if (n === lastScheduled) {
-      scheduled = round2(owing - extra);
+      scheduled = round2(owing - extraEnd);
     }
 
     const principal = round2(scheduled - interest);
-    balance = round2(balance - principal - extra);
+    const extra = round2(extraStart + extraEnd);
+    balance = round2(balanceAfterStart - principal - extraEnd);
     if (balance < 0.005) balance = 0;
 
     totalInterest += interest;
@@ -710,6 +726,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     ...common,
     frequency: inputs.frequency,
     extraMonthly: inputs.extraMonthly,
+    extraMonthlyTiming: inputs.extraMonthlyTiming,
     annualLumpSum: inputs.annualLumpSum,
     lumpSumTiming: inputs.lumpSumTiming,
     oneTimeLumpSum: inputs.oneTimeLumpSum,

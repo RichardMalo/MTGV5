@@ -42,7 +42,7 @@ import {
   scheduleMonths,
   solveExtraForTarget
 } from './core/scenarios.js';
-import { Analysis, Country, LumpSumTiming, MortgageInputs, NoteAction } from './core/types.js';
+import { Analysis, Country, ExtraMonthlyTiming, LumpSumTiming, MortgageInputs, NoteAction } from './core/types.js';
 import { MortgageChartsManager, formatCompactMoney, setPrintLightMode } from './charts/mortgage-charts.js';
 import { prefersReducedMotion } from './charts/chart-utils.js';
 
@@ -53,6 +53,7 @@ const TEXT_KEYS = new Set<keyof MortgageInputs>(['country', 'mode', 'frequency',
 const STRATEGY_KEYS: Array<keyof MortgageInputs> = [
   'frequency',
   'extraMonthly',
+  'extraMonthlyTiming',
   'annualLumpSum',
   'lumpSumTiming',
   'oneTimeLumpSum',
@@ -160,6 +161,7 @@ let goalPresetPills: HTMLButtonElement[] | null = null;
 let formKeyControls: Array<HTMLInputElement | HTMLSelectElement> | null = null;
 let visibilityEls: HTMLElement[] | null = null;
 let segButtons: HTMLButtonElement[] | null = null;
+let extraTimingButtons: HTMLButtonElement[] | null = null;
 let lumpTimingButtons: HTMLButtonElement[] | null = null;
 let currencyEls: HTMLElement[] | null = null;
 let taxLabelEls: HTMLElement[] | null = null;
@@ -182,6 +184,8 @@ const getVisibilityEls = () =>
   (visibilityEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-show], [data-show-country]')));
 const getSegButtons = () =>
   (segButtons ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-mode]')));
+const getExtraTimingButtons = () =>
+  (extraTimingButtons ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-extra-timing]')));
 const getLumpTimingButtons = () =>
   (lumpTimingButtons ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-lump-timing]')));
 const getCurrencyEls = () =>
@@ -420,7 +424,7 @@ const syncCostsSectionOpen = () => {
 
 /** Shows/hides mode- and country-specific fields and localises labels. */
 const syncVisibility = () => {
-  const visKey = `${state.country}|${state.mode}|${state.frequency}|${state.lumpSumTiming}`;
+  const visKey = `${state.country}|${state.mode}|${state.frequency}|${state.extraMonthlyTiming}|${state.lumpSumTiming}`;
   if (visKey === lastVisibilityKey) return;
   lastVisibilityKey = visKey;
 
@@ -435,6 +439,11 @@ const syncVisibility = () => {
     b.classList.toggle('active', active);
     b.setAttribute('aria-checked', String(active));
   }
+  for (const b of getExtraTimingButtons()) {
+    const active = b.dataset.extraTiming === state.extraMonthlyTiming;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-checked', String(active));
+  }
   for (const b of getLumpTimingButtons()) {
     const active = b.dataset.lumpTiming === state.lumpSumTiming;
     b.classList.toggle('active', active);
@@ -442,10 +451,15 @@ const syncVisibility = () => {
   }
   const lumpHintEl = $('lump-sum-hint');
   if (lumpHintEl) {
-    lumpHintEl.textContent =
+    const extraTimingCopy =
+      state.extraMonthlyTiming === 'start'
+        ? 'Extra monthly payments are applied at the beginning of each month (before interest accrues).'
+        : 'Extra monthly payments are applied at the end of each month (with each payment).';
+    const lumpTimingCopy =
       state.lumpSumTiming === 'start'
-        ? 'Extra payments go straight to principal. The yearly lump sum is applied at the beginning of each loan year (starting on your first payment).'
-        : 'Extra payments go straight to principal. The yearly lump sum is applied at the end of each loan year (on each loan anniversary).';
+        ? 'The yearly lump sum is applied at the beginning of each loan year (starting on your first payment).'
+        : 'The yearly lump sum is applied at the end of each loan year (on each loan anniversary).';
+    lumpHintEl.textContent = `Extra payments go straight to principal. ${extraTimingCopy} ${lumpTimingCopy}`;
   }
   const symbol = currencySymbol(state.country);
   for (const el of getCurrencyEls()) el.textContent = symbol;
@@ -1056,7 +1070,11 @@ const render = (forceInputs = false) => {
   if (hasLoan && a.paymentIncrease > 0) {
     sub.push(`Base: ${money(a.basePayment, true)} · ${money(a.paymentIncrease, true)} extra to principal`);
   }
-  if (hasLoan && inp.extraMonthly > 0) sub.push(`plus ${money(inp.extraMonthly)}/month extra`);
+  if (hasLoan && inp.extraMonthly > 0) {
+    sub.push(
+      `plus ${money(inp.extraMonthly)}/month extra (${inp.extraMonthlyTiming === 'start' ? 'start' : 'end'} of month)`
+    );
+  }
   if (hasLoan && inp.annualLumpSum > 0) {
     sub.push(
       `plus ${money(inp.annualLumpSum)}/yr lump sum (${inp.lumpSumTiming === 'start' ? 'start' : 'end'} of year)`
@@ -1095,6 +1113,11 @@ const render = (forceInputs = false) => {
       `Frequency: ${FREQUENCIES[inp.frequency].label}`,
       `Start: ${inp.startDate}`
     );
+    if (inp.extraMonthly > 0) {
+      metaParts.push(
+        `Extra monthly: ${money(inp.extraMonthly)}/mo (${inp.extraMonthlyTiming === 'start' ? 'beginning' : 'end'} of month)`
+      );
+    }
     if (inp.annualLumpSum > 0) {
       metaParts.push(
         `Annual lump sum: ${money(inp.annualLumpSum)}/yr (${inp.lumpSumTiming === 'start' ? 'beginning' : 'end'} of year)`
@@ -1653,6 +1676,27 @@ const bind = () => {
           nextBtn.focus();
           update({ mode: nextBtn.dataset.mode as MortgageInputs['mode'] });
           triggerKineticPulse();
+        }
+      }
+    });
+  });
+
+  // Extra monthly timing switcher (click + WAI-ARIA radiogroup keyboard navigation)
+  const extraTimingBtns = getExtraTimingButtons();
+  extraTimingBtns.forEach((b, idx) => {
+    const selectTiming = (timing: ExtraMonthlyTiming | undefined) => {
+      if (timing && timing !== state.extraMonthlyTiming) {
+        update({ extraMonthlyTiming: timing });
+      }
+    };
+    b.addEventListener('click', () => selectTiming(b.dataset.extraTiming as ExtraMonthlyTiming | undefined));
+    b.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const nextBtn = extraTimingBtns[(idx + 1) % extraTimingBtns.length];
+        if (nextBtn) {
+          nextBtn.focus();
+          selectTiming(nextBtn.dataset.extraTiming as ExtraMonthlyTiming | undefined);
         }
       }
     });

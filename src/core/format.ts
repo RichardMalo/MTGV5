@@ -266,6 +266,18 @@ export const buildExecutiveSummary = (
     lines.push(`Prepayment Impact: ${parts.join(', ')}${earStr}`);
   }
 
+  if (inp.extraMonthly > 0) {
+    lines.push(
+      `Extra Monthly: ${money(inp.extraMonthly)}/mo (${inp.extraMonthlyTiming === 'start' ? 'beginning' : 'end'} of month)`
+    );
+  }
+
+  if (inp.annualLumpSum > 0) {
+    lines.push(
+      `Yearly Lump Sum: ${money(inp.annualLumpSum)}/yr (${inp.lumpSumTiming === 'start' ? 'beginning' : 'end'} of year)`
+    );
+  }
+
   if (c === 'AU' && inp.offsetBalance > 0) {
     lines.push(`Offset Account: ${money(inp.offsetBalance)}`);
   }
