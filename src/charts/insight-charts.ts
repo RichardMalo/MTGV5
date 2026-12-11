@@ -539,8 +539,16 @@ export const tippingChart: InsightChart = {
 };
 
 // ---------------------------------------------------------------------------
-// 3. Extra-payment sensitivity curve
+// 3. Extra-payment sensitivity curve (Prada Tri-Axis Coordinate Architecture)
 // ---------------------------------------------------------------------------
+
+/** Compact year duration matching the right Y-axis scale (e.g. "8m", "9y", "10.8y"). */
+export const formatCompactYears = (monthsSaved: number): string => {
+  if (!Number.isFinite(monthsSaved) || monthsSaved <= 0) return '0y';
+  if (monthsSaved < 12) return `${Math.round(monthsSaved)}m`;
+  const yrs = Math.round((monthsSaved / 12) * 10) / 10;
+  return `${yrs % 1 === 0 ? yrs.toFixed(0) : yrs.toFixed(1)}y`;
+};
 
 const extraGeom = (dims: ChartDims, sweep: ExtraSweep) => {
   const maxSaved = Math.max(1, ...sweep.points.map((p) => p.interestSaved));
@@ -560,11 +568,364 @@ const extraGeom = (dims: ChartDims, sweep: ExtraSweep) => {
   };
 };
 
+export interface ExtraTriAxisGeometry {
+  x: number;
+  yInterest: number;
+  yYears: number;
+  topY: number;
+  botY: number;
+  pairGap: number;
+  leftEdge: number;
+  rightEdge: number;
+  floor: number;
+  isAtOrigin: boolean;
+  concentric: boolean;
+  showPrimaryDot: boolean;
+  showSecondaryDot: boolean;
+  showLeftProjection: boolean;
+  showRightProjection: boolean;
+  showBridge: boolean;
+  showDownPlumb: boolean;
+}
+
+/** Pure coordinate layout for the 3-way axis markers and architectural projection hairlines. */
+export const computeExtraTriAxisGeometry = (
+  dims: ChartDims,
+  sweep: ExtraSweep,
+  point = sweep.current
+): ExtraTriAxisGeometry => {
+  const g = extraGeom(dims, sweep);
+  const leftEdge = dims.padding.left;
+  const rightEdge = dims.padding.left + dims.plotWidth;
+  const floor = dims.padding.top + dims.plotHeight;
+  const clampedExtra = Math.max(0, Math.min(point.extraMonthly, sweep.maxExtra));
+  const x = g.getX(clampedExtra);
+  const yInterest = g.getY(point.interestSaved);
+  const yYears = g.getYm(point.monthsSaved);
+  const pairGap = Math.abs(yInterest - yYears);
+  const hasInterest = point.interestSaved > 0;
+  const hasYears = point.monthsSaved > 0;
+  const isAtOrigin = !hasInterest && !hasYears && x - leftEdge < 2;
+  const concentric = !isAtOrigin && hasInterest && hasYears && pairGap < 5;
+
+  // Anchor top/bottom bounds only on active curves so single-axis states (e.g. 0% interest)
+  // still project their downward plumb line cleanly to the X-axis baseline.
+  const topY =
+    hasInterest && hasYears
+      ? Math.min(yInterest, yYears)
+      : hasInterest
+        ? yInterest
+        : hasYears
+          ? yYears
+          : floor;
+  const botY =
+    hasInterest && hasYears
+      ? Math.max(yInterest, yYears)
+      : hasInterest
+        ? yInterest
+        : hasYears
+          ? yYears
+          : floor;
+
+  return {
+    x,
+    yInterest,
+    yYears,
+    topY,
+    botY,
+    pairGap,
+    leftEdge,
+    rightEdge,
+    floor,
+    isAtOrigin,
+    concentric,
+    showPrimaryDot: !isAtOrigin && !concentric && hasInterest,
+    showSecondaryDot: !isAtOrigin && !concentric && hasYears,
+    showLeftProjection: hasInterest && x - leftEdge > 14,
+    showRightProjection: hasYears && rightEdge - x > 14,
+    showBridge: !isAtOrigin && hasInterest && hasYears && pairGap > 13,
+    showDownPlumb: !isAtOrigin && floor - botY > 10
+  };
+};
+
+interface RectBox {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+const rectsOverlap = (a: RectBox, b: RectBox, pad = 3): boolean =>
+  !(a.right + pad < b.left || a.left - pad > b.right || a.bottom + pad < b.top || a.top - pad > b.bottom);
+
+const curveYAtX = (pts: Array<[number, number]>, targetX: number): number | null => {
+  if (pts.length === 0) return null;
+  if (targetX <= pts[0]![0]) return pts[0]![1];
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1]!;
+    const [x1, y1] = pts[i]!;
+    if (targetX <= x1) {
+      const span = x1 - x0;
+      return span > 0 ? y0 + ((targetX - x0) / span) * (y1 - y0) : y0;
+    }
+  }
+  return lastOf(pts)[1];
+};
+
+const drawPrimaryJewel = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  color: string,
+  colors: ChartThemeColors,
+  r = 5.2,
+  boost = false
+) => {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.globalAlpha = (colors.isDark ? 0.18 : 0.14) * (boost ? 1.45 : 1);
+  ctx.beginPath();
+  ctx.arc(x, y, r + (boost ? 5.5 : 4.2), 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = colors.cardBg;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+};
+
+/** Ringed chronograph jewel for the secondary Years-saved dashed curve. */
+const drawSecondaryRingJewel = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  color: string,
+  colors: ChartThemeColors,
+  r = 4.5,
+  boost = false
+) => {
+  ctx.save();
+  // Luminous aura
+  ctx.fillStyle = color;
+  ctx.globalAlpha = (colors.isDark ? 0.17 : 0.13) * (boost ? 1.45 : 1);
+  ctx.beginPath();
+  ctx.arc(x, y, r + (boost ? 5 : 3.8), 0, Math.PI * 2);
+  ctx.fill();
+
+  // Clean cardBg moat so the dashed line breaks gracefully around the ring
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = colors.cardBg;
+  ctx.beginPath();
+  ctx.arc(x, y, r + 1.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Precision sapphire ring
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.9;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Horological center pinpoint
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+};
+
+/** Concentric emerald-in-sapphire jewel used when both curves coincide vertically. */
+const drawConcentricJewel = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  colors: ChartThemeColors,
+  boost = false
+) => {
+  ctx.save();
+  ctx.fillStyle = colors.accentColor;
+  ctx.globalAlpha = (colors.isDark ? 0.18 : 0.14) * (boost ? 1.4 : 1);
+  ctx.beginPath();
+  ctx.arc(x, y, boost ? 11.5 : 10, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = colors.cardBg;
+  ctx.beginPath();
+  ctx.arc(x, y, 7.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = colors.accentColor;
+  ctx.lineWidth = 1.9;
+  ctx.beginPath();
+  ctx.arc(x, y, 6.2, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = colors.extraColor;
+  ctx.beginPath();
+  ctx.arc(x, y, 3.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+};
+
+const drawAxisTerminusPip = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  color: string,
+  colors: ChartThemeColors,
+  alpha = 1
+) => {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, 2.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = colors.cardBg;
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+  ctx.restore();
+};
+
+/** Refined monochrome Prada plaque for the user's current position above the twin jewels. */
+const drawYouPlaque = (
+  ctx: CanvasRenderingContext2D,
+  prefix: string,
+  value: string,
+  cx: number,
+  anchorY: number,
+  dims: ChartDims,
+  colors: ChartThemeColors
+): RectBox => {
+  ctx.save();
+  ctx.font = font(10.5, 500);
+  const prefixW = ctx.measureText(prefix).width;
+  ctx.font = font(11, 600);
+  const valueW = ctx.measureText(value).width;
+
+  const padX = 11;
+  const w = Math.ceil(prefixW + valueW + padX * 2);
+  const h = 22;
+  const left = Math.max(dims.padding.left, Math.min(cx - w / 2, dims.padding.left + dims.plotWidth - w));
+  const top = Math.max(2, anchorY - 12 - h);
+  const bottom = top + h;
+
+  // Delicate architectural stem connecting plaque cleanly to the upper jewel
+  const stemX = Math.round(cx) + 0.5;
+  if (cx >= left + 10 && cx <= left + w - 10 && anchorY - 8.5 > bottom + 1) {
+    ctx.strokeStyle = colors.isDark ? 'rgba(226, 232, 240, 0.34)' : 'rgba(15, 23, 42, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(stemX, bottom);
+    ctx.lineTo(stemX, anchorY - 8.5);
+    ctx.stroke();
+  }
+
+  // Elevated monochrome capsule
+  ctx.shadowColor = colors.isDark ? 'rgba(0, 0, 0, 0.45)' : 'rgba(15, 23, 42, 0.14)';
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 2;
+  ctx.fillStyle = colors.isDark ? '#181e2c' : '#111827';
+  ctx.beginPath();
+  ctx.roundRect(left, top, w, h, h / 2);
+  ctx.fill();
+
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = colors.isDark ? 'rgba(241, 245, 249, 0.24)' : 'rgba(15, 23, 42, 0.18)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Two-tone typography: muted "You · " + crisp luminous amount
+  const textY = top + 14.5;
+  ctx.textAlign = 'left';
+  ctx.font = font(10.5, 500);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText(prefix, left + padX, textY);
+
+  ctx.font = font(11, 600);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText(value, left + padX + prefixW, textY);
+  ctx.restore();
+
+  return { left, right: left + w, top, bottom };
+};
+
+/** Draws an inline micro-readout along a horizontal projection line only if collision-free. */
+const drawProjectionMicroLabel = (
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  side: 'left' | 'right',
+  lineY: number,
+  geo: ExtraTriAxisGeometry,
+  dims: ChartDims,
+  color: string,
+  alpha: number,
+  curves: Array<Array<[number, number]>>,
+  obstacles: RectBox[]
+) => {
+  ctx.save();
+  ctx.font = font(10, 600);
+  const tw = ctx.measureText(text).width;
+  const margin = 7;
+
+  // Require generous horizontal space between the axis edge and the central jewel
+  if (side === 'left' && geo.x - geo.leftEdge < tw + margin + 18) {
+    ctx.restore();
+    return;
+  }
+  if (side === 'right' && geo.rightEdge - geo.x < tw + margin + 18) {
+    ctx.restore();
+    return;
+  }
+
+  const x0 = side === 'left' ? geo.leftEdge + margin : geo.rightEdge - margin - tw;
+  const x1 = x0 + tw;
+  const sampleXs = [x0, (x0 + x1) / 2, x1];
+
+  const isClear = (box: RectBox): boolean => {
+    if (box.top < dims.padding.top + 1 || box.bottom > geo.floor - 1) return false;
+    for (const obs of obstacles) {
+      if (rectsOverlap(box, obs, 4)) return false;
+    }
+    for (const curve of curves) {
+      for (const sx of sampleXs) {
+        const cy = curveYAtX(curve, sx);
+        if (cy !== null && cy >= box.top - 4 && cy <= box.bottom + 4) return false;
+      }
+    }
+    return true;
+  };
+
+  // Prefer cleanly perched above the projection hairline; fall back cleanly below
+  const above: RectBox = { left: x0, right: x1, top: lineY - 15, bottom: lineY - 3 };
+  const below: RectBox = { left: x0, right: x1, top: lineY + 3, bottom: lineY + 15 };
+
+  let baselineY: number | null = null;
+  if (isClear(above)) baselineY = lineY - 5;
+  else if (isClear(below)) baselineY = lineY + 12;
+
+  if (baselineY !== null) {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.textAlign = side === 'left' ? 'left' : 'right';
+    ctx.fillText(text, side === 'left' ? x0 : x1, baselineY);
+  }
+  ctx.restore();
+};
+
 export const extraChart: InsightChart = {
   id: 'extra',
   height: 240,
   expandedHeight: 420,
-  padding: { top: 26, right: 40, bottom: 38, left: 62 },
+  padding: { top: 34, right: 44, bottom: 38, left: 64 },
 
   draw({ ctx, dims, a, d, colors, hover }) {
     const sweep = d.sweep;
@@ -573,7 +934,22 @@ export const extraChart: InsightChart = {
       return;
     }
     const g = extraGeom(dims, sweep);
+    const leftEdge = dims.padding.left;
+    const rightEdge = dims.padding.left + dims.plotWidth;
+    const floor = dims.padding.top + dims.plotHeight;
+
     drawMoneyGrid(ctx, dims, colors, g.ticks, g.maxY, a.inputs.country);
+
+    // Whisper-quiet solid baseline grounding the 3-way coordinate frame
+    ctx.save();
+    ctx.strokeStyle = colors.isDark ? 'rgba(255, 255, 255, 0.11)' : 'rgba(15, 23, 42, 0.11)';
+    ctx.lineWidth = 1;
+    const baselineY = Math.round(floor) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(leftEdge, baselineY);
+    ctx.lineTo(rightEdge, baselineY);
+    ctx.stroke();
+    ctx.restore();
 
     // Right axis: years saved
     ctx.save();
@@ -581,7 +957,7 @@ export const extraChart: InsightChart = {
     ctx.textAlign = 'left';
     ctx.fillStyle = colors.accentColor;
     for (let yv = 0; yv <= g.maxYrs; yv += g.yearStep) {
-      ctx.fillText(`${yv}y`, dims.padding.left + dims.plotWidth + 6, g.getYm(yv * 12) + 4);
+      ctx.fillText(`${yv}y`, rightEdge + 8, g.getYm(yv * 12) + 4);
     }
     ctx.restore();
 
@@ -596,80 +972,273 @@ export const extraChart: InsightChart = {
         ctx.fillText(
           i === 0 ? compact(a, 0) : `+${compact(a, p.extraMonthly)}`,
           g.getX(p.extraMonthly),
-          dims.padding.top + dims.plotHeight + 20
+          floor + 20
         );
       }
     });
     ctx.restore();
 
     // Penalty-free prepayment limit zone
+    const obstacles: RectBox[] = [];
     if (sweep.capExtraMonthly !== null && sweep.capExtraMonthly < sweep.maxExtra) {
-      const cx = g.getX(sweep.capExtraMonthly);
+      const capX = g.getX(sweep.capExtraMonthly);
       ctx.save();
       ctx.fillStyle = colors.warnSoft;
-      ctx.fillRect(cx, dims.padding.top, dims.padding.left + dims.plotWidth - cx, dims.plotHeight);
+      ctx.fillRect(capX, dims.padding.top, rightEdge - capX, dims.plotHeight);
       ctx.strokeStyle = colors.warnColor;
       ctx.globalAlpha = 0.6;
       ctx.setLineDash([2, 3]);
       ctx.beginPath();
-      ctx.moveTo(cx, dims.padding.top);
-      ctx.lineTo(cx, dims.padding.top + dims.plotHeight);
+      ctx.moveTo(capX, dims.padding.top);
+      ctx.lineTo(capX, floor);
       ctx.stroke();
       ctx.globalAlpha = 1;
       ctx.fillStyle = colors.warnColor;
       ctx.font = font(10, 600);
       const label = 'Over typical prepay limit';
       const w = ctx.measureText(label).width;
-      const fitsRight = cx + 6 + w < dims.padding.left + dims.plotWidth;
+      const fitsRight = capX + 6 + w < rightEdge;
       ctx.textAlign = fitsRight ? 'left' : 'right';
-      ctx.fillText(label, fitsRight ? cx + 6 : cx - 6, dims.padding.top + dims.plotHeight - 8);
+      const labelX = fitsRight ? capX + 6 : capX - 6;
+      ctx.fillText(label, labelX, floor - 8);
+      ctx.restore();
+      obstacles.push({
+        left: fitsRight ? labelX : labelX - w,
+        right: fitsRight ? labelX + w : labelX,
+        top: floor - 19,
+        bottom: floor - 5
+      });
+    }
+
+    // Interest saved (silk vertical gradient area + crisp emerald curve)
+    const pts = sweep.points.map((p) => [g.getX(p.extraMonthly), g.getY(p.interestSaved)] as [number, number]);
+    const yearPts = sweep.points.map((p) => [g.getX(p.extraMonthly), g.getYm(p.monthsSaved)] as [number, number]);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0]![0], floor);
+    pts.forEach(([x, y]) => ctx.lineTo(x, y));
+    ctx.lineTo(lastOf(pts)[0], floor);
+    ctx.closePath();
+    const areaGrad = ctx.createLinearGradient(0, dims.padding.top, 0, floor);
+    if (colors.isDark) {
+      areaGrad.addColorStop(0, 'rgba(52, 211, 153, 0.22)');
+      areaGrad.addColorStop(0.65, 'rgba(52, 211, 153, 0.06)');
+      areaGrad.addColorStop(1, 'rgba(52, 211, 153, 0.01)');
+    } else {
+      areaGrad.addColorStop(0, 'rgba(5, 150, 105, 0.15)');
+      areaGrad.addColorStop(0.65, 'rgba(5, 150, 105, 0.04)');
+      areaGrad.addColorStop(1, 'rgba(5, 150, 105, 0.005)');
+    }
+    ctx.fillStyle = areaGrad;
+    ctx.fill();
+    ctx.restore();
+    strokePath(ctx, pts, colors.extraColor, 2.4);
+
+    // Years saved (secondary dashed sapphire curve)
+    strokePath(ctx, yearPts, colors.accentColor, 1.8, [5, 4]);
+
+    // Prada Tri-Axis "You" Coordinate Geometry
+    const cur = sweep.current;
+    const hoverPt = hover !== null ? sweep.points[hover] ?? null : null;
+    const isHoveringOther = hoverPt !== null && Math.abs(hoverPt.extraMonthly - cur.extraMonthly) >= 0.05;
+    const isHoveringCurrent = hoverPt !== null && !isHoveringOther;
+
+    const geo = computeExtraTriAxisGeometry(dims, sweep, cur);
+    const guideScale = isHoveringOther ? 0.3 : 1;
+    const snapX = Math.round(geo.x) + 0.5;
+    const snapYInt = Math.round(geo.yInterest) + 0.5;
+    const snapYYrs = Math.round(geo.yYears) + 0.5;
+
+    // 1. Left horizontal projection hairline -> toward Interest Saved ($) axis
+    if (geo.showLeftProjection) {
+      ctx.save();
+      ctx.strokeStyle = colors.extraColor;
+      ctx.globalAlpha = (colors.isDark ? 0.54 : 0.48) * guideScale;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(geo.x - 8, snapYInt);
+      ctx.lineTo(leftEdge, snapYInt);
+      ctx.stroke();
+      ctx.restore();
+
+      drawAxisTerminusPip(ctx, leftEdge, snapYInt, colors.extraColor, colors, 0.92 * guideScale);
+    }
+
+    // 2. Right horizontal projection hairline -> toward Years Saved (y) axis
+    if (geo.showRightProjection) {
+      ctx.save();
+      ctx.strokeStyle = colors.accentColor;
+      ctx.globalAlpha = (colors.isDark ? 0.56 : 0.50) * guideScale;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(geo.x + 7.5, snapYYrs);
+      ctx.lineTo(rightEdge, snapYYrs);
+      ctx.stroke();
+      ctx.restore();
+
+      drawAxisTerminusPip(ctx, rightEdge, snapYYrs, colors.accentColor, colors, 0.92 * guideScale);
+    }
+
+    // 3. Vertical architectural bridge linking the twin jewels + downward plumb to X-axis
+    if (geo.showBridge) {
+      ctx.save();
+      ctx.strokeStyle = colors.isDark ? 'rgba(226, 232, 240, 0.44)' : 'rgba(15, 23, 42, 0.30)';
+      ctx.globalAlpha = guideScale;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(snapX, geo.topY + 6.5);
+      ctx.lineTo(snapX, geo.botY - 6.5);
+      ctx.stroke();
       ctx.restore();
     }
 
-    // Interest saved (area + line)
-    const pts = sweep.points.map((p) => [g.getX(p.extraMonthly), g.getY(p.interestSaved)] as [number, number]);
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(pts[0]![0], dims.padding.top + dims.plotHeight);
-    pts.forEach(([x, y]) => ctx.lineTo(x, y));
-    ctx.lineTo(lastOf(pts)[0], dims.padding.top + dims.plotHeight);
-    ctx.closePath();
-    ctx.fillStyle = colors.extraSoft;
-    ctx.fill();
-    ctx.restore();
-    strokePath(ctx, pts, colors.extraColor, 2.6);
+    if (geo.showDownPlumb) {
+      ctx.save();
+      ctx.strokeStyle = colors.isDark ? 'rgba(226, 232, 240, 0.34)' : 'rgba(15, 23, 42, 0.24)';
+      ctx.globalAlpha = guideScale;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2.5, 3]);
+      ctx.beginPath();
+      ctx.moveTo(snapX, geo.botY + 7);
+      ctx.lineTo(snapX, floor);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
-    // Years saved
-    strokePath(
+      // Precision vernier tick anchoring the plumb line on the X-axis baseline
+      ctx.strokeStyle = colors.isDark ? 'rgba(241, 245, 249, 0.68)' : 'rgba(15, 23, 42, 0.56)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(snapX, floor - 2.5);
+      ctx.lineTo(snapX, floor + 3.5);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Hover projection hairlines (drawn beneath the elevated "You" plaque so lines never strike through text)
+    const hGeo = isHoveringOther && hoverPt ? computeExtraTriAxisGeometry(dims, sweep, hoverPt) : null;
+    if (hGeo) {
+      const hSnapX = Math.round(hGeo.x) + 0.5;
+      const hSnapYInt = Math.round(hGeo.yInterest) + 0.5;
+      const hSnapYYrs = Math.round(hGeo.yYears) + 0.5;
+
+      guideLine(ctx, hSnapX, dims, colors);
+
+      if (hGeo.showLeftProjection) {
+        ctx.save();
+        ctx.strokeStyle = colors.extraColor;
+        ctx.globalAlpha = colors.isDark ? 0.48 : 0.44;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(hGeo.x - 7, hSnapYInt);
+        ctx.lineTo(leftEdge, hSnapYInt);
+        ctx.stroke();
+        ctx.restore();
+        drawAxisTerminusPip(ctx, leftEdge, hSnapYInt, colors.extraColor, colors, 0.85);
+      }
+
+      if (hGeo.showRightProjection) {
+        ctx.save();
+        ctx.strokeStyle = colors.accentColor;
+        ctx.globalAlpha = colors.isDark ? 0.5 : 0.46;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(hGeo.x + 6.5, hSnapYYrs);
+        ctx.lineTo(rightEdge, hSnapYYrs);
+        ctx.stroke();
+        ctx.restore();
+        drawAxisTerminusPip(ctx, rightEdge, hSnapYYrs, colors.accentColor, colors, 0.85);
+      }
+    }
+
+    // 5. Elevated Prada monochrome "You" plaque (anchored above whichever active curve is highest)
+    const plaqueRect = drawYouPlaque(
       ctx,
-      sweep.points.map((p) => [g.getX(p.extraMonthly), g.getYm(p.monthsSaved)] as [number, number]),
-      colors.accentColor,
-      1.8,
-      [6, 4]
+      'You · ',
+      cur.extraMonthly > 0 ? `+${money(a, cur.extraMonthly)}/mo` : 'no extra yet',
+      geo.x,
+      geo.topY,
+      dims,
+      colors
     );
 
-    // You-are-here marker
-    const cur = sweep.current;
-    const cx = g.getX(Math.min(cur.extraMonthly, sweep.maxExtra));
-    const cy = g.getY(cur.interestSaved);
-    dot(ctx, cx, cy, colors.accentColor, colors.cardBg, 6);
-    drawPill(
-      ctx,
-      cur.extraMonthly > 0 ? `You · +${money(a, cur.extraMonthly)}/mo` : 'You · no extra yet',
-      cx,
-      cy - 10,
-      colors.accentColor,
-      '#ffffff',
-      dims
-    );
+    // 6. Collision-free inline axis micro-readouts (omitted when redundant with an exact matching axis tick)
+    const allObstacles = [...obstacles, plaqueRect];
+    if (!isHoveringOther) {
+      if (geo.showLeftProjection) {
+        const leftText = compact(a, cur.interestSaved);
+        const matchesLeftTick = g.ticks.some(
+          (t) => Math.abs(g.getY(t) - geo.yInterest) < 4 && compact(a, t) === leftText
+        );
+        if (!matchesLeftTick) {
+          drawProjectionMicroLabel(
+            ctx,
+            leftText,
+            'left',
+            snapYInt,
+            geo,
+            dims,
+            colors.extraColor,
+            colors.isDark ? 0.9 : 0.92,
+            [pts, yearPts],
+            allObstacles
+          );
+        }
+      }
+      if (geo.showRightProjection) {
+        const rightText = formatCompactYears(cur.monthsSaved);
+        let matchesRightTick = false;
+        for (let yv = 0; yv <= g.maxYrs; yv += g.yearStep) {
+          if (Math.abs(g.getYm(yv * 12) - geo.yYears) < 4 && `${yv}y` === rightText) {
+            matchesRightTick = true;
+            break;
+          }
+        }
+        if (!matchesRightTick) {
+          drawProjectionMicroLabel(
+            ctx,
+            rightText,
+            'right',
+            snapYYrs,
+            geo,
+            dims,
+            colors.accentColor,
+            colors.isDark ? 0.9 : 0.92,
+            [pts, yearPts],
+            allObstacles
+          );
+        }
+      }
+    }
 
-    if (hover !== null) {
-      const p = sweep.points[hover];
-      if (p) {
-        const x = g.getX(p.extraMonthly);
-        guideLine(ctx, x, dims, colors);
-        dot(ctx, x, g.getY(p.interestSaved), colors.extraColor, colors.cardBg);
-        dot(ctx, x, g.getYm(p.monthsSaved), colors.accentColor, colors.cardBg, 4);
+    // 7. Twin Jewel Markers (Primary Emerald on Interest Saved + Secondary Ringed Sapphire on Years Saved)
+    if (geo.isAtOrigin) {
+      drawPrimaryJewel(ctx, geo.x, floor, colors.accentColor, colors, 4.8, isHoveringCurrent);
+    } else if (geo.concentric) {
+      drawConcentricJewel(ctx, geo.x, (geo.yInterest + geo.yYears) / 2, colors, isHoveringCurrent);
+    } else {
+      if (geo.showSecondaryDot) {
+        drawSecondaryRingJewel(ctx, geo.x, geo.yYears, colors.accentColor, colors, 4.5, isHoveringCurrent);
+      }
+      if (geo.showPrimaryDot) {
+        drawPrimaryJewel(ctx, geo.x, geo.yInterest, colors.extraColor, colors, 5.2, isHoveringCurrent);
+      }
+    }
+
+    // 8. Interactive Hover Jewels
+    if (hGeo) {
+      if (hGeo.concentric) {
+        drawConcentricJewel(ctx, hGeo.x, (hGeo.yInterest + hGeo.yYears) / 2, colors, false);
+      } else {
+        if (hGeo.showSecondaryDot) {
+          drawSecondaryRingJewel(ctx, hGeo.x, hGeo.yYears, colors.accentColor, colors, 4.1, false);
+        }
+        if (hGeo.showPrimaryDot || hGeo.isAtOrigin) {
+          drawPrimaryJewel(ctx, hGeo.x, hGeo.yInterest, colors.extraColor, colors, 4.8, false);
+        }
       }
     }
   },

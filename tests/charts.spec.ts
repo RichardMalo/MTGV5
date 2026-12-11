@@ -9,7 +9,12 @@ import {
   scheduleBalanceAtYears,
   setPrintLightMode
 } from '../src/charts/mortgage-charts.js';
-import { computeInsights, INSIGHT_CHARTS } from '../src/charts/insight-charts.js';
+import {
+  computeExtraTriAxisGeometry,
+  computeInsights,
+  formatCompactYears,
+  INSIGHT_CHARTS
+} from '../src/charts/insight-charts.js';
 import { analyzeMortgage } from '../src/core/mortgage.js';
 import { buildMilestones } from '../src/core/scenarios.js';
 
@@ -476,5 +481,125 @@ describe('Balance chart spotlight highlight helpers', () => {
     expect(regularLabel).toContain('$');
 
     expect(buildBalanceHighlightLabel(analysis, 120, null, 'Yr 10 (2035) · $442k')).toBe('Yr 10 (2035) · $442k');
+  });
+});
+
+describe('Extra Impact tri-axis geometry & formatting', () => {
+  const sampleDims = {
+    width: 640,
+    height: 240,
+    padding: INSIGHT_CHARTS.extra.padding,
+    plotWidth: 640 - INSIGHT_CHARTS.extra.padding.left - INSIGHT_CHARTS.extra.padding.right,
+    plotHeight: 240 - INSIGHT_CHARTS.extra.padding.top - INSIGHT_CHARTS.extra.padding.bottom
+  };
+
+  it('formats compact year durations cleanly for the right-axis projection readout', () => {
+    expect(formatCompactYears(0)).toBe('0y');
+    expect(formatCompactYears(-3)).toBe('0y');
+    expect(formatCompactYears(5)).toBe('5m');
+    expect(formatCompactYears(12)).toBe('1y');
+    expect(formatCompactYears(105)).toBe('8.8y');
+    expect(formatCompactYears(120)).toBe('10y');
+    expect(formatCompactYears(143.6)).toBe('12y');
+  });
+
+  it('activates twin jewels, bridge, and all three projection hairlines when curves are separated, and concentric jewel when coincident', () => {
+    // Separated curves (20y amort): distinct emerald primary and ringed sapphire secondary circles + vertical bridge
+    const separated = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 20,
+      frequency: 'monthly',
+      extraMonthly: 2500
+    });
+    const sepGeo = computeExtraTriAxisGeometry(sampleDims, computeInsights(separated).sweep!);
+
+    expect(sepGeo.isAtOrigin).toBe(false);
+    expect(sepGeo.concentric).toBe(false);
+    expect(sepGeo.showPrimaryDot).toBe(true);
+    expect(sepGeo.showSecondaryDot).toBe(true);
+    expect(sepGeo.showBridge).toBe(true);
+    expect(sepGeo.showLeftProjection).toBe(true);
+    expect(sepGeo.showRightProjection).toBe(true);
+    expect(sepGeo.showDownPlumb).toBe(true);
+    expect(sepGeo.topY).toBe(Math.min(sepGeo.yInterest, sepGeo.yYears));
+    expect(sepGeo.botY).toBe(Math.max(sepGeo.yInterest, sepGeo.yYears));
+    expect(sepGeo.x).toBeGreaterThan(sepGeo.leftEdge + 14);
+    expect(sepGeo.x).toBeLessThan(sepGeo.rightEdge - 14);
+
+    // Coincident curves (25y amort): collapses cleanly into concentric emerald-in-sapphire jewel while preserving all 3 hairlines
+    const coincident = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      frequency: 'monthly',
+      extraMonthly: 2500
+    });
+    const concGeo = computeExtraTriAxisGeometry(sampleDims, computeInsights(coincident).sweep!);
+    expect(concGeo.isAtOrigin).toBe(false);
+    expect(concGeo.concentric).toBe(true);
+    expect(concGeo.showLeftProjection).toBe(true);
+    expect(concGeo.showRightProjection).toBe(true);
+    expect(concGeo.showDownPlumb).toBe(true);
+  });
+
+  it('collapses cleanly at origin when extraMonthly is 0 with no active strategy', () => {
+    const base = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      frequency: 'monthly',
+      extraMonthly: 0
+    });
+    const sweep = computeInsights(base).sweep!;
+    const geo = computeExtraTriAxisGeometry(sampleDims, sweep);
+
+    expect(geo.isAtOrigin).toBe(true);
+    expect(geo.showLeftProjection).toBe(false);
+    expect(geo.showRightProjection).toBe(false);
+    expect(geo.showBridge).toBe(false);
+    expect(geo.showDownPlumb).toBe(false);
+  });
+
+  it('handles $0 extra combined with accelerated bi-weekly and 0% interest curves accurately', () => {
+    const accelOnly = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      frequency: 'accelerated-bi-weekly',
+      extraMonthly: 0
+    });
+    const accelGeo = computeExtraTriAxisGeometry(sampleDims, computeInsights(accelOnly).sweep!);
+    expect(accelGeo.isAtOrigin).toBe(false);
+    expect(accelGeo.showLeftProjection).toBe(false);
+    expect(accelGeo.showRightProjection).toBe(true);
+    expect(accelGeo.showDownPlumb).toBe(true);
+
+    const zeroRate = analyzeMortgage({
+      country: 'CA',
+      homePrice: 500_000,
+      downPayment: 100_000,
+      annualRate: 0,
+      amortizationYears: 25,
+      frequency: 'monthly',
+      extraMonthly: 1000
+    });
+    const zeroGeo = computeExtraTriAxisGeometry(sampleDims, computeInsights(zeroRate).sweep!);
+    expect(zeroGeo.isAtOrigin).toBe(false);
+    expect(zeroGeo.showPrimaryDot).toBe(false);
+    expect(zeroGeo.showSecondaryDot).toBe(true);
+    expect(zeroGeo.showLeftProjection).toBe(false);
+    expect(zeroGeo.showRightProjection).toBe(true);
+    expect(zeroGeo.showDownPlumb).toBe(true);
+    expect(zeroGeo.topY).toBe(zeroGeo.yYears);
+    expect(zeroGeo.botY).toBe(zeroGeo.yYears);
   });
 });
