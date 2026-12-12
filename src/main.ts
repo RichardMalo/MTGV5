@@ -18,7 +18,7 @@ import {
   sanitizeInputs,
   serializeUrlInputs
 } from './core/mortgage.js';
-import { DEFAULT_INPUTS, FREQUENCIES, REGIONS, defaultStartDate } from './core/regions.js';
+import { DEFAULT_INPUTS, FREQUENCIES, REGIONS, defaultStartDate, detectCountry } from './core/regions.js';
 import {
   buildCsvFilename,
   buildExecutiveSummary,
@@ -132,7 +132,14 @@ const loadState = (): MortgageInputs => {
   } catch {
     /* ignore corrupt storage */
   }
-  return { ...DEFAULT_INPUTS, additionalLumpSums: [], startDate: defaultStartDate() };
+  const detectedCountry = detectCountry();
+  return {
+    ...DEFAULT_INPUTS,
+    country: detectedCountry,
+    termYears: REGIONS[detectedCountry].defaultTermYears,
+    additionalLumpSums: [],
+    startDate: defaultStartDate()
+  };
 };
 
 const loadPinnedState = (): MortgageInputs | null => {
@@ -235,15 +242,22 @@ const getFeesLabelEls = () =>
 const getScheduleSwitchBtns = () =>
   (scheduleSwitchBtns ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.schedule-switch-btn')));
 
-const save = () => {
+let hasPendingSave = false;
+
+const saveNow = () => {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      /* storage unavailable (private mode) */
-    }
-  }, 250);
+  hasPendingSave = false;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    /* storage unavailable (private mode) */
+  }
+};
+
+const save = () => {
+  hasPendingSave = true;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 250);
 };
 
 const triggerKineticPulse = () => {
@@ -320,14 +334,26 @@ const parseStoredThemeLevel = (raw: string | null): ThemeLevel | null => {
   return null;
 };
 
+const getSystemDefaultThemeLevel = (): ThemeLevel => {
+  const prefersDark = Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches);
+  return prefersDark ? 5 : 2;
+};
+
+const getStoredThemeLevel = (): ThemeLevel | null => {
+  try {
+    return parseStoredThemeLevel(localStorage.getItem(THEME_KEY));
+  } catch {
+    return null;
+  }
+};
+
 const getActiveThemeLevel = (): ThemeLevel => {
   const levelAttr = document.documentElement.getAttribute('data-theme-level');
   const fromAttr = parseStoredThemeLevel(levelAttr);
   if (fromAttr) return fromAttr;
   const legacy = parseStoredThemeLevel(document.documentElement.getAttribute('data-theme'));
   if (legacy) return legacy;
-  const prefersDark = Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches);
-  return prefersDark ? 5 : 2;
+  return getSystemDefaultThemeLevel();
 };
 
 const setThemePopoverLabel = (level: ThemeLevel) => {
@@ -352,19 +378,12 @@ const syncThemePickerUI = () => {
 const syncThemeColorMeta = () => {
   if (typeof document === 'undefined') return;
   const level = getActiveThemeLevel();
-  const explicit =
-    Boolean(document.documentElement.getAttribute('data-theme-level')) ||
-    Boolean(document.documentElement.getAttribute('data-theme'));
   const color = THEME_SCALE_META[level].themeColor;
   const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
   if (metas.length === 0) return;
-  metas.forEach((meta, idx) => {
-    if (idx === 0) {
-      meta.removeAttribute('media');
-      meta.setAttribute('content', color);
-    } else if (explicit) {
-      meta.setAttribute('content', color);
-    }
+  metas.forEach((meta) => {
+    meta.removeAttribute('media');
+    meta.setAttribute('content', color);
   });
 };
 
@@ -408,24 +427,15 @@ const toggleThemePopover = () => {
 };
 
 const initTheme = () => {
-  try {
-    const saved = parseStoredThemeLevel(localStorage.getItem(THEME_KEY));
-    if (saved) {
-      document.documentElement.setAttribute('data-theme-level', String(saved));
-      document.documentElement.setAttribute('data-theme', THEME_SCALE_META[saved].polarity);
-    } else {
-      document.documentElement.removeAttribute('data-theme-level');
-      document.documentElement.removeAttribute('data-theme');
-    }
-  } catch {
-    /* ignore */
-  }
+  const initialLevel = getStoredThemeLevel() ?? getSystemDefaultThemeLevel();
+  document.documentElement.setAttribute('data-theme-level', String(initialLevel));
+  document.documentElement.setAttribute('data-theme', THEME_SCALE_META[initialLevel].polarity);
   syncThemeColorMeta();
   syncThemePickerUI();
   const darkMql = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
   addMqlListener(darkMql, () => {
-    syncThemeColorMeta();
-    syncThemePickerUI();
+    if (getStoredThemeLevel() !== null) return;
+    applyThemeLevel(getSystemDefaultThemeLevel(), false);
   });
 };
 
@@ -2840,7 +2850,7 @@ const bind = () => {
     renewalShockOffset = 1;
     customRenewalRate = null;
     clearUrlQueryIfPresent();
-    save();
+    saveNow();
     syncForm(true);
     render(true);
     triggerKineticPulse();
@@ -2977,11 +2987,20 @@ const restoreAfterPrint = () => {
 window.addEventListener('DOMContentLoaded', () => {
   initTheme();
   // Do not clobber the user's locally saved mortgage when opening a shared plan URL
-  if (!hydratedFromUrl) save();
+  if (!hydratedFromUrl) saveNow();
   syncForm();
   syncCostsSectionOpen();
   bind();
   render();
+});
+
+// Flush any debounced state edits before mobile/desktop tab suspension or reload
+const flushPendingSave = () => {
+  if (hasPendingSave) saveNow();
+};
+window.addEventListener('pagehide', flushPendingSave);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushPendingSave();
 });
 
 // Register lightweight offline Service Worker in production builds

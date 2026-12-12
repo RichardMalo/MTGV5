@@ -496,4 +496,85 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
       expect(overflow, `mobile overflow at ${width}px`).toBeLessThanOrEqual(0);
     }
   });
+
+  test('Initial OS dark/light theme defaults to Option 5 (dark) or Option 2 (light), detects first-use country, and remembers subsequent user states', async ({
+    browser
+  }) => {
+    // 1. Dark device + US timezone on first visit -> Option 5 (Obsidian) + US (Full term)
+    const darkUsCtx = await browser.newContext({
+      colorScheme: 'dark',
+      timezoneId: 'America/New_York',
+      locale: 'en-US'
+    });
+    const darkUsPage = await darkUsCtx.newPage();
+    await darkUsPage.goto('/');
+
+    const darkInitial = await darkUsPage.evaluate(() => ({
+      level: document.documentElement.getAttribute('data-theme-level'),
+      theme: document.documentElement.getAttribute('data-theme'),
+      meta: document.querySelector('meta[name="theme-color"]')?.getAttribute('content'),
+      storedTheme: localStorage.getItem('truemortgage:theme')
+    }));
+    expect(darkInitial).toEqual({
+      level: '5',
+      theme: 'dark',
+      meta: '#090b10',
+      storedTheme: null
+    });
+    await expect(darkUsPage.locator('#in-country')).toHaveValue('US');
+    await expect(darkUsPage.locator('[data-term="0"]')).toHaveClass(/active/);
+    await darkUsPage.click('#btn-theme');
+    await expect(darkUsPage.locator('#theme-popover-label')).toHaveText('5 · Obsidian');
+    await expect(darkUsPage.locator('[data-theme-opt="5"]')).toHaveAttribute('aria-checked', 'true');
+
+    // Live OS toggle before manual theme choice smoothly switches to Option 2 (Pietra)
+    await darkUsPage.emulateMedia({ colorScheme: 'light' });
+    await expect(darkUsPage.locator('#theme-popover-label')).toHaveText('2 · Pietra');
+    expect(await darkUsPage.evaluate(() => document.documentElement.getAttribute('data-theme-level'))).toBe('2');
+
+    // User chooses Option 3 (Argilla), switches country to UK, changes price, and immediately reloads -> all states remembered
+    await darkUsPage.click('[data-theme-opt="3"]');
+    await darkUsPage.selectOption('#in-country', 'UK');
+    await darkUsPage.fill('#in-price', '620000');
+    await darkUsPage.reload();
+
+    expect(await darkUsPage.evaluate(() => document.documentElement.getAttribute('data-theme-level'))).toBe('3');
+    expect(await darkUsPage.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe('light');
+    await expect(darkUsPage.locator('#in-country')).toHaveValue('UK');
+    await expect(darkUsPage.locator('#in-price')).toHaveValue('620,000');
+    await darkUsCtx.close();
+
+    // 2. Light device + AU timezone (even with en-US browser language) -> Option 2 (Pietra) + Australia (offset visible)
+    const lightAuCtx = await browser.newContext({
+      colorScheme: 'light',
+      timezoneId: 'Australia/Sydney',
+      locale: 'en-US'
+    });
+    const lightAuPage = await lightAuCtx.newPage();
+    await lightAuPage.goto('/');
+
+    const lightInitial = await lightAuPage.evaluate(() => ({
+      level: document.documentElement.getAttribute('data-theme-level'),
+      theme: document.documentElement.getAttribute('data-theme'),
+      meta: document.querySelector('meta[name="theme-color"]')?.getAttribute('content')
+    }));
+    expect(lightInitial).toEqual({ level: '2', theme: 'light', meta: '#ccced2' });
+    await expect(lightAuPage.locator('#in-country')).toHaveValue('AU');
+    await expect(lightAuPage.locator('#in-offset')).toBeVisible();
+    await expect(lightAuPage.locator('[data-term="0"]')).toHaveClass(/active/);
+    await lightAuCtx.close();
+
+    // 3. Light device + UK timezone -> Option 2 (Pietra) + UK (£ currency, 5y term)
+    const lightUkCtx = await browser.newContext({
+      colorScheme: 'light',
+      timezoneId: 'Europe/London',
+      locale: 'en-GB'
+    });
+    const lightUkPage = await lightUkCtx.newPage();
+    await lightUkPage.goto('/');
+    await expect(lightUkPage.locator('#in-country')).toHaveValue('UK');
+    await expect(lightUkPage.locator('#in-price').locator('..').locator('.prefix')).toHaveText('£');
+    await expect(lightUkPage.locator('[data-term="5"]')).toHaveClass(/active/);
+    await lightUkCtx.close();
+  });
 });

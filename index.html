@@ -33,19 +33,25 @@
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.json" />
     <script>
-      try {
-        var t = localStorage.getItem('truemortgage:theme');
+      (function () {
+        var t = null;
+        try {
+          t = localStorage.getItem('truemortgage:theme');
+        } catch (e) {}
+        var lvl = null;
         if (t === '1' || t === '2' || t === '3' || t === '4' || t === '5') {
-          document.documentElement.setAttribute('data-theme-level', t);
-          document.documentElement.setAttribute('data-theme', Number(t) >= 4 ? 'dark' : 'light');
+          lvl = t;
         } else if (t === 'dark') {
-          document.documentElement.setAttribute('data-theme-level', '5');
-          document.documentElement.setAttribute('data-theme', 'dark');
+          lvl = '5';
         } else if (t === 'light') {
-          document.documentElement.setAttribute('data-theme-level', '2');
-          document.documentElement.setAttribute('data-theme', 'light');
+          lvl = '2';
+        } else {
+          var prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          lvl = prefersDark ? '5' : '2';
         }
-      } catch (e) {}
+        document.documentElement.setAttribute('data-theme-level', lvl);
+        document.documentElement.setAttribute('data-theme', Number(lvl) >= 4 ? 'dark' : 'light');
+      })();
     </script>
     <link rel="stylesheet" href="./src/styles/main.css" />
   </head>

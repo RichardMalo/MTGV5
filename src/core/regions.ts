@@ -106,6 +106,186 @@ export const defaultStartDate = (today = new Date()): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
 };
 
+const CA_TIMEZONES = new Set([
+  'America/Atikokan',
+  'America/Blanc-Sablon',
+  'America/Cambridge_Bay',
+  'America/Coral_Harbour',
+  'America/Creston',
+  'America/Dawson',
+  'America/Dawson_Creek',
+  'America/Edmonton',
+  'America/Fort_Nelson',
+  'America/Glace_Bay',
+  'America/Goose_Bay',
+  'America/Halifax',
+  'America/Inuvik',
+  'America/Iqaluit',
+  'America/Moncton',
+  'America/Montreal',
+  'America/Nipigon',
+  'America/Pangnirtung',
+  'America/Rainy_River',
+  'America/Rankin_Inlet',
+  'America/Regina',
+  'America/Resolute',
+  'America/St_Johns',
+  'America/Swift_Current',
+  'America/Thunder_Bay',
+  'America/Toronto',
+  'America/Vancouver',
+  'America/Whitehorse',
+  'America/Winnipeg',
+  'America/Yellowknife'
+]);
+
+const US_TIMEZONES = new Set([
+  'America/Adak',
+  'America/Anchorage',
+  'America/Boise',
+  'America/Chicago',
+  'America/Denver',
+  'America/Detroit',
+  'America/Fort_Wayne',
+  'America/Indianapolis',
+  'America/Juneau',
+  'America/Knox_IN',
+  'America/Los_Angeles',
+  'America/Louisville',
+  'America/Menominee',
+  'America/Metlakatla',
+  'America/New_York',
+  'America/Nome',
+  'America/Phoenix',
+  'America/Puerto_Rico',
+  'America/Shiprock',
+  'America/Sitka',
+  'America/Virgin',
+  'America/Yakutat',
+  'CST6CDT',
+  'EST5EDT',
+  'HST',
+  'MST7MDT',
+  'Navajo',
+  'PST8PDT',
+  'Pacific/Guam',
+  'Pacific/Honolulu',
+  'Pacific/Johnston',
+  'Pacific/Pago_Pago',
+  'Pacific/Saipan'
+]);
+
+const UK_TIMEZONES = new Set([
+  'Europe/Belfast',
+  'Europe/Gibraltar',
+  'Europe/Guernsey',
+  'Europe/Isle_of_Man',
+  'Europe/Jersey',
+  'Europe/London',
+  'GB',
+  'GB-Eire'
+]);
+
+const AU_EXTRA_TIMEZONES = new Set([
+  'Antarctica/Macquarie',
+  'Indian/Christmas',
+  'Indian/Cocos',
+  'Pacific/Norfolk'
+]);
+
+const countryFromTimeZone = (tz?: string): Country | null => {
+  if (!tz) return null;
+  const clean = tz.trim();
+  if (!clean) return null;
+  if (clean.startsWith('Australia/') || AU_EXTRA_TIMEZONES.has(clean)) return 'AU';
+  if (UK_TIMEZONES.has(clean)) return 'UK';
+  if (clean.startsWith('Canada/') || CA_TIMEZONES.has(clean)) return 'CA';
+  if (
+    clean.startsWith('US/') ||
+    clean.startsWith('America/Indiana/') ||
+    clean.startsWith('America/Kentucky/') ||
+    clean.startsWith('America/North_Dakota/') ||
+    US_TIMEZONES.has(clean)
+  ) {
+    return 'US';
+  }
+  return null;
+};
+
+const extractRegionSubtag = (locale: string): string | null => {
+  const clean = locale.trim();
+  if (!clean) return null;
+  try {
+    if (typeof Intl !== 'undefined' && typeof Intl.Locale === 'function') {
+      const region = new Intl.Locale(clean).region;
+      if (region) return region.toUpperCase();
+    }
+  } catch {
+    /* fall through to subtag parser */
+  }
+  const parts = clean.split(/[-_]/);
+  for (let i = 1; i < parts.length; i++) {
+    const seg = parts[i]!;
+    if (seg.length === 1) break; // stop at extension singletons (e.g. -u-, -x-)
+    if (/^[A-Za-z]{2}$/.test(seg)) return seg.toUpperCase();
+  }
+  return null;
+};
+
+const countryFromLocale = (locale: string): Country | null => {
+  const region = extractRegionSubtag(locale);
+  if (region === 'CA') return 'CA';
+  if (region === 'US') return 'US';
+  if (region === 'GB' || region === 'UK') return 'UK';
+  if (region === 'AU') return 'AU';
+  return null;
+};
+
+export interface LocaleEnvironment {
+  timeZone?: string;
+  locales?: readonly string[];
+}
+
+/**
+ * Privacy-first client-side country detection for first use (zero network requests or prompts).
+ * Prefers the device's IANA timezone (accurate even when browser UI language is default en-US),
+ * falls back to BCP-47 locale region tags, and defaults to Canada (`CA`).
+ */
+export const detectCountry = (env?: LocaleEnvironment): Country => {
+  let timeZone = env?.timeZone;
+  let locales = env?.locales;
+
+  if (!env) {
+    let intlLocale: string | undefined;
+    try {
+      const resolved = Intl.DateTimeFormat().resolvedOptions();
+      timeZone = resolved.timeZone;
+      intlLocale = resolved.locale;
+    } catch {
+      /* ignore restricted Intl environments */
+    }
+    const list: string[] = [];
+    if (typeof navigator !== 'undefined') {
+      if (Array.isArray(navigator.languages)) list.push(...navigator.languages);
+      if (navigator.language) list.push(navigator.language);
+    }
+    if (intlLocale) list.push(intlLocale);
+    locales = list;
+  }
+
+  const fromTz = countryFromTimeZone(timeZone);
+  if (fromTz) return fromTz;
+
+  if (locales) {
+    for (const loc of locales) {
+      const fromLoc = countryFromLocale(loc);
+      if (fromLoc) return fromLoc;
+    }
+  }
+
+  return 'CA';
+};
+
 export const DEFAULT_INPUTS: MortgageInputs = {
   country: 'CA',
   mode: 'purchase',

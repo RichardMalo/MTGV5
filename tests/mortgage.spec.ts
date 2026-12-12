@@ -16,7 +16,7 @@ import {
   serializeUrlInputs,
   simulateScheduleSummary
 } from '../src/core/mortgage';
-import { DEFAULT_INPUTS } from '../src/core/regions';
+import { DEFAULT_INPUTS, detectCountry } from '../src/core/regions';
 import {
   buildCsvFilename,
   buildExecutiveSummary,
@@ -1238,5 +1238,28 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     // Executive summary reflects plural "Lump Sums"
     const brief = buildExecutiveSummary(diffYears);
     expect(brief).toContain('Lump Sums: $80,000 (2027-07-01), $80,000 (2029-07-01)');
+  });
+
+  it('detects user country accurately from IANA timezone with BCP-47 locale fallback', () => {
+    // Timezone wins even when browser language defaults to en-US
+    expect(detectCountry({ timeZone: 'America/Toronto', locales: ['en-US'] })).toBe('CA');
+    expect(detectCountry({ timeZone: 'America/Vancouver', locales: ['en-US'] })).toBe('CA');
+    expect(detectCountry({ timeZone: 'America/St_Johns', locales: ['en-US'] })).toBe('CA');
+    expect(detectCountry({ timeZone: 'America/New_York', locales: ['en-US'] })).toBe('US');
+    expect(detectCountry({ timeZone: 'America/Indiana/Indianapolis', locales: ['en-US'] })).toBe('US');
+    expect(detectCountry({ timeZone: 'Pacific/Honolulu', locales: ['en-US'] })).toBe('US');
+    expect(detectCountry({ timeZone: 'Europe/London', locales: ['en-US'] })).toBe('UK');
+    expect(detectCountry({ timeZone: 'Australia/Sydney', locales: ['en-US'] })).toBe('AU');
+    expect(detectCountry({ timeZone: 'Australia/Perth', locales: ['en-US'] })).toBe('AU');
+
+    // Locale fallback when timezone is UTC or outside supported regions
+    expect(detectCountry({ timeZone: 'UTC', locales: ['en-GB'] })).toBe('UK');
+    expect(detectCountry({ timeZone: 'UTC', locales: ['fr-CA', 'en-US'] })).toBe('CA');
+    expect(detectCountry({ timeZone: 'Europe/Paris', locales: ['zh-Hans-AU'] })).toBe('AU');
+    expect(detectCountry({ timeZone: 'Asia/Tokyo', locales: ['es-US'] })).toBe('US');
+
+    // Safe fallback to CA when neither timezone nor locale maps to CA/US/UK/AU
+    expect(detectCountry({ timeZone: 'Europe/Berlin', locales: ['de-DE'] })).toBe('CA');
+    expect(detectCountry({ timeZone: '', locales: [] })).toBe('CA');
   });
 });
