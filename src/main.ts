@@ -284,7 +284,7 @@ const syncThemeColorMeta = () => {
   const attr = document.documentElement.getAttribute('data-theme');
   const isDark =
     attr === 'dark' || (!attr && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches));
-  const color = isDark ? '#090b10' : '#f8f9fa';
+  const color = isDark ? '#090b10' : '#ccced2';
   const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
   if (metas.length === 0) return;
   metas.forEach((meta, idx) => {

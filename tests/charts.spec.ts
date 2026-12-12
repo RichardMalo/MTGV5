@@ -82,7 +82,12 @@ describe('Chart Utilities', () => {
       expect(colors).toHaveProperty('baselineColor');
     });
 
-    it('forces high-contrast light mode palette when setPrintLightMode(true) is active', () => {
+    it('uses architectural stone cardBg in screen light mode and pure white in print mode', () => {
+      const screenLight = getThemeColors();
+      expect(screenLight.isDark).toBe(false);
+      expect(screenLight.cardBg).toBe('#dfe1e4');
+      expect(screenLight.textColor).toBe('#0f172a');
+
       setPrintLightMode(true);
       try {
         const colors = getThemeColors();

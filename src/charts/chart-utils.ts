@@ -124,23 +124,46 @@ const DARK_THEME_COLORS: ChartThemeColors = {
 const LIGHT_THEME_COLORS: ChartThemeColors = {
   isDark: false,
   textColor: '#0f172a',
-  mutedColor: '#64748b',
-  gridColor: 'rgba(15, 23, 42, 0.06)',
+  mutedColor: '#47505e',
+  gridColor: 'rgba(15, 23, 42, 0.1)',
+  cardBg: '#dfe1e4',
+  accentColor: '#1d4ed8',
+  accentSoft: 'rgba(29, 78, 216, 0.13)',
+  extraColor: '#046c4e',
+  extraHover: '#059669',
+  extraSoft: 'rgba(4, 108, 78, 0.16)',
+  principalColor: '#1d4ed8',
+  principalHover: '#2563eb',
+  interestColor: '#be123c',
+  interestHover: '#9f1239',
+  interestSoft: 'rgba(190, 18, 60, 0.13)',
+  baselineColor: '#525b68',
+  pinnedColor: '#6d28d9',
+  cyanColor: '#0e7490',
+  warnSoft: 'rgba(168, 73, 8, 0.1)',
+  warnColor: '#a84908'
+};
+
+const PRINT_THEME_COLORS: ChartThemeColors = {
+  isDark: false,
+  textColor: '#0f172a',
+  mutedColor: '#525252',
+  gridColor: 'rgba(15, 23, 42, 0.08)',
   cardBg: '#ffffff',
-  accentColor: '#2563eb',
-  accentSoft: 'rgba(37, 99, 235, 0.1)',
-  extraColor: '#059669',
-  extraHover: '#10b981',
-  extraSoft: 'rgba(5, 150, 105, 0.16)',
-  principalColor: '#2563eb',
-  principalHover: '#3b82f6',
-  interestColor: '#e11d48',
-  interestHover: '#be123c',
-  interestSoft: 'rgba(225, 29, 72, 0.12)',
+  accentColor: '#1d4ed8',
+  accentSoft: 'rgba(29, 78, 216, 0.1)',
+  extraColor: '#047857',
+  extraHover: '#059669',
+  extraSoft: 'rgba(4, 120, 87, 0.16)',
+  principalColor: '#1d4ed8',
+  principalHover: '#2563eb',
+  interestColor: '#be123c',
+  interestHover: '#9f1239',
+  interestSoft: 'rgba(190, 18, 60, 0.12)',
   baselineColor: '#64748b',
-  pinnedColor: '#7c3aed',
-  cyanColor: '#0891b2',
-  warnSoft: 'rgba(217, 119, 6, 0.09)',
+  pinnedColor: '#6d28d9',
+  cyanColor: '#0e7490',
+  warnSoft: 'rgba(180, 83, 9, 0.09)',
   warnColor: '#b45309'
 };
 
@@ -161,22 +184,22 @@ export const getMilestoneColor = (key: MilestoneData['key'], colors: ChartThemeC
 };
 
 export const getThemeColors = (): ChartThemeColors => {
+  // In print mode, always produce pristine high-contrast white-paper output
+  if (forcePrintLightMode || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('print')?.matches))) {
+    return PRINT_THEME_COLORS;
+  }
+
   let isDark = false;
   if (typeof window !== 'undefined') {
-    // In print mode, always produce pristine high-contrast light mode output
-    if (forcePrintLightMode || window.matchMedia?.('print')?.matches) {
+    const attr = document.documentElement.getAttribute('data-theme');
+    if (attr === 'dark') {
+      isDark = true;
+    } else if (attr === 'light') {
       isDark = false;
     } else {
-      const attr = document.documentElement.getAttribute('data-theme');
-      if (attr === 'dark') {
-        isDark = true;
-      } else if (attr === 'light') {
-        isDark = false;
-      } else {
-        isDark =
-          Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches) ||
-          document.documentElement.classList.contains('dark');
-      }
+      isDark =
+        Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches) ||
+        document.documentElement.classList.contains('dark');
     }
   }
 
