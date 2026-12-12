@@ -134,6 +134,9 @@ export const sanitizeInputs = (raw: Partial<MortgageInputs>): MortgageInputs => 
       ? (raw.frequency as Frequency)
       : d.frequency;
   const homePrice = clamp(num(raw.homePrice, d.homePrice), 0, 1e9);
+  const defaultAmort = REGIONS[country].defaultAmortizationYears;
+  const rawAmort = raw.amortizationYears === undefined ? defaultAmort : num(raw.amortizationYears, defaultAmort);
+  const amortizationYears = clamp(rawAmort, 0.5, 40);
   const defaultTerm = REGIONS[country].defaultTermYears;
   const rawTerm = raw.termYears === undefined ? defaultTerm : num(raw.termYears, defaultTerm);
   const termYears = clamp(Math.round(rawTerm), 0, 40);
@@ -145,7 +148,7 @@ export const sanitizeInputs = (raw: Partial<MortgageInputs>): MortgageInputs => 
     downPayment: clamp(num(raw.downPayment, d.downPayment), 0, homePrice),
     currentBalance: clamp(num(raw.currentBalance, d.currentBalance), 0, 1e9),
     annualRate: clamp(num(raw.annualRate, d.annualRate), 0, 30),
-    amortizationYears: clamp(num(raw.amortizationYears, d.amortizationYears), 0.5, 40),
+    amortizationYears,
     termYears,
     frequency,
     startDate: isValidIsoDate(raw.startDate) ? raw.startDate : defaultStartDate(),

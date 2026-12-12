@@ -12,6 +12,8 @@ export interface Region {
   compounding: Compounding;
   /** Mortgage insurance model applied in purchase mode. */
   insurance: 'cmhc' | 'pmi' | 'none';
+  /** Natural default amortization length in years for this country. */
+  defaultAmortizationYears: number;
   /** Natural default fixed-term length in years (0 = Full amortization). */
   defaultTermYears: number;
   propertyTaxLabel: string;
@@ -33,6 +35,7 @@ export const REGIONS: Record<Country, Region> = {
     currency: 'CAD',
     compounding: 'semi-annual',
     insurance: 'cmhc',
+    defaultAmortizationYears: 25,
     defaultTermYears: 5,
     propertyTaxLabel: 'Property tax',
     feesLabel: 'Condo fees',
@@ -44,6 +47,7 @@ export const REGIONS: Record<Country, Region> = {
     currency: 'USD',
     compounding: 'monthly',
     insurance: 'pmi',
+    defaultAmortizationYears: 30,
     defaultTermYears: 0,
     propertyTaxLabel: 'Property tax',
     feesLabel: 'HOA fees'
@@ -54,6 +58,7 @@ export const REGIONS: Record<Country, Region> = {
     currency: 'GBP',
     compounding: 'monthly',
     insurance: 'none',
+    defaultAmortizationYears: 25,
     defaultTermYears: 5,
     propertyTaxLabel: 'Council tax',
     feesLabel: 'Service charge',
@@ -66,6 +71,7 @@ export const REGIONS: Record<Country, Region> = {
     currency: 'AUD',
     compounding: 'monthly',
     insurance: 'none',
+    defaultAmortizationYears: 30,
     defaultTermYears: 0,
     propertyTaxLabel: 'Council rates',
     feesLabel: 'Strata fees'
@@ -293,7 +299,7 @@ export const DEFAULT_INPUTS: MortgageInputs = {
   downPayment: 154_000,
   currentBalance: 770_000,
   annualRate: 5,
-  amortizationYears: 30,
+  amortizationYears: 25,
   termYears: 5,
   frequency: 'monthly',
   startDate: defaultStartDate(),

@@ -118,10 +118,13 @@ const sameLumpSumEntries = (a: readonly LumpSumEntry[] | undefined, b: readonly 
 
 const loadState = (): MortgageInputs => {
   if (initialUrlPatch) {
-    // Allow country-aware defaultTermYears when URL specifies country without explicit term
+    // Allow country-aware defaults when URL specifies country without explicit term or amortization
     const baseSeed: Partial<MortgageInputs> = { ...DEFAULT_INPUTS, startDate: defaultStartDate(), ...initialUrlPatch };
     if (initialUrlPatch.country && initialUrlPatch.termYears === undefined) {
       delete baseSeed.termYears;
+    }
+    if (initialUrlPatch.country && initialUrlPatch.amortizationYears === undefined) {
+      delete baseSeed.amortizationYears;
     }
     return sanitizeInputs(baseSeed);
   }
@@ -136,6 +139,7 @@ const loadState = (): MortgageInputs => {
   return {
     ...DEFAULT_INPUTS,
     country: detectedCountry,
+    amortizationYears: REGIONS[detectedCountry].defaultAmortizationYears,
     termYears: REGIONS[detectedCountry].defaultTermYears,
     additionalLumpSums: [],
     startDate: defaultStartDate()
@@ -2043,6 +2047,9 @@ const bind = () => {
           const patch: Partial<MortgageInputs> = { country: nextCountry };
           if (hasOwn(REGIONS, nextCountry)) {
             patch.termYears = REGIONS[nextCountry].defaultTermYears;
+            if (state.amortizationYears === REGIONS[state.country].defaultAmortizationYears) {
+              patch.amortizationYears = REGIONS[nextCountry].defaultAmortizationYears;
+            }
           }
           update(patch);
           syncForm(true);
@@ -2841,6 +2848,7 @@ const bind = () => {
       ...DEFAULT_INPUTS,
       additionalLumpSums: [],
       country: state.country,
+      amortizationYears: REGIONS[state.country].defaultAmortizationYears,
       termYears: REGIONS[state.country].defaultTermYears,
       startDate: defaultStartDate()
     };

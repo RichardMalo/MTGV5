@@ -612,6 +612,13 @@ describe('inputs and dates', () => {
     expect(s.lumpSumTiming).toBe('end');
     expect(sanitizeInputs({ lumpSumTiming: 'start' }).lumpSumTiming).toBe('start');
     expect(sanitizeInputs({ lumpSumTiming: 'middle' as never }).lumpSumTiming).toBe('end');
+
+    // Canada defaults to 25-year amortization for both purchase ("Buying a home") and existing ("I have a mortgage")
+    expect(DEFAULT_INPUTS.amortizationYears).toBe(25);
+    expect(sanitizeInputs({ country: 'CA', mode: 'purchase' }).amortizationYears).toBe(25);
+    expect(sanitizeInputs({ country: 'CA', mode: 'existing' }).amortizationYears).toBe(25);
+    expect(sanitizeInputs({ country: 'US' }).amortizationYears).toBe(30);
+    expect(sanitizeInputs({ country: 'AU' }).amortizationYears).toBe(30);
   });
 
   it('clamps month-end dates instead of overflowing', () => {

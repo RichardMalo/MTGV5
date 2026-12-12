@@ -66,7 +66,9 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
     await page.goto('/');
     await expect(page.locator('#pinned-bar')).toBeHidden();
 
-    // Pin Plan A (CA 770k, 20% down, 5%, 30y)
+    // Pin Plan A (CA 770k, 20% down, 5%, 25y)
+    await expect(page.locator('#in-amort')).toHaveValue('25');
+    await expect(page.locator('[data-amort="25"]')).toHaveClass(/active/);
     await page.click('#btn-pin');
     await expect(page.locator('#pinned-bar')).toBeVisible();
     await expect(page.locator('#legend-pinned')).toBeVisible();
@@ -77,9 +79,9 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
     await expect(page.locator('#delta-interest')).toBeVisible();
     await expect(page.locator('#delta-payoff')).toContainText('sooner');
 
-    // Swap restores 30y into current and pins 20y
+    // Swap restores 25y into current and pins 20y
     await page.click('#btn-pin-swap');
-    await expect(page.locator('#in-amort')).toHaveValue('30');
+    await expect(page.locator('#in-amort')).toHaveValue('25');
     await expect(page.locator('#delta-payoff')).toContainText('later');
 
     // Clear removes comparison state
@@ -522,6 +524,7 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
       storedTheme: null
     });
     await expect(darkUsPage.locator('#in-country')).toHaveValue('US');
+    await expect(darkUsPage.locator('#in-amort')).toHaveValue('30');
     await expect(darkUsPage.locator('[data-term="0"]')).toHaveClass(/active/);
     await darkUsPage.click('#btn-theme');
     await expect(darkUsPage.locator('#theme-popover-label')).toHaveText('5 · Obsidian');
@@ -576,5 +579,21 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
     await expect(lightUkPage.locator('#in-price').locator('..').locator('.prefix')).toHaveText('£');
     await expect(lightUkPage.locator('[data-term="5"]')).toHaveClass(/active/);
     await lightUkCtx.close();
+
+    // 4. Canada first visit starts at 25 years for both "Buying a home" and "I have a mortgage"
+    const caCtx = await browser.newContext({
+      colorScheme: 'dark',
+      timezoneId: 'America/Toronto',
+      locale: 'en-CA'
+    });
+    const caPage = await caCtx.newPage();
+    await caPage.goto('/');
+    await expect(caPage.locator('#in-country')).toHaveValue('CA');
+    await expect(caPage.locator('#in-amort')).toHaveValue('25');
+    await expect(caPage.locator('[data-amort="25"]')).toHaveClass(/active/);
+    await caPage.click('[data-mode="existing"]');
+    await expect(caPage.locator('#in-amort')).toHaveValue('25');
+    await expect(caPage.locator('[data-amort="25"]')).toHaveClass(/active/);
+    await caCtx.close();
   });
 });
