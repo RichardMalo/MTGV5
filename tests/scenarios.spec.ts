@@ -1095,4 +1095,69 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     expect(Number.isFinite(clampedSweep.maxExtra)).toBe(true);
     expect(clampedSweep.points.length).toBe(2);
   });
+
+  it('propagates additionalLumpSums across sweep, leaderboard, costOfWaiting, renewal stress test, and goal-seeker', () => {
+    const single = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      termYears: 5,
+      startDate: '2026-01-01',
+      oneTimeLumpSum: 50_000,
+      oneTimeLumpSumDate: '2027-07-01'
+    });
+    const multi = analyzeMortgage({
+      ...single.inputs,
+      additionalLumpSums: [
+        { amount: 25_000, date: '2028-07-01' },
+        { amount: 20_000, date: '2029-07-01' }
+      ]
+    });
+
+    // 1. Extra sweep includes all scheduled lump sums at $0/mo extra
+    const singleSweep = extraPaymentSweep(single)!;
+    const multiSweep = extraPaymentSweep(multi)!;
+    expect(multiSweep.points[0]!.interestSaved).toBeGreaterThan(singleSweep.points[0]!.interestSaved);
+    expect(multiSweep.current.totalInterest).toBe(multi.plan.totalInterest);
+
+    // 2. Strategy leaderboard describes multiple lump sums and restores them cleanly
+    const board = strategyLeaderboard(multi);
+    const cur = board.find((s) => s.isCurrent)!;
+    expect(cur.badge).toContain('lump sums');
+    expect(cur.badge).not.toContain('one-time');
+    expect(cur.interestSaved).toBe(multi.interestSaved);
+
+    // Applying a preset clears additionalLumpSums; current entry restores them
+    const preset = board.find((s) => s.id === 'extra-250')!;
+    expect(preset.patch?.additionalLumpSums).toEqual([]);
+    const afterPreset = analyzeMortgage({ ...multi.inputs, ...preset.patch });
+    const restoredBoard = strategyLeaderboard(afterPreset, extractStrategyInputs(multi.inputs));
+    const restoreCur = restoredBoard.find((s) => s.isCurrent)!;
+    expect(restoreCur.patch?.oneTimeLumpSum).toBe(50_000);
+    expect(restoreCur.patch?.additionalLumpSums).toEqual([
+      { amount: 25_000, date: '2028-07-01' },
+      { amount: 20_000, date: '2029-07-01' }
+    ]);
+
+    // 3. Cost of waiting shifts all future lump sums monotonically
+    const waitPts = costOfWaiting(multi, [0, 1, 2, 3, 5]);
+    expect(waitPts.length).toBe(5);
+    for (let i = 1; i < waitPts.length; i++) {
+      expect(waitPts[i]!.interestSaved).toBeLessThan(waitPts[i - 1]!.interestSaved);
+      expect(waitPts[i]!.lostSavings).toBeGreaterThan(waitPts[i - 1]!.lostSavings);
+    }
+
+    // 4. Renewal stress test reflects all lump sums occurring before Year 5 renewal
+    const singleRenewal = computeRenewalStressTest(single, 6)!;
+    const multiRenewal = computeRenewalStressTest(multi, 6)!;
+    expect(multiRenewal.planBalanceAtTerm).toBeLessThan(singleRenewal.planBalanceAtTerm - 40_000);
+    expect(multiRenewal.monthlyCushion).toBeGreaterThan(singleRenewal.monthlyCushion);
+
+    // 5. Reverse goal-seeker requires strictly less extraMonthly with additional future lump sums
+    const singleGoal = solveExtraForTarget(single, 180)!;
+    const multiGoal = solveExtraForTarget(multi, 180)!;
+    expect(multiGoal.requiredExtraMonthly).toBeLessThan(singleGoal.requiredExtraMonthly);
+  });
 });

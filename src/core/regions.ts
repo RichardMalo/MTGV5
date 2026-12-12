@@ -123,6 +123,7 @@ export const DEFAULT_INPUTS: MortgageInputs = {
   lumpSumTiming: 'end',
   oneTimeLumpSum: 0,
   oneTimeLumpSumDate: '',
+  additionalLumpSums: [],
   offsetBalance: 0,
   paymentIncreaseEnabled: false,
   customPayment: 0,

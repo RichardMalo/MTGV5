@@ -405,4 +405,95 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
     expect(mobileAudit.renewalFs).toBeGreaterThanOrEqual(16);
     expect(mobileAudit.goalYearFs).toBeGreaterThanOrEqual(16);
   });
+
+  test('Multiple lump sums via + / − toggle wording between One-time lump sum and Lump sum, update projections, hydrate from URL, and stay overflow-free on mobile', async ({
+    page
+  }) => {
+    await page.goto('/');
+
+    const parseMoney = (s: string) => Number(s.replace(/[^0-9.-]/g, ''));
+
+    // Initial state: singular "One-time lump sum" & "Lump sum date", remove hidden, add visible
+    await expect(page.locator('#label-onetime-lump')).toHaveText('One-time lump sum');
+    await expect(page.locator('#label-onetime-date')).toHaveText('Lump sum date');
+    await expect(page.locator('#btn-lump-remove-0')).toBeHidden();
+    await expect(page.locator('#btn-lump-add')).toBeVisible();
+    await expect(page.locator('#lump-sums-summary')).toBeHidden();
+
+    // Enter primary one-time lump sum
+    await page.fill('#in-onetime-lump', '50000');
+    await page.fill('#in-onetime-date', '2027-07-01');
+    const singleInterest = parseMoney((await page.locator('#out-interest').textContent()) || '0');
+    await expect(page.locator('#out-hero-sub')).toContainText('$50,000 one-time');
+
+    // Click "+" -> wording switches to "Lump sum" / "Date", remove button appears, 2nd row appears & focuses
+    await page.click('#btn-lump-add');
+    await expect(page.locator('#label-onetime-lump')).toHaveText('Lump sum');
+    await expect(page.locator('#label-onetime-date')).toHaveText('Date');
+    await expect(page.locator('#btn-lump-remove-0')).toBeVisible();
+    await expect(page.locator('#in-onetime-lump-2')).toBeFocused();
+
+    // Fill 2nd lump sum -> comma formatting, total summary, lower interest, hero subtitle updated
+    await page.fill('#in-onetime-lump-2', '25000');
+    await expect(page.locator('#in-onetime-lump-2')).toHaveValue('25,000');
+    await page.fill('#in-onetime-date-2', '2028-07-01');
+    const twoLumpsInterest = parseMoney((await page.locator('#out-interest').textContent()) || '0');
+    expect(twoLumpsInterest).toBeLessThan(singleInterest);
+    await expect(page.locator('#lump-sums-summary')).toBeVisible();
+    await expect(page.locator('#lump-sums-summary')).toContainText('2 scheduled lump sums');
+    await expect(page.locator('#lump-sums-summary')).toContainText('$75,000 total');
+    await expect(page.locator('#out-hero-sub')).toContainText('$75,000 in 2 lump sums');
+
+    // Add 3rd lump sum
+    await page.click('#btn-lump-add');
+    await page.fill('#in-onetime-lump-3', '10000');
+    await page.fill('#in-onetime-date-3', '2029-07-01');
+    const threeLumpsInterest = parseMoney((await page.locator('#out-interest').textContent()) || '0');
+    expect(threeLumpsInterest).toBeLessThan(twoLumpsInterest);
+    await expect(page.locator('#lump-sums-summary')).toContainText('$85,000 total');
+
+    // Remove 3rd row (0-based index 2) -> still 2 rows, wording remains "Lump sum"
+    await page.click('[data-lump-remove="2"]');
+    await expect(page.locator('#label-onetime-lump')).toHaveText('Lump sum');
+    await expect(page.locator('#in-onetime-lump-3')).toHaveCount(0);
+    expect(parseMoney((await page.locator('#out-interest').textContent()) || '0')).toBe(twoLumpsInterest);
+
+    // Remove 2nd row (0-based index 1) -> back to single row, wording reverts to "One-time lump sum" / "Lump sum date"
+    await page.click('[data-lump-remove="1"]');
+    await expect(page.locator('#label-onetime-lump')).toHaveText('One-time lump sum');
+    await expect(page.locator('#label-onetime-date')).toHaveText('Lump sum date');
+    await expect(page.locator('#btn-lump-remove-0')).toBeHidden();
+    await expect(page.locator('#lump-sums-summary')).toBeHidden();
+    expect(parseMoney((await page.locator('#out-interest').textContent()) || '0')).toBe(singleInterest);
+
+    // Undo toast restores 2nd row & "Lump sum" wording cleanly
+    await page.click('.toast-action');
+    await expect(page.locator('#label-onetime-lump')).toHaveText('Lump sum');
+    await expect(page.locator('#in-onetime-lump-2')).toHaveValue('25,000');
+    expect(parseMoney((await page.locator('#out-interest').textContent()) || '0')).toBe(twoLumpsInterest);
+
+    // Removing Row 0 promotes Row 1 to primary and reverts wording to "One-time lump sum"
+    await page.click('#btn-lump-remove-0');
+    await expect(page.locator('#label-onetime-lump')).toHaveText('One-time lump sum');
+    await expect(page.locator('#in-onetime-lump')).toHaveValue('25,000');
+    await expect(page.locator('#in-onetime-date')).toHaveValue('2028-07-01');
+
+    // URL hydration with multiple lump sums opens directly in activated "Lump sum" state
+    await page.goto('/?country=CA&mode=purchase&price=770000&down=154000&rate=5&years=25&once=50000&onceDate=2027-07-01&lumps=25000_2028-07-01~15000_2029-07-01');
+    await expect(page.locator('#label-onetime-lump')).toHaveText('Lump sum');
+    await expect(page.locator('#in-onetime-lump')).toHaveValue('50,000');
+    await expect(page.locator('#in-onetime-lump-2')).toHaveValue('25,000');
+    await expect(page.locator('#in-onetime-date-2')).toHaveValue('2028-07-01');
+    await expect(page.locator('#in-onetime-lump-3')).toHaveValue('15,000');
+    await expect(page.locator('#lump-sums-summary')).toContainText('$90,000 total');
+
+    // Verify zero horizontal overflow at 375px & 320px mobile viewports with multiple lump sums active
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 812 });
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+      );
+      expect(overflow, `mobile overflow at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  });
 });

@@ -4407,6 +4407,137 @@ select:focus-visible {
   margin-top: 16px;
 }
 
+.lump-sums-group {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+}
+
+.lump-sums-group .onetime-row {
+  margin-top: 0;
+}
+
+.lump-entry {
+  gap: 10px;
+}
+
+.lump-entry-amount {
+  flex: 0.94;
+}
+
+.lump-entry-date {
+  flex: 1.06;
+}
+
+.lump-entry-date input[type='date'] {
+  padding: 0 10px 0 12px;
+}
+
+.lump-additional-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.lump-additional-list:empty {
+  display: none;
+}
+
+.lump-additional-list .lump-entry {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  animation: lumpRowIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes lumpRowIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.lump-btn-add:hover:not(:disabled) {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.lump-btn-add:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.lump-btn-remove:hover {
+  color: var(--error);
+  border-color: var(--error);
+  background: var(--error-soft);
+}
+
+.lump-btn-add:active:not(:disabled),
+.lump-btn-remove:active {
+  transform: scale(0.94);
+}
+
+.stepper-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.lump-sums-summary {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.lump-sums-summary strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+@media (max-width: 520px) {
+  .lump-entry {
+    position: relative;
+  }
+
+  .lump-entry-amount .field-header {
+    padding-right: 36px;
+  }
+
+  .lump-sums-group.is-multi .lump-entry-amount .field-header {
+    padding-right: 64px;
+  }
+
+  .lump-entry-actions {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+
+  .lump-additional-list .lump-entry .lump-entry-actions {
+    top: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lump-additional-list .lump-entry {
+    animation: none;
+  }
+}
+
 .offset-field {
   margin-top: 12px;
 }

@@ -13,7 +13,14 @@
 
 import { Analysis, MortgageInputs } from '../core/types.js';
 import { formatDuration, formatMoney, formatMonthYear } from '../core/format.js';
-import { addMonthsClamped, cappedPrepaymentPerYear, equivalentPreTaxRange, parseDate } from '../core/mortgage.js';
+import {
+  addMonthsClamped,
+  cappedPrepaymentPerYear,
+  collectOneTimeLumpSums,
+  equivalentPreTaxRange,
+  parseDate,
+  sameActiveLumpSums
+} from '../core/mortgage.js';
 import { REGIONS } from '../core/regions.js';
 import {
   CumulativeSeries,
@@ -68,7 +75,7 @@ export const computeInsights = (a: Analysis, entryStrategy?: StrategyInputs): In
     a.inputs.frequency.startsWith('accelerated') ||
     a.inputs.extraMonthly > 0 ||
     a.inputs.annualLumpSum > 0 ||
-    a.inputs.oneTimeLumpSum > 0 ||
+    collectOneTimeLumpSums(a.inputs).length > 0 ||
     (a.inputs.country === 'AU' && a.inputs.offsetBalance > 0) ||
     a.paymentIncrease > 0;
   const waitingIsExample = !hasActivePrepay;
@@ -1404,7 +1411,6 @@ const isSameActiveStrategy = (a: Analysis, patch: Partial<MortgageInputs> | null
   const extraTiming = patch.extraMonthlyTiming ?? a.inputs.extraMonthlyTiming;
   const lumpVal = patch.annualLumpSum ?? 0;
   const lumpTiming = patch.lumpSumTiming ?? a.inputs.lumpSumTiming;
-  const oneTimeVal = patch.oneTimeLumpSum ?? 0;
   const incVal =
     patch.paymentIncreaseEnabled && patch.customPayment
       ? Math.max(0, patch.customPayment - a.baseline.regularPayment)
@@ -1415,7 +1421,7 @@ const isSameActiveStrategy = (a: Analysis, patch: Partial<MortgageInputs> | null
     (extra <= 0 || a.inputs.extraMonthlyTiming === extraTiming) &&
     Math.abs(a.inputs.annualLumpSum - lumpVal) < 0.5 &&
     (lumpVal <= 0 || a.inputs.lumpSumTiming === lumpTiming) &&
-    Math.abs(a.inputs.oneTimeLumpSum - oneTimeVal) < 0.5 &&
+    sameActiveLumpSums(a.inputs, patch) &&
     Math.abs(a.paymentIncrease - incVal) < 0.05
   );
 };

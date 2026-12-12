@@ -24,6 +24,13 @@ export type ExtraMonthlyTiming = 'start' | 'end';
 /** When the yearly lump sum prepayment is applied in each loan year: 'start' (first payment) or 'end' (last payment / anniversary). */
 export type LumpSumTiming = 'start' | 'end';
 
+/** A scheduled lump sum prepayment (amount + optional calendar date). */
+export interface LumpSumEntry {
+  amount: number;
+  /** Date when the lump sum is applied (YYYY-MM-DD, or empty for next/first payment). */
+  date: string;
+}
+
 export interface MortgageInputs {
   country: Country;
   mode: Mode;
@@ -56,6 +63,8 @@ export interface MortgageInputs {
   oneTimeLumpSum: number;
   /** Date when the one-time lump sum is applied (YYYY-MM-DD, or empty for next payment). */
   oneTimeLumpSumDate: string;
+  /** Additional scheduled lump sum injections added via "+" (amount + calendar date). */
+  additionalLumpSums: LumpSumEntry[];
   /** Australia offset account balance (reduces interest-bearing balance while remaining accessible). */
   offsetBalance: number;
 

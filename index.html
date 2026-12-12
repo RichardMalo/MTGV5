@@ -314,18 +314,30 @@
             </div>
           </div>
 
-          <div class="row-2 onetime-row">
-            <div class="field grow">
-              <label for="in-onetime-lump">One-time lump sum</label>
-              <div class="input-wrap">
-                <span class="prefix" data-currency>$</span>
-                <input id="in-onetime-lump" data-key="oneTimeLumpSum" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+          <div class="lump-sums-group" id="lump-sums-container">
+            <div class="row-2 onetime-row lump-entry" data-lump-index="0">
+              <div class="field grow lump-entry-amount">
+                <div class="field-header">
+                  <label for="in-onetime-lump" id="label-onetime-lump">One-time lump sum</label>
+                </div>
+                <div class="input-wrap">
+                  <span class="prefix" data-currency>$</span>
+                  <input id="in-onetime-lump" data-key="oneTimeLumpSum" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+                </div>
+              </div>
+              <div class="field grow lump-entry-date">
+                <div class="field-header">
+                  <label for="in-onetime-date" id="label-onetime-date">Lump sum date</label>
+                  <div class="stepper-micro lump-entry-actions">
+                    <button type="button" class="stepper-btn lump-btn-remove" id="btn-lump-remove-0" data-lump-remove="0" title="Remove lump sum" aria-label="Remove lump sum" hidden>−</button>
+                    <button type="button" class="stepper-btn lump-btn-add" id="btn-lump-add" data-lump-add title="Add another lump sum" aria-label="Add another lump sum">+</button>
+                  </div>
+                </div>
+                <input id="in-onetime-date" data-key="oneTimeLumpSumDate" type="date" aria-label="One-time lump sum date" />
               </div>
             </div>
-            <div class="field grow">
-              <label for="in-onetime-date">Lump sum date</label>
-              <input id="in-onetime-date" data-key="oneTimeLumpSumDate" type="date" aria-label="One-time lump sum date" />
-            </div>
+            <div class="lump-additional-list" id="lump-additional-list"></div>
+            <div class="lump-sums-summary" id="lump-sums-summary" hidden></div>
           </div>
 
           <div class="field offset-field" data-show-country="AU" hidden>

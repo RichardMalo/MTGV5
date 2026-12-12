@@ -1119,4 +1119,124 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     expect(formatLiveCurrencyInput('.5', 1, 2)).toEqual({ value: '0.5', caret: 2 });
     expect(formatLiveCurrencyInput('1234.5', 6, 0)).toEqual({ value: '1,234', caret: 5 });
   });
+
+  it('applies multiple scheduled lump sums across dates, sums same-period entries, and matches simulateScheduleSummary', () => {
+    const single = analyzeMortgage(
+      base({
+        homePrice: 770_000,
+        downPayment: 154_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        startDate: '2026-01-01',
+        oneTimeLumpSum: 50_000,
+        oneTimeLumpSumDate: '2027-07-01'
+      })
+    );
+    const multi = analyzeMortgage(
+      base({
+        homePrice: 770_000,
+        downPayment: 154_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        startDate: '2026-01-01',
+        oneTimeLumpSum: 50_000,
+        oneTimeLumpSumDate: '2027-07-01',
+        additionalLumpSums: [
+          { amount: 25_000, date: '2028-07-01' },
+          { amount: 15_000, date: '2029-07-01' }
+        ]
+      })
+    );
+
+    expect(multi.hasStrategy).toBe(true);
+    expect(multi.plan.totalInterest).toBeLessThan(single.plan.totalInterest);
+    expect(multi.plan.numPayments).toBeLessThan(single.plan.numPayments);
+    // Period 19 = 2027-07-01, Period 31 = 2028-07-01, Period 43 = 2029-07-01
+    expect(multi.plan.rows[18]!.extra).toBe(50_000);
+    expect(multi.plan.rows[30]!.extra).toBe(25_000);
+    expect(multi.plan.rows[42]!.extra).toBe(15_000);
+
+    const summary = simulateScheduleSummary({
+      principal: multi.loanAmount,
+      annualRate: 5,
+      compounding: 'semi-annual',
+      years: 25,
+      frequency: 'monthly',
+      startDate: '2026-01-01',
+      oneTimeLumpSum: 50_000,
+      oneTimeLumpSumDate: '2027-07-01',
+      additionalLumpSums: [
+        { amount: 25_000, date: '2028-07-01' },
+        { amount: 15_000, date: '2029-07-01' }
+      ]
+    });
+    expect(summary.totalInterest).toBe(multi.plan.totalInterest);
+    expect(summary.numPayments).toBe(multi.plan.numPayments);
+    expect(summary.totalExtra).toBe(90_000);
+
+    // Same-date lump sums sum cleanly into one period
+    const sameDate = analyzeMortgage(
+      base({
+        homePrice: 770_000,
+        downPayment: 154_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        startDate: '2026-01-01',
+        oneTimeLumpSum: 20_000,
+        oneTimeLumpSumDate: '2027-07-01',
+        additionalLumpSums: [{ amount: 30_000, date: '2027-07-01' }]
+      })
+    );
+    expect(sameDate.plan.rows[18]!.extra).toBe(50_000);
+    expect(sameDate.plan.totalInterest).toBe(single.plan.totalInterest);
+  });
+
+  it('evaluates annual prepayment caps per loan year and round-trips multiple lump sums via URL & brief', () => {
+    // CA 20% cap on $616k loan = $123,200/yr: $80k in Yr 2 + $80k in Yr 4 stays under cap per year
+    const diffYears = analyzeMortgage(
+      base({
+        country: 'CA',
+        homePrice: 770_000,
+        downPayment: 154_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        startDate: '2026-01-01',
+        oneTimeLumpSum: 80_000,
+        oneTimeLumpSumDate: '2027-07-01',
+        additionalLumpSums: [{ amount: 80_000, date: '2029-07-01' }]
+      })
+    );
+    expect(diffYears.notes.some((n) => n.level === 'warn')).toBe(false);
+
+    // $70k + $70k in the SAME loan year ($140k > $123,200) triggers the annual cap warning
+    const sameYear = analyzeMortgage(
+      base({
+        country: 'CA',
+        homePrice: 770_000,
+        downPayment: 154_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        startDate: '2026-01-01',
+        oneTimeLumpSum: 70_000,
+        oneTimeLumpSumDate: '2027-02-01',
+        additionalLumpSums: [{ amount: 70_000, date: '2027-10-01' }]
+      })
+    );
+    expect(sameYear.notes.some((n) => n.level === 'warn' && n.text.includes('Year-2 lump sums'))).toBe(true);
+
+    // URL round-trip with multiple scheduled lump sums
+    const params = serializeUrlInputs(diffYears.inputs);
+    expect(params.get('once')).toBe('80000');
+    expect(params.get('onceDate')).toBe('2027-07-01');
+    expect(params.get('lumps')).toBe('80000_2029-07-01');
+
+    const hydrated = sanitizeInputs(parseUrlInputs(params.toString())!);
+    expect(hydrated.oneTimeLumpSum).toBe(80_000);
+    expect(hydrated.oneTimeLumpSumDate).toBe('2027-07-01');
+    expect(hydrated.additionalLumpSums).toEqual([{ amount: 80_000, date: '2029-07-01' }]);
+
+    // Executive summary reflects plural "Lump Sums"
+    const brief = buildExecutiveSummary(diffYears);
+    expect(brief).toContain('Lump Sums: $80,000 (2027-07-01), $80,000 (2029-07-01)');
+  });
 });

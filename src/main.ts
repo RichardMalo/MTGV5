@@ -4,10 +4,12 @@
  */
 
 import {
+  MAX_ADDITIONAL_LUMP_SUMS,
   addMonthsClamped,
   analyzeMortgage,
   canadianMinimumDown,
   clamp,
+  collectOneTimeLumpSums,
   computeBasePayment,
   equivalentPreTaxRange,
   parseDate,
@@ -42,7 +44,15 @@ import {
   scheduleMonths,
   solveExtraForTarget
 } from './core/scenarios.js';
-import { Analysis, Country, ExtraMonthlyTiming, LumpSumTiming, MortgageInputs, NoteAction } from './core/types.js';
+import {
+  Analysis,
+  Country,
+  ExtraMonthlyTiming,
+  LumpSumEntry,
+  LumpSumTiming,
+  MortgageInputs,
+  NoteAction
+} from './core/types.js';
 import { MortgageChartsManager, formatCompactMoney, setPrintLightMode } from './charts/mortgage-charts.js';
 import { prefersReducedMotion } from './charts/chart-utils.js';
 
@@ -58,6 +68,7 @@ const STRATEGY_KEYS: Array<keyof MortgageInputs> = [
   'lumpSumTiming',
   'oneTimeLumpSum',
   'oneTimeLumpSumDate',
+  'additionalLumpSums',
   'offsetBalance',
   'paymentIncreaseEnabled',
   'customPayment'
@@ -94,6 +105,17 @@ const clearUrlQueryIfPresent = () => {
 const initialUrlPatch = loadFromUrl();
 const hydratedFromUrl = initialUrlPatch !== null;
 
+const cloneState = (s: MortgageInputs): MortgageInputs => ({
+  ...s,
+  additionalLumpSums: (s.additionalLumpSums ?? []).map((e) => ({ amount: e.amount, date: e.date }))
+});
+
+const sameLumpSumEntries = (a: readonly LumpSumEntry[] | undefined, b: readonly LumpSumEntry[] | undefined): boolean => {
+  const la = a ?? [];
+  const lb = b ?? [];
+  return la.length === lb.length && la.every((e, i) => e.amount === lb[i]!.amount && e.date === lb[i]!.date);
+};
+
 const loadState = (): MortgageInputs => {
   if (initialUrlPatch) {
     // Allow country-aware defaultTermYears when URL specifies country without explicit term
@@ -110,7 +132,7 @@ const loadState = (): MortgageInputs => {
   } catch {
     /* ignore corrupt storage */
   }
-  return { ...DEFAULT_INPUTS, startDate: defaultStartDate() };
+  return { ...DEFAULT_INPUTS, additionalLumpSums: [], startDate: defaultStartDate() };
 };
 
 const loadPinnedState = (): MortgageInputs | null => {
@@ -583,6 +605,113 @@ const syncTermPills = () => {
   }
 };
 
+const createAdditionalLumpRow = (extraIdx: number, symbol: string): HTMLDivElement => {
+  const displayNum = extraIdx + 2;
+  const amtId = `in-onetime-lump-${displayNum}`;
+  const dateId = `in-onetime-date-${displayNum}`;
+  const row = document.createElement('div');
+  row.className = 'row-2 lump-entry';
+  row.dataset.lumpIndex = String(extraIdx + 1);
+  row.innerHTML = `<div class="field grow lump-entry-amount">
+    <div class="field-header">
+      <label for="${amtId}">Lump sum</label>
+    </div>
+    <div class="input-wrap">
+      <span class="prefix" data-currency>${escapeHtml(symbol)}</span>
+      <input id="${amtId}" data-lump-extra-amount="${extraIdx}" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+    </div>
+  </div>
+  <div class="field grow lump-entry-date">
+    <div class="field-header">
+      <label for="${dateId}">Date</label>
+      <div class="stepper-micro lump-entry-actions">
+        <button type="button" class="stepper-btn lump-btn-remove" data-lump-remove="${extraIdx + 1}" title="Remove lump sum" aria-label="Remove lump sum ${displayNum}">−</button>
+      </div>
+    </div>
+    <input id="${dateId}" data-lump-extra-date="${extraIdx}" type="date" aria-label="Lump sum ${displayNum} date" />
+  </div>`;
+  return row;
+};
+
+/** Reconciles additional lump sum rows, adaptive One-time/Lump sum wording, and total summary. */
+const syncLumpSumUI = (force = false) => {
+  const container = $('lump-sums-container');
+  const listEl = $('lump-additional-list');
+  if (!container || !listEl) return;
+
+  const extras = state.additionalLumpSums ?? [];
+  const isMulti = extras.length > 0;
+  const symbol = currencySymbol(state.country);
+
+  container.classList.toggle('is-multi', isMulti);
+
+  const primaryAmtLabel = $('label-onetime-lump');
+  if (primaryAmtLabel) {
+    const nextLabel = isMulti ? 'Lump sum' : 'One-time lump sum';
+    if (primaryAmtLabel.textContent !== nextLabel) primaryAmtLabel.textContent = nextLabel;
+  }
+
+  const primaryDateLabel = $('label-onetime-date');
+  if (primaryDateLabel) {
+    const nextDateLabel = isMulti ? 'Date' : 'Lump sum date';
+    if (primaryDateLabel.textContent !== nextDateLabel) primaryDateLabel.textContent = nextDateLabel;
+  }
+
+  const primaryDateInput = $<HTMLInputElement>('in-onetime-date');
+  if (primaryDateInput) {
+    const nextAria = isMulti ? 'Lump sum 1 date' : 'One-time lump sum date';
+    if (primaryDateInput.getAttribute('aria-label') !== nextAria) {
+      primaryDateInput.setAttribute('aria-label', nextAria);
+    }
+  }
+
+  const remove0Btn = $<HTMLButtonElement>('btn-lump-remove-0');
+  if (remove0Btn) remove0Btn.hidden = !isMulti;
+
+  const addBtn = $<HTMLButtonElement>('btn-lump-add');
+  if (addBtn) {
+    const atMax = extras.length >= MAX_ADDITIONAL_LUMP_SUMS;
+    addBtn.disabled = atMax;
+    addBtn.title = atMax
+      ? `Maximum of ${MAX_ADDITIONAL_LUMP_SUMS + 1} lump sums reached`
+      : 'Add another lump sum';
+  }
+
+  while (listEl.children.length < extras.length) {
+    listEl.appendChild(createAdditionalLumpRow(listEl.children.length, symbol));
+  }
+  while (listEl.children.length > extras.length) {
+    listEl.lastElementChild?.remove();
+  }
+
+  for (let i = 0; i < extras.length; i++) {
+    const row = listEl.children[i] as HTMLElement | undefined;
+    if (!row) continue;
+    const entry = extras[i]!;
+    const symEl = row.querySelector<HTMLElement>('[data-currency]');
+    if (symEl && symEl.textContent !== symbol) symEl.textContent = symbol;
+    const amtEl = row.querySelector<HTMLInputElement>('[data-lump-extra-amount]');
+    if (amtEl) setField(amtEl, formatForControl(amtEl, entry.amount), force);
+    const dateEl = row.querySelector<HTMLInputElement>('[data-lump-extra-date]');
+    if (dateEl) setField(dateEl, entry.date, force);
+  }
+
+  const summaryEl = $('lump-sums-summary');
+  if (summaryEl) {
+    const activeLumps = collectOneTimeLumpSums(state);
+    if (isMulti && activeLumps.length >= 2) {
+      const total = round2(activeLumps.reduce((s, e) => s + e.amount, 0));
+      summaryEl.hidden = false;
+      summaryEl.innerHTML = `<span>${activeLumps.length} scheduled lump sums</span><strong>${escapeHtml(
+        formatMoney(total, state.country)
+      )} total</strong>`;
+    } else {
+      summaryEl.hidden = true;
+      summaryEl.textContent = '';
+    }
+  }
+};
+
 /** Writes state into every form control (skipping the one being typed in unless forced). */
 const syncForm = (force = false) => {
   for (const el of getFormKeyControls()) {
@@ -590,6 +719,7 @@ const syncForm = (force = false) => {
     const v = state[key];
     setField(el, formatForControl(el, v), force);
   }
+  syncLumpSumUI(force);
   syncDownPct(force);
   syncAmortPills();
   syncTermPills();
@@ -1309,6 +1439,7 @@ const scheduleSrAnnouncement = (a: Analysis, hasLoan: boolean) => {
 
 const render = (forceInputs = false) => {
   syncVisibility();
+  syncLumpSumUI(forceInputs);
   const a = analyzeMortgage(state);
   lastAnalysis = a;
   const inp = a.inputs;
@@ -1404,8 +1535,13 @@ const render = (forceInputs = false) => {
       `plus ${money(inp.annualLumpSum)}/yr lump sum (${inp.lumpSumTiming === 'start' ? 'start' : 'end'} of year)`
     );
   }
-  if (hasLoan && inp.oneTimeLumpSum > 0) {
-    sub.push(`plus ${money(inp.oneTimeLumpSum)} one-time`);
+  const activeLumps = collectOneTimeLumpSums(inp);
+  if (hasLoan && activeLumps.length === 1) {
+    const lumpSuffix = inp.additionalLumpSums.length > 0 ? 'lump sum' : 'one-time';
+    sub.push(`plus ${money(activeLumps[0]!.amount)} ${lumpSuffix}`);
+  } else if (hasLoan && activeLumps.length > 1) {
+    const totalLump = round2(activeLumps.reduce((s, e) => s + e.amount, 0));
+    sub.push(`plus ${money(totalLump)} in ${activeLumps.length} lump sums`);
   }
   if (hasLoan && c === 'AU' && inp.offsetBalance > 0) {
     sub.push(`${money(inp.offsetBalance)} offset`);
@@ -1447,8 +1583,14 @@ const render = (forceInputs = false) => {
         `Annual lump sum: ${money(inp.annualLumpSum)}/yr (${inp.lumpSumTiming === 'start' ? 'beginning' : 'end'} of year)`
       );
     }
-    if (inp.oneTimeLumpSum > 0) {
-      metaParts.push(`One-time lump sum: ${money(inp.oneTimeLumpSum)}${inp.oneTimeLumpSumDate ? ` (${inp.oneTimeLumpSumDate})` : ''}`);
+    if (activeLumps.length === 1) {
+      const e = activeLumps[0]!;
+      const lumpLabel = inp.additionalLumpSums.length > 0 ? 'Lump sum' : 'One-time lump sum';
+      metaParts.push(`${lumpLabel}: ${money(e.amount)}${e.date ? ` (${e.date})` : ''}`);
+    } else if (activeLumps.length > 1) {
+      metaParts.push(
+        `Lump sums: ${activeLumps.map((e) => `${money(e.amount)}${e.date ? ` (${e.date})` : ''}`).join(', ')}`
+      );
     }
     if (c === 'AU' && inp.offsetBalance > 0) {
       metaParts.push(`Offset balance: ${money(inp.offsetBalance)}`);
@@ -1538,7 +1680,7 @@ const render = (forceInputs = false) => {
   if (!chartsManager) {
     chartsManager = new MortgageChartsManager({
       onApply: (action, chartId) => {
-        const previousState = { ...state };
+        const previousState = cloneState(state);
         const previousEntry = { ...entryStrategy };
         const previousEntryRatio = entryPaymentIncreaseRatio;
         const previousRatio = paymentIncreaseRatio;
@@ -1864,8 +2006,10 @@ const applySanitizedOnBlur = () => {
       );
     }
   }
-  const changed = (Object.keys(sanitized) as Array<keyof MortgageInputs>).some(
-    (k) => sanitized[k] !== state[k]
+  const changed = (Object.keys(sanitized) as Array<keyof MortgageInputs>).some((k) =>
+    k === 'additionalLumpSums'
+      ? !sameLumpSumEntries(sanitized.additionalLumpSums, state.additionalLumpSums)
+      : sanitized[k] !== state[k]
   );
   state = sanitized;
   syncForm(true);
@@ -2115,6 +2259,139 @@ const bind = () => {
     });
   });
 
+  // Additional scheduled lump sums (+ / − controls & dynamic row delegation)
+  const lumpContainer = $('lump-sums-container');
+  const lumpAdditionalList = $('lump-additional-list');
+  if (lumpContainer) {
+    lumpContainer.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      const addBtn = target.closest<HTMLButtonElement>('[data-lump-add]');
+      if (addBtn) {
+        const curExtras = state.additionalLumpSums ?? [];
+        if (curExtras.length >= MAX_ADDITIONAL_LUMP_SUMS) return;
+        const nextExtras = [...curExtras.map((entry) => ({ ...entry })), { amount: 0, date: '' }];
+        update({ additionalLumpSums: nextExtras });
+        const newAmtInput = $<HTMLInputElement>(`in-onetime-lump-${nextExtras.length + 1}`);
+        newAmtInput?.focus();
+        return;
+      }
+
+      const removeBtn = target.closest<HTMLButtonElement>('[data-lump-remove]');
+      if (!removeBtn) return;
+      const idx = parseInt(removeBtn.dataset.lumpRemove || '-1', 10);
+      const curExtras = state.additionalLumpSums ?? [];
+      if (idx < 0 || curExtras.length === 0) return;
+
+      const previousState = cloneState(state);
+      const previousEntry = { ...entryStrategy };
+      const previousEntryRatio = entryPaymentIncreaseRatio;
+      const previousRatio = paymentIncreaseRatio;
+      let removedAmount = 0;
+
+      if (idx === 0) {
+        removedAmount = state.oneTimeLumpSum;
+        const [promoted, ...rest] = curExtras.map((entry) => ({ ...entry }));
+        update(
+          {
+            oneTimeLumpSum: promoted!.amount,
+            oneTimeLumpSumDate: promoted!.date,
+            additionalLumpSums: rest
+          },
+          false,
+          undefined,
+          true
+        );
+        syncForm(true);
+        if (rest.length === 0) {
+          $<HTMLButtonElement>('btn-lump-add')?.focus();
+        } else {
+          $<HTMLButtonElement>('btn-lump-remove-0')?.focus();
+        }
+      } else {
+        const extraIdx = idx - 1;
+        if (extraIdx < 0 || extraIdx >= curExtras.length) return;
+        removedAmount = curExtras[extraIdx]!.amount;
+        const nextExtras = curExtras.filter((_, i) => i !== extraIdx).map((entry) => ({ ...entry }));
+        update({ additionalLumpSums: nextExtras }, false, undefined, true);
+        syncForm(true);
+        if (nextExtras.length === 0) {
+          $<HTMLButtonElement>('btn-lump-add')?.focus();
+        } else {
+          const fallbackIdx = Math.min(idx, nextExtras.length);
+          const nextRemove = lumpContainer.querySelector<HTMLButtonElement>(`[data-lump-remove="${fallbackIdx}"]`);
+          (nextRemove ?? $<HTMLButtonElement>('btn-lump-add'))?.focus();
+        }
+      }
+
+      if (removedAmount > 0) {
+        triggerKineticPulse();
+        showToast(`Removed ${formatMoney(removedAmount, state.country)} lump sum`, {
+          actionLabel: 'Undo',
+          onAction: () => {
+            entryStrategy = previousEntry;
+            entryPaymentIncreaseRatio = previousEntryRatio;
+            update(previousState, true, previousRatio, true);
+            syncForm(true);
+            triggerKineticPulse();
+            showToast('Restored lump sum');
+          }
+        });
+      }
+    });
+  }
+
+  if (lumpAdditionalList) {
+    lumpAdditionalList.addEventListener('input', (e) => {
+      const el = e.target;
+      if (!(el instanceof HTMLInputElement) || el.dataset.lumpExtraAmount === undefined) return;
+      const extraIdx = parseInt(el.dataset.lumpExtraAmount, 10);
+      const curExtras = state.additionalLumpSums ?? [];
+      if (!Number.isFinite(extraIdx) || extraIdx < 0 || extraIdx >= curExtras.length) return;
+
+      const caret = el.selectionStart ?? el.value.length;
+      const formatted = formatLiveCurrencyInput(el.value, caret, 2);
+      if (el.value !== formatted.value) {
+        el.value = formatted.value;
+        try {
+          el.setSelectionRange(formatted.caret, formatted.caret);
+        } catch {
+          /* ignore unsupported selectionRange */
+        }
+      }
+      const n = parseCurrencyInput(formatted.value);
+      const nextExtras = curExtras.map((entry, i) =>
+        i === extraIdx ? { ...entry, amount: Number.isFinite(n) ? n : 0 } : { ...entry }
+      );
+      update({ additionalLumpSums: nextExtras });
+    });
+
+    lumpAdditionalList.addEventListener('change', (e) => {
+      const el = e.target;
+      if (!(el instanceof HTMLInputElement) || el.dataset.lumpExtraDate === undefined) return;
+      const extraIdx = parseInt(el.dataset.lumpExtraDate, 10);
+      const curExtras = state.additionalLumpSums ?? [];
+      if (!Number.isFinite(extraIdx) || extraIdx < 0 || extraIdx >= curExtras.length) return;
+
+      const nextExtras = curExtras.map((entry, i) =>
+        i === extraIdx ? { ...entry, date: el.value } : { ...entry }
+      );
+      update({ additionalLumpSums: nextExtras });
+    });
+
+    lumpAdditionalList.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
+        e.preventDefault();
+        e.target.blur();
+      }
+    });
+
+    lumpAdditionalList.addEventListener('focusout', (e) => {
+      if (e.target instanceof HTMLInputElement) {
+        applySanitizedOnBlur();
+      }
+    });
+  }
+
   // Pin & Compare actions
   $('btn-pin')?.addEventListener('click', () => {
     if (pinnedState) {
@@ -2149,7 +2426,7 @@ const bind = () => {
   $('btn-pin-swap')?.addEventListener('click', () => {
     if (!pinnedState) return;
     const prevCurrent = sanitizeInputs(state);
-    const nextCurrent = { ...pinnedState };
+    const nextCurrent = cloneState(pinnedState);
     pinnedState = prevCurrent;
     pinnedAnalysis = analyzeMortgage(pinnedState);
     savePinnedState();
@@ -2165,11 +2442,11 @@ const bind = () => {
 
   $('btn-pin-restore')?.addEventListener('click', () => {
     if (!pinnedState) return;
-    const prevState = { ...state };
+    const prevState = cloneState(state);
     const prevEntry = { ...entryStrategy };
     const prevEntryRatio = entryPaymentIncreaseRatio;
     const prevRatio = paymentIncreaseRatio;
-    const nextCurrent = { ...pinnedState };
+    const nextCurrent = cloneState(pinnedState);
     paymentIncreaseRatio = computeRatioFromState(nextCurrent);
     entryStrategy = extractStrategyInputs(nextCurrent);
     entryPaymentIncreaseRatio = paymentIncreaseRatio;
@@ -2334,7 +2611,7 @@ const bind = () => {
 
   $('btn-goal-apply')?.addEventListener('click', () => {
     if (!lastGoalResult || !lastAnalysis) return;
-    const previousState = { ...state };
+    const previousState = cloneState(state);
     const previousEntry = { ...entryStrategy };
     const previousEntryRatio = entryPaymentIncreaseRatio;
     const previousRatio = paymentIncreaseRatio;
@@ -2366,7 +2643,7 @@ const bind = () => {
     const action = lastNoteActions[idx];
     if (!action) return;
 
-    const previousState = { ...state };
+    const previousState = cloneState(state);
     const previousEntry = { ...entryStrategy };
     const previousEntryRatio = entryPaymentIncreaseRatio;
     const previousRatio = paymentIncreaseRatio;
@@ -2544,7 +2821,7 @@ const bind = () => {
 
   // Reset
   $('btn-reset').addEventListener('click', () => {
-    const previousState = { ...state };
+    const previousState = cloneState(state);
     const previousEntry = { ...entryStrategy };
     const previousEntryRatio = entryPaymentIncreaseRatio;
     const previousRatio = paymentIncreaseRatio;
@@ -2552,6 +2829,7 @@ const bind = () => {
     const previousCustomRenewal = customRenewalRate;
     state = {
       ...DEFAULT_INPUTS,
+      additionalLumpSums: [],
       country: state.country,
       termYears: REGIONS[state.country].defaultTermYears,
       startDate: defaultStartDate()

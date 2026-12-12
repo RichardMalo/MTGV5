@@ -10,6 +10,7 @@ import {
   Country,
   ExtraMonthlyTiming,
   Frequency,
+  LumpSumEntry,
   LumpSumTiming,
   MortgageInputs,
   MortgageInsurance,
@@ -56,6 +57,71 @@ export const isValidIsoDate = (s: unknown): s is string => {
   return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
 };
 
+/** Maximum number of additional lump sum rows beyond the primary entry (20 total). */
+export const MAX_ADDITIONAL_LUMP_SUMS = 19;
+
+/** Sanitizes an unknown additionalLumpSums list, preserving rows while clamping values and validating dates. */
+export const sanitizeAdditionalLumpSums = (raw: unknown): LumpSumEntry[] => {
+  if (!Array.isArray(raw)) return [];
+  const out: LumpSumEntry[] = [];
+  for (let i = 0; i < raw.length && out.length < MAX_ADDITIONAL_LUMP_SUMS; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Partial<LumpSumEntry>;
+    out.push({
+      amount: clamp(num(rec.amount, 0), 0, 1e9),
+      date: isValidIsoDate(rec.date) ? rec.date : ''
+    });
+  }
+  return out;
+};
+
+/** Returns all active (amount > 0) one-time / scheduled lump sum entries in order. */
+export const collectOneTimeLumpSums = (p: {
+  oneTimeLumpSum?: number;
+  oneTimeLumpSumDate?: string;
+  additionalLumpSums?: readonly LumpSumEntry[];
+}): LumpSumEntry[] => {
+  const entries: LumpSumEntry[] = [];
+  const primary = Math.max(0, num(p.oneTimeLumpSum, 0));
+  if (primary > 0) {
+    entries.push({
+      amount: primary,
+      date: isValidIsoDate(p.oneTimeLumpSumDate) ? p.oneTimeLumpSumDate : ''
+    });
+  }
+  if (Array.isArray(p.additionalLumpSums)) {
+    for (let i = 0; i < p.additionalLumpSums.length && entries.length <= MAX_ADDITIONAL_LUMP_SUMS; i++) {
+      const item = p.additionalLumpSums[i];
+      if (!item) continue;
+      const amount = Math.max(0, num(item.amount, 0));
+      if (amount > 0) {
+        entries.push({
+          amount,
+          date: isValidIsoDate(item.date) ? item.date : ''
+        });
+      }
+    }
+  }
+  return entries;
+};
+
+/** True when two input/patch objects schedule the exact same active lump sum amounts & dates. */
+export const sameActiveLumpSums = (
+  a: { oneTimeLumpSum?: number; oneTimeLumpSumDate?: string; additionalLumpSums?: readonly LumpSumEntry[] },
+  b: { oneTimeLumpSum?: number; oneTimeLumpSumDate?: string; additionalLumpSums?: readonly LumpSumEntry[] }
+): boolean => {
+  const la = collectOneTimeLumpSums(a);
+  const lb = collectOneTimeLumpSums(b);
+  if (la.length !== lb.length) return false;
+  if (la.length === 0) return true;
+  const sortEntries = (list: LumpSumEntry[]) =>
+    [...list].sort((x, y) => x.date.localeCompare(y.date) || x.amount - y.amount);
+  const sa = sortEntries(la);
+  const sb = sortEntries(lb);
+  return sa.every((e, i) => Math.abs(e.amount - sb[i]!.amount) < 0.5 && e.date === sb[i]!.date);
+};
+
 /** Coerces any (possibly stale or hand-edited) input object into a valid one. */
 export const sanitizeInputs = (raw: Partial<MortgageInputs>): MortgageInputs => {
   const d = DEFAULT_INPUTS;
@@ -89,6 +155,7 @@ export const sanitizeInputs = (raw: Partial<MortgageInputs>): MortgageInputs => 
     lumpSumTiming: raw.lumpSumTiming === 'start' ? 'start' : 'end',
     oneTimeLumpSum: clamp(num(raw.oneTimeLumpSum, 0), 0, 1e9),
     oneTimeLumpSumDate: isValidIsoDate(raw.oneTimeLumpSumDate) ? raw.oneTimeLumpSumDate : '',
+    additionalLumpSums: sanitizeAdditionalLumpSums(raw.additionalLumpSums),
     offsetBalance: clamp(num(raw.offsetBalance, 0), 0, 1e9),
     paymentIncreaseEnabled: Boolean(raw.paymentIncreaseEnabled),
     customPayment: clamp(num(raw.customPayment, 0), 0, 1e7),
@@ -121,6 +188,29 @@ export const parseUrlInputs = (search: string): Partial<MortgageInputs> | null =
   if (p.has('lumpTiming')) patch.lumpSumTiming = p.get('lumpTiming') as LumpSumTiming;
   if (p.has('once')) patch.oneTimeLumpSum = parseFloat(p.get('once') || '');
   if (p.has('onceDate')) patch.oneTimeLumpSumDate = p.get('onceDate') || undefined;
+  if (p.has('lumps')) {
+    const rawLumps = (p.get('lumps') || '').trim();
+    if (rawLumps) {
+      const parsed: LumpSumEntry[] = [];
+      const tokens = rawLumps.split(/[~,]/);
+      for (const token of tokens) {
+        if (parsed.length >= MAX_ADDITIONAL_LUMP_SUMS) break;
+        const clean = token.trim();
+        if (!clean) continue;
+        const sepIdx = clean.search(/[_@]/);
+        const amtStr = sepIdx >= 0 ? clean.slice(0, sepIdx) : clean;
+        const dateStr = sepIdx >= 0 ? clean.slice(sepIdx + 1) : '';
+        const amount = parseFloat(amtStr);
+        if (Number.isFinite(amount) && amount > 0) {
+          parsed.push({
+            amount: clamp(amount, 0, 1e9),
+            date: isValidIsoDate(dateStr) ? dateStr : ''
+          });
+        }
+      }
+      if (parsed.length > 0) patch.additionalLumpSums = parsed;
+    }
+  }
   if (p.has('offset')) patch.offsetBalance = parseFloat(p.get('offset') || '');
   if (p.has('custom')) {
     const customVal = parseFloat(p.get('custom') || '');
@@ -164,9 +254,17 @@ export const serializeUrlInputs = (raw: Partial<MortgageInputs>): URLSearchParam
     params.set('lump', String(inp.annualLumpSum));
     if (inp.lumpSumTiming === 'start') params.set('lumpTiming', 'start');
   }
-  if (inp.oneTimeLumpSum > 0) {
-    params.set('once', String(inp.oneTimeLumpSum));
-    if (inp.oneTimeLumpSumDate) params.set('onceDate', inp.oneTimeLumpSumDate);
+  const activeLumps = collectOneTimeLumpSums(inp);
+  if (activeLumps.length > 0) {
+    const [first, ...rest] = activeLumps;
+    params.set('once', String(first!.amount));
+    if (first!.date) params.set('onceDate', first!.date);
+    if (rest.length > 0) {
+      params.set(
+        'lumps',
+        rest.map((e) => (e.date ? `${e.amount}_${e.date}` : String(e.amount))).join('~')
+      );
+    }
   }
   if (inp.country === 'AU' && inp.offsetBalance > 0) {
     params.set('offset', String(inp.offsetBalance));
@@ -297,6 +395,86 @@ export const findPeriodForDate = (
   return lo;
 };
 
+/**
+ * Maps 1-based payment period numbers to the summed scheduled lump sum amount landing on that period.
+ * Returns null when no lump sums land within `1..maxPeriods`.
+ */
+export const mapLumpSumsToPeriods = (
+  start: Date,
+  entries: readonly LumpSumEntry[],
+  frequency: Frequency,
+  maxPeriods: number
+): Map<number, number> | null => {
+  if (entries.length === 0 || maxPeriods < 1) return null;
+  let byPeriod: Map<number, number> | null = null;
+  for (const e of entries) {
+    if (e.amount <= 0) continue;
+    const period = findPeriodForDate(start, e.date, frequency, maxPeriods);
+    if (period !== null) {
+      if (!byPeriod) byPeriod = new Map<number, number>();
+      byPeriod.set(period, round2((byPeriod.get(period) ?? 0) + e.amount));
+    }
+  }
+  return byPeriod;
+};
+
+/**
+ * Evaluates all scheduled lump sums against the actual payoff schedule, returning the peak loan-year
+ * applied total (for accurate annual prepayment-cap checks) and any dated lump sums falling after payoff.
+ */
+export const evaluateScheduledLumpSums = (
+  startDate: string,
+  entries: readonly LumpSumEntry[],
+  frequency: Frequency,
+  amortizationYears: number,
+  numPayments: number
+): {
+  anyApplied: boolean;
+  peakYearAmount: number;
+  peakYear: number | null;
+  peakYearCount: number;
+  unapplied: LumpSumEntry[];
+} => {
+  if (entries.length === 0) {
+    return { anyApplied: false, peakYearAmount: 0, peakYear: null, peakYearCount: 0, unapplied: [] };
+  }
+  const perYear = FREQUENCIES[frequency].perYear;
+  const maxPeriods = Math.max(1, Math.round(amortizationYears * perYear));
+  const start = parseDate(startDate);
+  const byLoanYear = new Map<number, { amount: number; count: number }>();
+  const unapplied: LumpSumEntry[] = [];
+  let anyApplied = false;
+
+  for (const e of entries) {
+    if (e.amount <= 0) continue;
+    const period = numPayments > 0 ? findPeriodForDate(start, e.date, frequency, maxPeriods) : null;
+    if (period !== null && period <= numPayments) {
+      anyApplied = true;
+      const loanYear = Math.ceil(period / perYear);
+      const prev = byLoanYear.get(loanYear);
+      byLoanYear.set(loanYear, {
+        amount: round2((prev?.amount ?? 0) + e.amount),
+        count: (prev?.count ?? 0) + 1
+      });
+    } else if (e.date) {
+      unapplied.push(e);
+    }
+  }
+
+  let peakYearAmount = 0;
+  let peakYear: number | null = null;
+  let peakYearCount = 0;
+  for (const [yr, info] of byLoanYear) {
+    if (info.amount > peakYearAmount) {
+      peakYearAmount = info.amount;
+      peakYear = yr;
+      peakYearCount = info.count;
+    }
+  }
+
+  return { anyApplied, peakYearAmount, peakYear, peakYearCount, unapplied };
+};
+
 export interface ScheduleParams {
   principal: number;
   annualRate: number;
@@ -310,6 +488,7 @@ export interface ScheduleParams {
   lumpSumTiming?: LumpSumTiming;
   oneTimeLumpSum?: number;
   oneTimeLumpSumDate?: string;
+  additionalLumpSums?: LumpSumEntry[];
   offsetBalance?: number;
   paymentIncrease?: number;
 }
@@ -396,11 +575,10 @@ export const buildSchedule = (p: ScheduleParams): ScheduleResult => {
   const extraTiming: ExtraMonthlyTiming = p.extraMonthlyTiming === 'start' ? 'start' : 'end';
   const lump = Math.max(0, p.annualLumpSum || 0);
   const lumpTiming: LumpSumTiming = p.lumpSumTiming === 'start' ? 'start' : 'end';
-  const oneTime = Math.max(0, p.oneTimeLumpSum || 0);
+  const scheduledLumps = collectOneTimeLumpSums(p);
   const offset = Math.max(0, p.offsetBalance || 0);
   const start = parseDate(p.startDate);
-  const oneTimePeriod =
-    oneTime > 0 ? findPeriodForDate(start, p.oneTimeLumpSumDate, p.frequency, lastScheduled) : null;
+  const lumpByPeriod = mapLumpSumsToPeriods(start, scheduledLumps, p.frequency, lastScheduled);
 
   const rows: PaymentRow[] = [];
   let balance = round2(p.principal);
@@ -421,7 +599,7 @@ export const buildSchedule = (p: ScheduleParams): ScheduleResult => {
       (extraTiming === 'end' ? extraPerPeriod : 0) +
         paymentIncrease +
         (isLumpSumPeriod(n, perYear, lumpTiming) ? lump : 0) +
-        (oneTimePeriod === n ? oneTime : 0)
+        (lumpByPeriod ? (lumpByPeriod.get(n) ?? 0) : 0)
     );
 
     if (scheduled >= owing) {
@@ -497,11 +675,11 @@ export const simulateScheduleSummary = (p: ScheduleParams): ScheduleSummary => {
   const extraTiming: ExtraMonthlyTiming = p.extraMonthlyTiming === 'start' ? 'start' : 'end';
   const lump = Math.max(0, p.annualLumpSum || 0);
   const lumpTiming: LumpSumTiming = p.lumpSumTiming === 'start' ? 'start' : 'end';
-  const oneTime = Math.max(0, p.oneTimeLumpSum || 0);
+  const scheduledLumps = collectOneTimeLumpSums(p);
   const offset = Math.max(0, p.offsetBalance || 0);
-  const start = oneTime > 0 ? parseDate(p.startDate) : null;
-  const oneTimePeriod =
-    oneTime > 0 && start ? findPeriodForDate(start, p.oneTimeLumpSumDate, p.frequency, lastScheduled) : null;
+  const start = scheduledLumps.length > 0 ? parseDate(p.startDate) : null;
+  const lumpByPeriod =
+    scheduledLumps.length > 0 && start ? mapLumpSumsToPeriods(start, scheduledLumps, p.frequency, lastScheduled) : null;
 
   let balance = round2(p.principal);
   let totalInterest = 0;
@@ -520,7 +698,7 @@ export const simulateScheduleSummary = (p: ScheduleParams): ScheduleSummary => {
       (extraTiming === 'end' ? extraPerPeriod : 0) +
         paymentIncrease +
         (isLumpSumPeriod(n, perYear, lumpTiming) ? lump : 0) +
-        (oneTimePeriod === n ? oneTime : 0)
+        (lumpByPeriod ? (lumpByPeriod.get(n) ?? 0) : 0)
     );
 
     if (scheduled >= owing) {
@@ -760,6 +938,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     lumpSumTiming: inputs.lumpSumTiming,
     oneTimeLumpSum: inputs.oneTimeLumpSum,
     oneTimeLumpSumDate: inputs.oneTimeLumpSumDate,
+    additionalLumpSums: inputs.additionalLumpSums,
     offsetBalance: activeOffset,
     paymentIncrease
   });
@@ -882,25 +1061,30 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     notes.push({ level: 'info', text: 'Amortizations longer than 30 years are uncommon and greatly increase total interest.' });
   }
 
-  const oneTimePeriod =
-    inputs.oneTimeLumpSum > 0 && loanAmount > 0
-      ? findPeriodForDate(
-          parseDate(inputs.startDate),
-          inputs.oneTimeLumpSumDate,
+  const activeLumps = collectOneTimeLumpSums(inputs);
+  const isMultiLump = inputs.additionalLumpSums.length > 0 || activeLumps.length > 1;
+  const lumpEval =
+    loanAmount > 0
+      ? evaluateScheduledLumpSums(
+          inputs.startDate,
+          activeLumps,
           inputs.frequency,
-          Math.max(1, Math.round(inputs.amortizationYears * plan.periodsPerYear))
+          inputs.amortizationYears,
+          plan.numPayments
         )
-      : null;
-  const oneTimeApplied = oneTimePeriod !== null && oneTimePeriod <= plan.numPayments;
+      : { anyApplied: false, peakYearAmount: 0, peakYear: null, peakYearCount: 0, unapplied: [] };
 
-  if (inputs.oneTimeLumpSum > 0 && loanAmount > 0 && !oneTimeApplied && inputs.oneTimeLumpSumDate) {
-    notes.push({
-      level: 'info',
-      text: `Your ${money(inputs.oneTimeLumpSum)} one-time lump sum (${formatMonthYear(
-        parseDate(inputs.oneTimeLumpSumDate),
-        inputs.country
-      )}) falls after the loan is paid off and isn't applied.`
-    });
+  if (loanAmount > 0 && lumpEval.unapplied.length > 0) {
+    const noun = isMultiLump ? 'lump sum' : 'one-time lump sum';
+    for (const u of lumpEval.unapplied) {
+      notes.push({
+        level: 'info',
+        text: `Your ${money(u.amount)} ${noun} (${formatMonthYear(
+          parseDate(u.date),
+          inputs.country
+        )}) falls after the loan is paid off and isn't applied.`
+      });
+    }
   }
 
   const yearlyPrepay = cappedPrepaymentPerYear(
@@ -921,11 +1105,17 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
           region.prepaymentCap * 100
         }% of ${basis} per year (${money(capDollars)}). Check your mortgage terms.`
       });
-    } else if (oneTimeApplied && yearlyPrepay + inputs.oneTimeLumpSum > capDollars) {
+    } else if (lumpEval.anyApplied && yearlyPrepay + lumpEval.peakYearAmount > capDollars) {
+      const peakLead =
+        !isMultiLump && lumpEval.peakYearCount === 1
+          ? `Your ${money(lumpEval.peakYearAmount)} one-time lump sum brings`
+          : lumpEval.peakYearCount > 1
+            ? `Your Year-${lumpEval.peakYear} lump sums (${money(lumpEval.peakYearAmount)}) bring`
+            : `Your ${money(lumpEval.peakYearAmount)} lump sum brings`;
       notes.push({
         level: 'warn',
-        text: `Your ${money(inputs.oneTimeLumpSum)} one-time lump sum brings that year's prepayments to ${money(
-          yearlyPrepay + inputs.oneTimeLumpSum
+        text: `${peakLead} that year's prepayments to ${money(
+          yearlyPrepay + lumpEval.peakYearAmount
         )}, which may exceed a typical ${region.prepaymentCap * 100}% annual penalty-free cap (${money(capDollars)}).`
       });
     }
@@ -935,7 +1125,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     inputs.frequency !== 'monthly' ||
     inputs.extraMonthly > 0 ||
     inputs.annualLumpSum > 0 ||
-    oneTimeApplied ||
+    lumpEval.anyApplied ||
     activeOffset > 0 ||
     paymentIncrease > 0;
   const baselineMonths = baseline.numPayments;

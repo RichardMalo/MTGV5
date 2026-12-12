@@ -302,9 +302,18 @@ export const buildExecutiveSummary = (
     lines.push(`Offset Account: ${money(inp.offsetBalance)}`);
   }
 
-  if (inp.oneTimeLumpSum > 0) {
-    const dt = inp.oneTimeLumpSumDate || inp.startDate;
-    lines.push(`One-Time Lump Sum: ${money(inp.oneTimeLumpSum)} (${dt})`);
+  const activeLumps = [
+    ...(inp.oneTimeLumpSum > 0 ? [{ amount: inp.oneTimeLumpSum, date: inp.oneTimeLumpSumDate }] : []),
+    ...(inp.additionalLumpSums ?? []).filter((e) => e.amount > 0)
+  ];
+  if (activeLumps.length === 1) {
+    const entry = activeLumps[0]!;
+    const dt = entry.date || inp.startDate;
+    const label = (inp.additionalLumpSums?.length ?? 0) > 0 ? 'Lump Sum' : 'One-Time Lump Sum';
+    lines.push(`${label}: ${money(entry.amount)} (${dt})`);
+  } else if (activeLumps.length > 1) {
+    const items = activeLumps.map((e) => `${money(e.amount)} (${e.date || inp.startDate})`).join(', ');
+    lines.push(`Lump Sums: ${items}`);
   }
 
   if (renewalSummary) {
