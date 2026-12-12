@@ -477,7 +477,7 @@ export const tippingChart: InsightChart = {
         `Without extras · ${d.baseTip.crossDate?.getFullYear() ?? ''}`,
         x,
         dims.padding.top + 38,
-        colors.isDark ? '#334155' : '#c6cad0',
+        colors.isDark ? '#334155' : '#d5d8de',
         colors.textColor,
         dims
       );
@@ -970,7 +970,7 @@ export const extraChart: InsightChart = {
 
     // Whisper-quiet solid baseline grounding the 3-way coordinate frame
     ctx.save();
-    ctx.strokeStyle = colors.isDark ? 'rgba(255, 255, 255, 0.11)' : 'rgba(15, 23, 42, 0.16)';
+    ctx.strokeStyle = colors.isDark ? 'rgba(255, 255, 255, 0.11)' : 'rgba(15, 23, 42, 0.14)';
     ctx.lineWidth = 1;
     const baselineY = Math.round(floor) + 0.5;
     ctx.beginPath();
