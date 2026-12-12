@@ -477,7 +477,7 @@ export const tippingChart: InsightChart = {
         `Without extras · ${d.baseTip.crossDate?.getFullYear() ?? ''}`,
         x,
         dims.padding.top + 38,
-        colors.isDark ? '#334155' : '#d5d8de',
+        colors.isDark ? '#334155' : '#aeb3bc',
         colors.textColor,
         dims
       );
@@ -970,7 +970,7 @@ export const extraChart: InsightChart = {
 
     // Whisper-quiet solid baseline grounding the 3-way coordinate frame
     ctx.save();
-    ctx.strokeStyle = colors.isDark ? 'rgba(255, 255, 255, 0.11)' : 'rgba(15, 23, 42, 0.14)';
+    ctx.strokeStyle = colors.isDark ? 'rgba(255, 255, 255, 0.11)' : 'rgba(15, 23, 42, 0.2)';
     ctx.lineWidth = 1;
     const baselineY = Math.round(floor) + 0.5;
     ctx.beginPath();
@@ -1065,9 +1065,9 @@ export const extraChart: InsightChart = {
       areaGrad.addColorStop(0.65, 'rgba(52, 211, 153, 0.06)');
       areaGrad.addColorStop(1, 'rgba(52, 211, 153, 0.01)');
     } else {
-      areaGrad.addColorStop(0, 'rgba(4, 108, 78, 0.17)');
-      areaGrad.addColorStop(0.65, 'rgba(4, 108, 78, 0.05)');
-      areaGrad.addColorStop(1, 'rgba(4, 108, 78, 0.008)');
+      areaGrad.addColorStop(0, 'rgba(3, 89, 64, 0.19)');
+      areaGrad.addColorStop(0.65, 'rgba(3, 89, 64, 0.06)');
+      areaGrad.addColorStop(1, 'rgba(3, 89, 64, 0.01)');
     }
     ctx.fillStyle = areaGrad;
     ctx.fill();
@@ -1455,7 +1455,7 @@ export const strategiesChart: InsightChart = {
       const textY = barY - 5;
 
       if (isHover) {
-        ctx.fillStyle = colors.isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(29, 78, 216, 0.08)';
+        ctx.fillStyle = colors.isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(25, 66, 191, 0.1)';
         ctx.beginPath();
         ctx.roundRect(dims.padding.left - 6, y0 + 1, dims.plotWidth + 12, rowH - 2, 6);
         ctx.fill();
@@ -1669,7 +1669,7 @@ export const waitingChart: InsightChart = {
       const ySaved = g.getY(p.interestSaved);
 
       if (isHover) {
-        ctx.fillStyle = colors.isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(29, 78, 216, 0.08)';
+        ctx.fillStyle = colors.isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(25, 66, 191, 0.1)';
         ctx.fillRect(cx - g.slotW / 2, dims.padding.top, g.slotW, dims.plotHeight);
       }
 

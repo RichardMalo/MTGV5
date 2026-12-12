@@ -340,7 +340,7 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
       theme: document.documentElement.getAttribute('data-theme'),
       meta: document.querySelector('meta[name="theme-color"]')?.getAttribute('content')
     }));
-    expect(themeAfterToggle.meta).toBe(themeAfterToggle.theme === 'dark' ? '#090b10' : '#dbdde0');
+    expect(themeAfterToggle.meta).toBe(themeAfterToggle.theme === 'dark' ? '#090b10' : '#b2b5ba');
 
     // 3. Leading-decimal live typing (".5" -> "0.5" with caret at end, no jump)
     const extraInput = page.locator('#in-extra');

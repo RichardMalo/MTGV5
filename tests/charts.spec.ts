@@ -85,7 +85,7 @@ describe('Chart Utilities', () => {
     it('uses architectural stone cardBg in screen light mode and pure white in print mode', () => {
       const screenLight = getThemeColors();
       expect(screenLight.isDark).toBe(false);
-      expect(screenLight.cardBg).toBe('#e9eaec');
+      expect(screenLight.cardBg).toBe('#c8cbd0');
       expect(screenLight.textColor).toBe('#0f172a');
 
       setPrintLightMode(true);
