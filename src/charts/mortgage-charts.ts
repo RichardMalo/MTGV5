@@ -1157,7 +1157,7 @@ export class MortgageChartsManager {
 
       // Highlight column background for hovered year
       if (isHovered) {
-        ctx.fillStyle = colors.isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(25, 66, 191, 0.1)';
+        ctx.fillStyle = colors.isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(29, 78, 216, 0.08)';
         ctx.fillRect(
           centerX - slotWidth / 2,
           dims.padding.top,
