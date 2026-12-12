@@ -45,9 +45,10 @@ export {
   getNiceTicks,
   getThemeColors,
   initHiDpiCanvas,
+  resolveActiveThemeLevel,
   setPrintLightMode
 } from './chart-utils.js';
-export type { ChartThemeColors } from './chart-utils.js';
+export type { ChartThemeColors, ThemeLevel } from './chart-utils.js';
 
 const stripHtml = (html: string): string => html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
@@ -1758,7 +1759,10 @@ export class MortgageChartsManager {
     // System theme change listener
     this.darkSchemeMql = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
     this.onColorSchemeChange = () => {
-      if (!document.documentElement.getAttribute('data-theme')) {
+      if (
+        !document.documentElement.getAttribute('data-theme') &&
+        !document.documentElement.getAttribute('data-theme-level')
+      ) {
         const activeSlide = this.slides[this.activeIndex];
         this.slides.forEach((s) => {
           if (s === activeSlide) {

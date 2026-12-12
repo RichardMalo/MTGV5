@@ -35,7 +35,16 @@
     <script>
       try {
         var t = localStorage.getItem('truemortgage:theme');
-        if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+        if (t === '1' || t === '2' || t === '3' || t === '4' || t === '5') {
+          document.documentElement.setAttribute('data-theme-level', t);
+          document.documentElement.setAttribute('data-theme', Number(t) >= 4 ? 'dark' : 'light');
+        } else if (t === 'dark') {
+          document.documentElement.setAttribute('data-theme-level', '5');
+          document.documentElement.setAttribute('data-theme', 'dark');
+        } else if (t === 'light') {
+          document.documentElement.setAttribute('data-theme-level', '2');
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
       } catch (e) {}
     </script>
     <link rel="stylesheet" href="./src/styles/main.css" />
@@ -71,22 +80,62 @@
           </svg>
           <span class="btn-text">Share</span>
         </button>
-        <button id="btn-theme" class="btn-header icon-only" type="button" title="Toggle color theme" aria-label="Toggle theme">
-          <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="5" />
-            <line x1="12" y1="1" x2="12" y2="3" />
-            <line x1="12" y1="21" x2="12" y2="23" />
-            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-            <line x1="1" y1="12" x2="3" y2="12" />
-            <line x1="21" y1="12" x2="23" y2="12" />
-            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-          </svg>
-          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-          </svg>
-        </button>
+        <div class="theme-control" id="theme-control">
+          <button
+            id="btn-theme"
+            class="btn-header icon-only"
+            type="button"
+            title="Select luminance tone (1–5)"
+            aria-label="Select luminance tone"
+            aria-haspopup="true"
+            aria-expanded="false"
+            aria-controls="theme-popover"
+          >
+            <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="5" />
+              <line x1="12" y1="1" x2="12" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="23" />
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+              <line x1="1" y1="12" x2="3" y2="12" />
+              <line x1="21" y1="12" x2="23" y2="12" />
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+            </svg>
+            <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+          </button>
+          <div class="theme-popover" id="theme-popover" role="region" aria-label="Luminance tone selector" hidden>
+            <div class="theme-popover-head">
+              <span class="theme-popover-eye">Luminance</span>
+              <span class="theme-popover-active" id="theme-popover-label">2 · Pietra</span>
+            </div>
+            <div class="theme-scale" id="theme-scale" role="radiogroup" aria-label="Light to dark scale (1 to 5)">
+              <span class="theme-scale-rail" aria-hidden="true"></span>
+              <button type="button" class="theme-dot" data-theme-opt="1" data-tone-name="Alabaster" role="radio" aria-checked="false" aria-label="Scale 1: Alabaster" title="1 · Alabaster">
+                <span class="theme-swatch swatch-tone-1" aria-hidden="true"></span>
+                <span class="theme-num">1</span>
+              </button>
+              <button type="button" class="theme-dot" data-theme-opt="2" data-tone-name="Pietra" role="radio" aria-checked="false" aria-label="Scale 2: Pietra" title="2 · Pietra">
+                <span class="theme-swatch swatch-tone-2" aria-hidden="true"></span>
+                <span class="theme-num">2</span>
+              </button>
+              <button type="button" class="theme-dot" data-theme-opt="3" data-tone-name="Argilla" role="radio" aria-checked="false" aria-label="Scale 3: Argilla" title="3 · Argilla">
+                <span class="theme-swatch swatch-tone-3" aria-hidden="true"></span>
+                <span class="theme-num">3</span>
+              </button>
+              <button type="button" class="theme-dot" data-theme-opt="4" data-tone-name="Graphite" role="radio" aria-checked="false" aria-label="Scale 4: Graphite" title="4 · Graphite">
+                <span class="theme-swatch swatch-tone-4" aria-hidden="true"></span>
+                <span class="theme-num">4</span>
+              </button>
+              <button type="button" class="theme-dot" data-theme-opt="5" data-tone-name="Obsidian" role="radio" aria-checked="false" aria-label="Scale 5: Obsidian" title="5 · Obsidian">
+                <span class="theme-swatch swatch-tone-5" aria-hidden="true"></span>
+                <span class="theme-num">5</span>
+              </button>
+            </div>
+          </div>
+        </div>
         <button id="btn-print" class="btn-header icon-only" type="button" title="Print executive client statement" aria-label="Print statement">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="6 9 6 2 18 2 18 9" />

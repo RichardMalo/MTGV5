@@ -13,12 +13,16 @@ export const font = (size: number, weight: number | string = 400) => `${weight} 
 export const prefersReducedMotion = (): boolean =>
   typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
 
+export type ThemeLevel = 1 | 2 | 3 | 4 | 5;
+
 export interface ChartThemeColors {
+  level: ThemeLevel;
   isDark: boolean;
   textColor: string;
   mutedColor: string;
   gridColor: string;
   cardBg: string;
+  ghostPillBg: string;
   accentColor: string;
   accentSoft: string;
   extraColor: string;
@@ -98,58 +102,142 @@ export const setPrintLightMode = (active: boolean) => {
   forcePrintLightMode = active;
 };
 
-const DARK_THEME_COLORS: ChartThemeColors = {
-  isDark: true,
-  textColor: '#f1f5f9',
-  mutedColor: '#94a3b8',
-  gridColor: 'rgba(255, 255, 255, 0.07)',
-  cardBg: '#11141c',
-  accentColor: '#60a5fa',
-  accentSoft: 'rgba(96, 165, 250, 0.2)',
-  extraColor: '#34d399',
-  extraHover: '#6ee7b7',
-  extraSoft: 'rgba(52, 211, 153, 0.22)',
-  principalColor: '#60a5fa',
-  principalHover: '#93c5fd',
-  interestColor: '#fb7185',
-  interestHover: '#fda4af',
-  interestSoft: 'rgba(251, 113, 133, 0.18)',
-  baselineColor: '#94a3b8',
-  pinnedColor: '#a78bfa',
-  cyanColor: '#22d3ee',
-  warnSoft: 'rgba(251, 191, 36, 0.12)',
-  warnColor: '#fbbf24'
-};
-
-const LIGHT_THEME_COLORS: ChartThemeColors = {
-  isDark: false,
-  textColor: '#0f172a',
-  mutedColor: '#47505e',
-  gridColor: 'rgba(15, 23, 42, 0.1)',
-  cardBg: '#dfe1e4',
-  accentColor: '#1d4ed8',
-  accentSoft: 'rgba(29, 78, 216, 0.13)',
-  extraColor: '#046c4e',
-  extraHover: '#059669',
-  extraSoft: 'rgba(4, 108, 78, 0.16)',
-  principalColor: '#1d4ed8',
-  principalHover: '#2563eb',
-  interestColor: '#be123c',
-  interestHover: '#9f1239',
-  interestSoft: 'rgba(190, 18, 60, 0.13)',
-  baselineColor: '#525b68',
-  pinnedColor: '#6d28d9',
-  cyanColor: '#0e7490',
-  warnSoft: 'rgba(168, 73, 8, 0.1)',
-  warnColor: '#a84908'
+const THEME_PALETTES: Record<ThemeLevel, ChartThemeColors> = {
+  // Scale 1 · Alabaster (Original Crisp Porcelain Light)
+  1: {
+    level: 1,
+    isDark: false,
+    textColor: '#0f172a',
+    mutedColor: '#64748b',
+    gridColor: 'rgba(15, 23, 42, 0.06)',
+    cardBg: '#ffffff',
+    ghostPillBg: '#e2e8f0',
+    accentColor: '#2563eb',
+    accentSoft: 'rgba(37, 99, 235, 0.1)',
+    extraColor: '#059669',
+    extraHover: '#10b981',
+    extraSoft: 'rgba(5, 150, 105, 0.16)',
+    principalColor: '#2563eb',
+    principalHover: '#3b82f6',
+    interestColor: '#e11d48',
+    interestHover: '#be123c',
+    interestSoft: 'rgba(225, 29, 72, 0.12)',
+    baselineColor: '#64748b',
+    pinnedColor: '#7c3aed',
+    cyanColor: '#0891b2',
+    warnSoft: 'rgba(217, 119, 6, 0.09)',
+    warnColor: '#b45309'
+  },
+  // Scale 2 · Pietra (Prada 2/10 Architectural Mineral Gray)
+  2: {
+    level: 2,
+    isDark: false,
+    textColor: '#0f172a',
+    mutedColor: '#47505e',
+    gridColor: 'rgba(15, 23, 42, 0.1)',
+    cardBg: '#dfe1e4',
+    ghostPillBg: '#c6cad0',
+    accentColor: '#1d4ed8',
+    accentSoft: 'rgba(29, 78, 216, 0.13)',
+    extraColor: '#046c4e',
+    extraHover: '#059669',
+    extraSoft: 'rgba(4, 108, 78, 0.16)',
+    principalColor: '#1d4ed8',
+    principalHover: '#2563eb',
+    interestColor: '#be123c',
+    interestHover: '#9f1239',
+    interestSoft: 'rgba(190, 18, 60, 0.13)',
+    baselineColor: '#525b68',
+    pinnedColor: '#6d28d9',
+    cyanColor: '#0e7490',
+    warnSoft: 'rgba(168, 73, 8, 0.1)',
+    warnColor: '#a84908'
+  },
+  // Scale 3 · Argilla (Architectural Smoked Pewter / Mid-Tone Stone)
+  3: {
+    level: 3,
+    isDark: false,
+    textColor: '#080c14',
+    mutedColor: '#263040',
+    gridColor: 'rgba(8, 12, 20, 0.14)',
+    cardBg: '#b4b8c0',
+    ghostPillBg: '#9ca1aa',
+    accentColor: '#133499',
+    accentSoft: 'rgba(19, 52, 153, 0.16)',
+    extraColor: '#024c36',
+    extraHover: '#046c4e',
+    extraSoft: 'rgba(2, 76, 54, 0.2)',
+    principalColor: '#133499',
+    principalHover: '#1d4ed8',
+    interestColor: '#8e0c2d',
+    interestHover: '#be123c',
+    interestSoft: 'rgba(142, 12, 45, 0.16)',
+    baselineColor: '#2f3949',
+    pinnedColor: '#4c1d95',
+    cyanColor: '#094e61',
+    warnSoft: 'rgba(124, 52, 5, 0.14)',
+    warnColor: '#7c3405'
+  },
+  // Scale 4 · Graphite (Tailored Anthracite Charcoal)
+  4: {
+    level: 4,
+    isDark: true,
+    textColor: '#f3f5f9',
+    mutedColor: '#adb8c9',
+    gridColor: 'rgba(255, 255, 255, 0.11)',
+    cardBg: '#3c4252',
+    ghostPillBg: '#4f576c',
+    accentColor: '#7cb5ff',
+    accentSoft: 'rgba(124, 181, 255, 0.22)',
+    extraColor: '#45dfa8',
+    extraHover: '#6ee7b7',
+    extraSoft: 'rgba(69, 223, 168, 0.23)',
+    principalColor: '#7cb5ff',
+    principalHover: '#a5cdff',
+    interestColor: '#ff8ea3',
+    interestHover: '#ffb3c1',
+    interestSoft: 'rgba(255, 142, 163, 0.2)',
+    baselineColor: '#adb8c9',
+    pinnedColor: '#c4b5fd',
+    cyanColor: '#67e8f9',
+    warnSoft: 'rgba(252, 211, 77, 0.14)',
+    warnColor: '#fcd34d'
+  },
+  // Scale 5 · Obsidian (Original Midnight Dark)
+  5: {
+    level: 5,
+    isDark: true,
+    textColor: '#f1f5f9',
+    mutedColor: '#94a3b8',
+    gridColor: 'rgba(255, 255, 255, 0.07)',
+    cardBg: '#11141c',
+    ghostPillBg: '#334155',
+    accentColor: '#60a5fa',
+    accentSoft: 'rgba(96, 165, 250, 0.2)',
+    extraColor: '#34d399',
+    extraHover: '#6ee7b7',
+    extraSoft: 'rgba(52, 211, 153, 0.22)',
+    principalColor: '#60a5fa',
+    principalHover: '#93c5fd',
+    interestColor: '#fb7185',
+    interestHover: '#fda4af',
+    interestSoft: 'rgba(251, 113, 133, 0.18)',
+    baselineColor: '#94a3b8',
+    pinnedColor: '#a78bfa',
+    cyanColor: '#22d3ee',
+    warnSoft: 'rgba(251, 191, 36, 0.12)',
+    warnColor: '#fbbf24'
+  }
 };
 
 const PRINT_THEME_COLORS: ChartThemeColors = {
+  level: 1,
   isDark: false,
   textColor: '#0f172a',
   mutedColor: '#525252',
   gridColor: 'rgba(15, 23, 42, 0.08)',
   cardBg: '#ffffff',
+  ghostPillBg: '#e2e8f0',
   accentColor: '#1d4ed8',
   accentSoft: 'rgba(29, 78, 216, 0.1)',
   extraColor: '#047857',
@@ -183,27 +271,31 @@ export const getMilestoneColor = (key: MilestoneData['key'], colors: ChartThemeC
   }
 };
 
-export const getThemeColors = (): ChartThemeColors => {
+/** Resolves the active 1–5 luminance scale from DOM attributes or OS preference. */
+export const resolveActiveThemeLevel = (): ThemeLevel => {
+  if (typeof window !== 'undefined') {
+    const levelAttr = document.documentElement.getAttribute('data-theme-level');
+    if (levelAttr === '1' || levelAttr === '2' || levelAttr === '3' || levelAttr === '4' || levelAttr === '5') {
+      return Number(levelAttr) as ThemeLevel;
+    }
+    const attr = document.documentElement.getAttribute('data-theme');
+    if (attr === 'dark') return 5;
+    if (attr === 'light') return 2;
+    const prefersDark =
+      Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches) ||
+      document.documentElement.classList.contains('dark');
+    return prefersDark ? 5 : 2;
+  }
+  return 2;
+};
+
+export const getThemeColors = (level?: ThemeLevel): ChartThemeColors => {
   // In print mode, always produce pristine high-contrast white-paper output
   if (forcePrintLightMode || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('print')?.matches))) {
     return PRINT_THEME_COLORS;
   }
 
-  let isDark = false;
-  if (typeof window !== 'undefined') {
-    const attr = document.documentElement.getAttribute('data-theme');
-    if (attr === 'dark') {
-      isDark = true;
-    } else if (attr === 'light') {
-      isDark = false;
-    } else {
-      isDark =
-        Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches) ||
-        document.documentElement.classList.contains('dark');
-    }
-  }
-
-  return isDark ? DARK_THEME_COLORS : LIGHT_THEME_COLORS;
+  return THEME_PALETTES[level ?? resolveActiveThemeLevel()];
 };
 
 /**

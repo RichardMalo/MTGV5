@@ -277,56 +277,205 @@ const update = (
   render(forceInputs);
 };
 
-// ---------- theme management ----------
+// ---------- theme management (5-scale luminance spectrum) ----------
+
+type ThemeLevel = 1 | 2 | 3 | 4 | 5;
+
+const THEME_SCALE_META: Record<ThemeLevel, { name: string; polarity: 'light' | 'dark'; themeColor: string }> = {
+  1: { name: 'Alabaster', polarity: 'light', themeColor: '#f8f9fa' },
+  2: { name: 'Pietra', polarity: 'light', themeColor: '#ccced2' },
+  3: { name: 'Argilla', polarity: 'light', themeColor: '#9ca0a8' },
+  4: { name: 'Graphite', polarity: 'dark', themeColor: '#303542' },
+  5: { name: 'Obsidian', polarity: 'dark', themeColor: '#090b10' }
+};
+
+const parseStoredThemeLevel = (raw: string | null): ThemeLevel | null => {
+  if (raw === '1' || raw === '2' || raw === '3' || raw === '4' || raw === '5') {
+    return Number(raw) as ThemeLevel;
+  }
+  if (raw === 'light') return 2;
+  if (raw === 'dark') return 5;
+  return null;
+};
+
+const getActiveThemeLevel = (): ThemeLevel => {
+  const levelAttr = document.documentElement.getAttribute('data-theme-level');
+  const fromAttr = parseStoredThemeLevel(levelAttr);
+  if (fromAttr) return fromAttr;
+  const legacy = parseStoredThemeLevel(document.documentElement.getAttribute('data-theme'));
+  if (legacy) return legacy;
+  const prefersDark = Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches);
+  return prefersDark ? 5 : 2;
+};
+
+const setThemePopoverLabel = (level: ThemeLevel) => {
+  const labelEl = $('theme-popover-label');
+  if (labelEl) {
+    labelEl.textContent = `${level} · ${THEME_SCALE_META[level].name}`;
+  }
+};
+
+const syncThemePickerUI = () => {
+  const active = getActiveThemeLevel();
+  setThemePopoverLabel(active);
+  document.querySelectorAll<HTMLButtonElement>('.theme-dot[data-theme-opt]').forEach((btn) => {
+    const opt = Number(btn.dataset.themeOpt) as ThemeLevel;
+    const isActive = opt === active;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-checked', String(isActive));
+    btn.tabIndex = isActive ? 0 : -1;
+  });
+};
 
 const syncThemeColorMeta = () => {
   if (typeof document === 'undefined') return;
-  const attr = document.documentElement.getAttribute('data-theme');
-  const isDark =
-    attr === 'dark' || (!attr && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches));
-  const color = isDark ? '#090b10' : '#ccced2';
+  const level = getActiveThemeLevel();
+  const explicit =
+    Boolean(document.documentElement.getAttribute('data-theme-level')) ||
+    Boolean(document.documentElement.getAttribute('data-theme'));
+  const color = THEME_SCALE_META[level].themeColor;
   const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
   if (metas.length === 0) return;
   metas.forEach((meta, idx) => {
     if (idx === 0) {
       meta.removeAttribute('media');
       meta.setAttribute('content', color);
-    } else if (attr === 'dark' || attr === 'light') {
+    } else if (explicit) {
       meta.setAttribute('content', color);
     }
   });
 };
 
+const applyThemeLevel = (level: ThemeLevel, persist = true) => {
+  const meta = THEME_SCALE_META[level];
+  document.documentElement.setAttribute('data-theme-level', String(level));
+  document.documentElement.setAttribute('data-theme', meta.polarity);
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_KEY, String(level));
+    } catch {
+      /* ignore */
+    }
+  }
+  syncThemeColorMeta();
+  syncThemePickerUI();
+  chartsManager?.drawAll();
+};
+
+const setThemePopoverOpen = (open: boolean, options?: { focusActive?: boolean; returnFocus?: boolean }) => {
+  const popover = $('theme-popover');
+  const trigger = $('btn-theme');
+  if (!popover || !trigger) return;
+  popover.hidden = !open;
+  trigger.setAttribute('aria-expanded', String(open));
+  if (open) {
+    syncThemePickerUI();
+    if (options?.focusActive) {
+      const activeDot = popover.querySelector<HTMLButtonElement>('.theme-dot.active');
+      activeDot?.focus();
+    }
+  } else if (options?.returnFocus) {
+    trigger.focus();
+  }
+};
+
+const toggleThemePopover = () => {
+  const popover = $('theme-popover');
+  if (!popover) return;
+  setThemePopoverOpen(popover.hidden);
+};
+
 const initTheme = () => {
   try {
-    const saved = localStorage.getItem(THEME_KEY);
-    if (saved === 'dark' || saved === 'light') {
-      document.documentElement.setAttribute('data-theme', saved);
+    const saved = parseStoredThemeLevel(localStorage.getItem(THEME_KEY));
+    if (saved) {
+      document.documentElement.setAttribute('data-theme-level', String(saved));
+      document.documentElement.setAttribute('data-theme', THEME_SCALE_META[saved].polarity);
     } else {
+      document.documentElement.removeAttribute('data-theme-level');
       document.documentElement.removeAttribute('data-theme');
     }
   } catch {
     /* ignore */
   }
   syncThemeColorMeta();
+  syncThemePickerUI();
   const darkMql = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
-  addMqlListener(darkMql, () => syncThemeColorMeta());
+  addMqlListener(darkMql, () => {
+    syncThemeColorMeta();
+    syncThemePickerUI();
+  });
 };
 
-const toggleTheme = () => {
-  const current = document.documentElement.getAttribute('data-theme');
-  const isDark =
-    current === 'dark' || (!current && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches));
-  const next = isDark ? 'light' : 'dark';
+const bindThemePopover = () => {
+  const control = $('theme-control');
+  const trigger = $('btn-theme');
+  const popover = $('theme-popover');
+  const scale = $('theme-scale');
+  if (!control || !trigger || !popover || !scale) return;
 
-  document.documentElement.setAttribute('data-theme', next);
-  try {
-    localStorage.setItem(THEME_KEY, next);
-  } catch {
-    /* ignore */
-  }
-  syncThemeColorMeta();
-  chartsManager?.drawAll();
+  trigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleThemePopover();
+  });
+
+  trigger.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+      if (popover.hidden) {
+        e.preventDefault();
+        setThemePopoverOpen(true, { focusActive: true });
+      }
+    }
+  });
+
+  const dots = Array.from(scale.querySelectorAll<HTMLButtonElement>('.theme-dot[data-theme-opt]'));
+  dots.forEach((dot) => {
+    const lvl = Number(dot.dataset.themeOpt) as ThemeLevel;
+    dot.addEventListener('click', () => {
+      applyThemeLevel(lvl, true);
+    });
+    dot.addEventListener('mouseenter', () => setThemePopoverLabel(lvl));
+    dot.addEventListener('focus', () => setThemePopoverLabel(lvl));
+  });
+
+  scale.addEventListener('mouseleave', () => setThemePopoverLabel(getActiveThemeLevel()));
+
+  scale.addEventListener('keydown', (e) => {
+    const cur = getActiveThemeLevel();
+    let next: ThemeLevel | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+      next = (cur === 5 ? 1 : cur + 1) as ThemeLevel;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+      next = (cur === 1 ? 5 : cur - 1) as ThemeLevel;
+    } else if (e.key === 'Home') {
+      next = 1;
+    } else if (e.key === 'End') {
+      next = 5;
+    } else if (e.key >= '1' && e.key <= '5') {
+      next = Number(e.key) as ThemeLevel;
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setThemePopoverOpen(false, { returnFocus: true });
+      return;
+    }
+    if (next !== null) {
+      e.preventDefault();
+      applyThemeLevel(next, true);
+      scale.querySelector<HTMLButtonElement>(`.theme-dot[data-theme-opt="${next}"]`)?.focus();
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!popover.hidden && e.target instanceof Node && !control.contains(e.target)) {
+      setThemePopoverOpen(false);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !popover.hidden) {
+      setThemePopoverOpen(false, { returnFocus: true });
+    }
+  });
 };
 
 // ---------- toast notifications ----------
@@ -2441,7 +2590,7 @@ const bind = () => {
 
   // Header & schedule actions
   $('btn-share')?.addEventListener('click', sharePlan);
-  $('btn-theme')?.addEventListener('click', toggleTheme);
+  bindThemePopover();
   $('btn-print')?.addEventListener('click', triggerPrint);
   $('btn-print-table')?.addEventListener('click', triggerPrint);
   $('btn-csv')?.addEventListener('click', downloadCsv);

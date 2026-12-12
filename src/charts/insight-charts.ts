@@ -250,7 +250,8 @@ const keptGeom = (dims: ChartDims, a: Analysis, d: InsightData) => {
   };
 };
 
-const accentPillFg = (colors: ChartThemeColors): string => (colors.isDark ? '#090b10' : '#ffffff');
+const accentPillFg = (colors: ChartThemeColors): string =>
+  colors.isDark ? (colors.level === 4 ? '#181c26' : '#090b10') : '#ffffff';
 
 /** Linearly interpolates a cumulative interest series to match the plotted polyline segments. */
 const cumulativeLerp = (s: CumulativeSeries, year: number): number => {
@@ -477,7 +478,7 @@ export const tippingChart: InsightChart = {
         `Without extras · ${d.baseTip.crossDate?.getFullYear() ?? ''}`,
         x,
         dims.padding.top + 38,
-        colors.isDark ? '#334155' : '#c6cad0',
+        colors.ghostPillBg,
         colors.textColor,
         dims
       );
@@ -859,7 +860,7 @@ const drawYouPlaque = (
   ctx.shadowColor = colors.isDark ? 'rgba(0, 0, 0, 0.45)' : 'rgba(15, 23, 42, 0.14)';
   ctx.shadowBlur = 8;
   ctx.shadowOffsetY = 2;
-  ctx.fillStyle = colors.isDark ? '#181e2c' : '#111827';
+  ctx.fillStyle = colors.isDark ? (colors.level === 4 ? '#232836' : '#181e2c') : '#111827';
   ctx.beginPath();
   ctx.roundRect(left, top, w, h, h / 2);
   ctx.fill();

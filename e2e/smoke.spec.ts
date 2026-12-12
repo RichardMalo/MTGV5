@@ -182,10 +182,22 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
     await page.goto('/');
     await page.evaluate(() => localStorage.setItem('truemortgage:theme', 'dark'));
 
-    // Reload and verify data-theme="dark" is applied immediately by <head> script
+    // Reload and verify legacy 'dark' maps immediately to data-theme="dark" & level 5 via <head> script
     await page.reload();
-    const themeAttr = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
-    expect(themeAttr).toBe('dark');
+    const legacyState = await page.evaluate(() => ({
+      theme: document.documentElement.getAttribute('data-theme'),
+      level: document.documentElement.getAttribute('data-theme-level')
+    }));
+    expect(legacyState).toEqual({ theme: 'dark', level: '5' });
+
+    // Verify numeric scale '4' (Graphite) persists cleanly without FOUC across reloads
+    await page.evaluate(() => localStorage.setItem('truemortgage:theme', '4'));
+    await page.reload();
+    const scale4State = await page.evaluate(() => ({
+      theme: document.documentElement.getAttribute('data-theme'),
+      level: document.documentElement.getAttribute('data-theme-level')
+    }));
+    expect(scale4State).toEqual({ theme: 'dark', level: '4' });
 
     // Breakdown header shows repayment ratio, extra segment appears when extraMonthly > 0, and monthly flow bar appears with tax
     await expect(page.locator('#out-repay-ratio')).toContainText('repaid per');
@@ -333,14 +345,28 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
     const savedAfterShareLoad = await page.evaluate(() => localStorage.getItem('truemortgage:v5.1'));
     expect(savedAfterShareLoad).toBe(savedBefore);
 
-    // 2. Semantic <h1> brand heading and dynamic <meta name="theme-color"> sync on toggle
+    // 2. Semantic <h1> brand heading and 5-scale luminance selector with dynamic <meta name="theme-color"> sync
     await expect(page.locator('h1.brand-name')).toBeVisible();
     await page.click('#btn-theme');
-    const themeAfterToggle = await page.evaluate(() => ({
-      theme: document.documentElement.getAttribute('data-theme'),
-      meta: document.querySelector('meta[name="theme-color"]')?.getAttribute('content')
-    }));
-    expect(themeAfterToggle.meta).toBe(themeAfterToggle.theme === 'dark' ? '#090b10' : '#ccced2');
+    await expect(page.locator('#theme-popover')).toBeVisible();
+    const expectedScales: Array<[string, string, string]> = [
+      ['1', 'light', '#f8f9fa'],
+      ['2', 'light', '#ccced2'],
+      ['3', 'light', '#9ca0a8'],
+      ['4', 'dark', '#303542'],
+      ['5', 'dark', '#090b10']
+    ];
+    for (const [lvl, polarity, metaColor] of expectedScales) {
+      await page.click(`[data-theme-opt="${lvl}"]`);
+      const state = await page.evaluate(() => ({
+        level: document.documentElement.getAttribute('data-theme-level'),
+        theme: document.documentElement.getAttribute('data-theme'),
+        meta: document.querySelector('meta[name="theme-color"]')?.getAttribute('content')
+      }));
+      expect(state).toEqual({ level: lvl, theme: polarity, meta: metaColor });
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#theme-popover')).toBeHidden();
 
     // 3. Leading-decimal live typing (".5" -> "0.5" with caret at end, no jump)
     const extraInput = page.locator('#in-extra');

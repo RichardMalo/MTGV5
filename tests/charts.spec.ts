@@ -82,15 +82,33 @@ describe('Chart Utilities', () => {
       expect(colors).toHaveProperty('baselineColor');
     });
 
-    it('uses architectural stone cardBg in screen light mode and pure white in print mode', () => {
-      const screenLight = getThemeColors();
-      expect(screenLight.isDark).toBe(false);
-      expect(screenLight.cardBg).toBe('#dfe1e4');
-      expect(screenLight.textColor).toBe('#0f172a');
+    it('provides distinct palettes across all 5 luminance scales and pure white in print mode', () => {
+      const s1 = getThemeColors(1);
+      const s2 = getThemeColors(2);
+      const s3 = getThemeColors(3);
+      const s4 = getThemeColors(4);
+      const s5 = getThemeColors(5);
 
+      expect(s1.isDark).toBe(false);
+      expect(s1.cardBg).toBe('#ffffff');
+      expect(s2.isDark).toBe(false);
+      expect(s2.cardBg).toBe('#dfe1e4');
+      expect(s3.isDark).toBe(false);
+      expect(s3.cardBg).toBe('#b4b8c0');
+      expect(s4.isDark).toBe(true);
+      expect(s4.cardBg).toBe('#3c4252');
+      expect(s5.isDark).toBe(true);
+      expect(s5.cardBg).toBe('#11141c');
+
+      // Default screen light resolves to Scale 2 (Pietra)
+      const defaultScreen = getThemeColors();
+      expect(defaultScreen.level).toBe(2);
+      expect(defaultScreen.cardBg).toBe('#dfe1e4');
+
+      // Print mode always returns pristine white paper output regardless of active scale
       setPrintLightMode(true);
       try {
-        const colors = getThemeColors();
+        const colors = getThemeColors(5);
         expect(colors.isDark).toBe(false);
         expect(colors.cardBg).toBe('#ffffff');
         expect(colors.textColor).toBe('#0f172a');
