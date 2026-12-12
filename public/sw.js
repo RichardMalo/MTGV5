@@ -3,7 +3,7 @@
  * Caches app shell & built assets so the calculator opens reliably anywhere, even with zero signal.
  */
 
-const CACHE_NAME = 'truemortgage-v5.2';
+const CACHE_NAME = 'truemortgage-v5.3';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -43,9 +43,14 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response && response.ok) {
+          if (response && response.ok && !response.redirected && response.type === 'basic') {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy)).catch(() => {});
+            event.waitUntil(
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put('./index.html', copy))
+                .catch(() => {})
+            );
           }
           return response;
         })
@@ -54,17 +59,48 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets (JS, CSS, icons, manifest): cache-first, populating cache on first fetch
+  // Hashed build assets (./assets/...): immutable cache-first with safe offline fallback
+  if (url.pathname.includes('/assets/')) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request)
+          .then((response) => {
+            if (response && response.ok && !response.redirected && response.type === 'basic') {
+              const copy = response.clone();
+              event.waitUntil(
+                caches
+                  .open(CACHE_NAME)
+                  .then((cache) => cache.put(request, copy))
+                  .catch(() => {})
+              );
+            }
+            return response;
+          })
+          .catch(() => caches.match(request));
+      })
+    );
+    return;
+  }
+
+  // Unhashed static assets (manifest, icons, favicon): stale-while-revalidate so updates propagate cleanly
   event.respondWith(
     caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return fetch(request).then((response) => {
-        if (response && response.ok && response.type === 'basic') {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
-        }
-        return response;
-      });
+      const networkFetch = fetch(request)
+        .then((response) => {
+          if (response && response.ok && !response.redirected && response.type === 'basic') {
+            const copy = response.clone();
+            event.waitUntil(
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put(request, copy))
+                .catch(() => {})
+            );
+          }
+          return response;
+        })
+        .catch(() => cached);
+      return cached || networkFetch;
     })
   );
 });

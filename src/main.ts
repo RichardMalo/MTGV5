@@ -65,6 +65,14 @@ const STRATEGY_KEYS: Array<keyof MortgageInputs> = [
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
+const hasOwn = (obj: object, key: string): boolean => Object.prototype.hasOwnProperty.call(obj, key);
+
+const addMqlListener = (mql: MediaQueryList | null, cb: (e: MediaQueryListEvent) => void) => {
+  if (!mql) return;
+  if (typeof mql.addEventListener === 'function') mql.addEventListener('change', cb);
+  else if (typeof mql.addListener === 'function') mql.addListener(cb);
+};
+
 // ---------- state & url serialization ----------
 
 /** Parses URL search params into Partial<MortgageInputs> if present. */
@@ -75,16 +83,22 @@ const loadFromUrl = (): Partial<MortgageInputs> | null => {
 
 const clearUrlQueryIfPresent = () => {
   if (typeof window !== 'undefined' && window.location.search) {
-    window.history.replaceState(null, '', window.location.pathname);
+    try {
+      window.history.replaceState(null, '', window.location.pathname);
+    } catch {
+      /* ignore restricted history environments (e.g. sandboxed iframes / file://) */
+    }
   }
 };
 
+const initialUrlPatch = loadFromUrl();
+const hydratedFromUrl = initialUrlPatch !== null;
+
 const loadState = (): MortgageInputs => {
-  const urlState = loadFromUrl();
-  if (urlState) {
+  if (initialUrlPatch) {
     // Allow country-aware defaultTermYears when URL specifies country without explicit term
-    const baseSeed: Partial<MortgageInputs> = { ...DEFAULT_INPUTS, startDate: defaultStartDate(), ...urlState };
-    if (urlState.country && urlState.termYears === undefined) {
+    const baseSeed: Partial<MortgageInputs> = { ...DEFAULT_INPUTS, startDate: defaultStartDate(), ...initialUrlPatch };
+    if (initialUrlPatch.country && initialUrlPatch.termYears === undefined) {
       delete baseSeed.termYears;
     }
     return sanitizeInputs(baseSeed);
@@ -148,6 +162,8 @@ let goalSeekerOpen = false;
 let goalTargetMonths = Math.max(12, Math.min(180, Math.round(state.amortizationYears * 6)));
 let lastGoalResult: GoalSeekResult | null = null;
 let scheduleDirty = false;
+let isDraggingExtraSlider = false;
+let frozenExtraSliderMax = 2000;
 let chartsManager: MortgageChartsManager | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let srAnnounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -263,6 +279,24 @@ const update = (
 
 // ---------- theme management ----------
 
+const syncThemeColorMeta = () => {
+  if (typeof document === 'undefined') return;
+  const attr = document.documentElement.getAttribute('data-theme');
+  const isDark =
+    attr === 'dark' || (!attr && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches));
+  const color = isDark ? '#090b10' : '#f8f9fa';
+  const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+  if (metas.length === 0) return;
+  metas.forEach((meta, idx) => {
+    if (idx === 0) {
+      meta.removeAttribute('media');
+      meta.setAttribute('content', color);
+    } else if (attr === 'dark' || attr === 'light') {
+      meta.setAttribute('content', color);
+    }
+  });
+};
+
 const initTheme = () => {
   try {
     const saved = localStorage.getItem(THEME_KEY);
@@ -274,11 +308,15 @@ const initTheme = () => {
   } catch {
     /* ignore */
   }
+  syncThemeColorMeta();
+  const darkMql = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
+  addMqlListener(darkMql, () => syncThemeColorMeta());
 };
 
 const toggleTheme = () => {
   const current = document.documentElement.getAttribute('data-theme');
-  const isDark = current === 'dark' || (!current && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const isDark =
+    current === 'dark' || (!current && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches));
   const next = isDark ? 'light' : 'dark';
 
   document.documentElement.setAttribute('data-theme', next);
@@ -287,7 +325,7 @@ const toggleTheme = () => {
   } catch {
     /* ignore */
   }
-
+  syncThemeColorMeta();
   chartsManager?.drawAll();
 };
 
@@ -358,12 +396,12 @@ const formatForControl = (el: HTMLInputElement | HTMLSelectElement, v: unknown):
   return isCurrencyInput(el) ? formatCurrencyInput(v) : fmtNum(v);
 };
 
-const syncSlider = (el: HTMLInputElement | null, val: number, min: number, max: number) => {
+const syncSlider = (el: HTMLInputElement | null, val: number, min: number, max: number, lockValue = false) => {
   if (!el) return;
   if (Number(el.min) !== min) el.min = String(min);
   if (Number(el.max) !== max) el.max = String(max);
   const clamped = clamp(Number.isFinite(val) ? val : min, min, max);
-  if (document.activeElement !== el) {
+  if (!lockValue && document.activeElement !== el) {
     el.value = String(clamped);
   }
   const pct = max > min ? ((clamped - min) / (max - min)) * 100 : 0;
@@ -1131,12 +1169,13 @@ const render = (forceInputs = false) => {
 
   const hasLoan = a.loanAmount > 0 && plan.numPayments > 0;
 
-  // Sync dynamic hairline sliders
-  const extraSliderMax = Math.max(
+  // Sync dynamic hairline sliders (freeze max during active drag to prevent runaway Safari/Chrome feedback loop)
+  const computedExtraMax = Math.max(
     2000,
-    Math.ceil((Math.max(a.monthlyEquivalent * 1.25, inp.extraMonthly * 1.5)) / 500) * 500
+    Math.ceil(Math.max(a.monthlyEquivalent * 1.25, inp.extraMonthly * 1.5) / 500) * 500
   );
-  syncSlider($<HTMLInputElement>('slider-extra'), inp.extraMonthly, 0, extraSliderMax);
+  const extraSliderMax = isDraggingExtraSlider ? frozenExtraSliderMax : computedExtraMax;
+  syncSlider($<HTMLInputElement>('slider-extra'), inp.extraMonthly, 0, extraSliderMax, isDraggingExtraSlider);
   syncSlider($<HTMLInputElement>('slider-rate'), inp.annualRate, 1, 12);
   syncTermPills();
 
@@ -1521,18 +1560,56 @@ const render = (forceInputs = false) => {
 
 // ---------- CSV, Copy Summary & Native Share ----------
 
+const legacyCopyText = (text: string): boolean => {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.left = '-9999px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+};
+
+const copyTextWithFallback = (text: string, onSuccess: () => void, onFailure: () => void) => {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(text).then(onSuccess, () => {
+      if (legacyCopyText(text)) onSuccess();
+      else onFailure();
+    });
+  } else if (legacyCopyText(text)) {
+    onSuccess();
+  } else {
+    onFailure();
+  }
+};
+
 const downloadCsv = () => {
   const a = lastAnalysis;
   if (!a || !a.plan.rows.length) return;
   const csv = buildScheduleCsv(a);
-  const blob = new Blob([csv], { type: 'text/csv' });
+  const filename = buildCsvFilename(a);
+  // Prepend UTF-8 BOM so Excel on Windows and macOS parses Unicode currency/punctuation cleanly
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = buildCsvFilename(a);
+  link.download = filename;
+  link.style.display = 'none';
+  document.body.appendChild(link);
   link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast(`Downloaded ${buildCsvFilename(a)}`);
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  showToast(`Downloaded ${filename}`);
 };
 
 const copyExecutiveSummary = () => {
@@ -1548,14 +1625,11 @@ const copyExecutiveSummary = () => {
         }
       : null;
   const text = buildExecutiveSummary(a, pinnedAnalysis, renewalBrief);
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(
-      () => showToast('Executive summary copied to clipboard'),
-      () => showToast('Could not copy summary to clipboard')
-    );
-  } else {
-    showToast('Clipboard unavailable in this browser');
-  }
+  copyTextWithFallback(
+    text,
+    () => showToast('Executive summary copied to clipboard'),
+    () => showToast('Could not copy summary to clipboard')
+  );
 };
 
 const sharePlan = () => {
@@ -1594,15 +1668,18 @@ const sharePlan = () => {
 };
 
 const copyUrlFallback = (shareUrl: string) => {
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(shareUrl).then(
-      () => showToast('Mortgage plan link copied to clipboard'),
-      () => showToast('Could not copy link to clipboard')
-    );
-  } else {
-    window.history.replaceState(null, '', shareUrl);
-    showToast('Plan link updated in address bar');
-  }
+  copyTextWithFallback(
+    shareUrl,
+    () => showToast('Mortgage plan link copied to clipboard'),
+    () => {
+      try {
+        window.history.replaceState(null, '', shareUrl);
+        showToast('Plan link updated in address bar');
+      } catch {
+        showToast('Could not copy link to clipboard');
+      }
+    }
+  );
 };
 
 // ---------- events ----------
@@ -1612,7 +1689,7 @@ const resetMobileViewportOffset = () => {
   if (typeof window === 'undefined') return;
   const recenter = () => {
     if (window.scrollX !== 0) {
-      window.scrollTo({ left: 0, top: window.scrollY, behavior: 'instant' as ScrollBehavior });
+      window.scrollTo(0, window.scrollY);
     }
   };
   recenter();
@@ -1661,7 +1738,7 @@ const bind = () => {
         if (key === 'country') {
           const nextCountry = el.value as Country;
           const patch: Partial<MortgageInputs> = { country: nextCountry };
-          if (Object.hasOwn(REGIONS, nextCountry)) {
+          if (hasOwn(REGIONS, nextCountry)) {
             patch.termYears = REGIONS[nextCountry].defaultTermYears;
           }
           update(patch);
@@ -1739,12 +1816,39 @@ const bind = () => {
   });
 
   const sliderExtra = $<HTMLInputElement>('slider-extra');
-  sliderExtra?.addEventListener('input', () => {
-    const extra = Math.max(0, Math.round(parseFloat(sliderExtra.value) || 0));
-    syncSlider(sliderExtra, extra, Number(sliderExtra.min), Number(sliderExtra.max));
-    update({ extraMonthly: extra });
-    setField($<HTMLInputElement>('in-extra'), extra > 0 ? formatCurrencyInput(extra) : '', true);
-  });
+  if (sliderExtra) {
+    const startExtraDrag = () => {
+      isDraggingExtraSlider = true;
+      frozenExtraSliderMax = Math.max(2000, Number(sliderExtra.max) || 2000);
+    };
+    const endExtraDrag = () => {
+      if (!isDraggingExtraSlider) return;
+      isDraggingExtraSlider = false;
+      if (lastAnalysis) {
+        const nextMax = Math.max(
+          2000,
+          Math.ceil(Math.max(lastAnalysis.monthlyEquivalent * 1.25, state.extraMonthly * 1.5) / 500) * 500
+        );
+        syncSlider(sliderExtra, state.extraMonthly, 0, nextMax);
+      }
+    };
+    sliderExtra.addEventListener('pointerdown', startExtraDrag);
+    sliderExtra.addEventListener('mousedown', startExtraDrag);
+    sliderExtra.addEventListener('touchstart', startExtraDrag, { passive: true });
+    sliderExtra.addEventListener('pointerup', endExtraDrag);
+    sliderExtra.addEventListener('mouseup', endExtraDrag);
+    sliderExtra.addEventListener('touchend', endExtraDrag);
+    sliderExtra.addEventListener('touchcancel', endExtraDrag);
+    sliderExtra.addEventListener('change', endExtraDrag);
+    sliderExtra.addEventListener('blur', endExtraDrag);
+    window.addEventListener('pointerup', endExtraDrag);
+    sliderExtra.addEventListener('input', () => {
+      const extra = Math.max(0, Math.round(parseFloat(sliderExtra.value) || 0));
+      syncSlider(sliderExtra, extra, Number(sliderExtra.min), Number(sliderExtra.max), isDraggingExtraSlider);
+      update({ extraMonthly: extra });
+      setField($<HTMLInputElement>('in-extra'), extra > 0 ? formatCurrencyInput(extra) : '', true);
+    });
+  }
 
   // Down payment preset micro-pills
   getDownPctPills().forEach((pill) => {
@@ -1871,8 +1975,14 @@ const bind = () => {
       render();
       showToast('Pinned comparison cleared');
     } else {
-      pinnedState = sanitizeInputs(state);
-      pinnedAnalysis = analyzeMortgage(pinnedState);
+      const candidate = sanitizeInputs(state);
+      const candidateAnalysis = analyzeMortgage(candidate);
+      if (candidateAnalysis.loanAmount <= 0 || candidateAnalysis.plan.numPayments <= 0) {
+        showToast('Enter a loan amount to pin a plan');
+        return;
+      }
+      pinnedState = candidate;
+      pinnedAnalysis = candidateAnalysis;
       savePinnedState();
       render();
       showToast('Plan A pinned — adjust any input to compare');
@@ -1907,6 +2017,8 @@ const bind = () => {
   $('btn-pin-restore')?.addEventListener('click', () => {
     if (!pinnedState) return;
     const prevState = { ...state };
+    const prevEntry = { ...entryStrategy };
+    const prevEntryRatio = entryPaymentIncreaseRatio;
     const prevRatio = paymentIncreaseRatio;
     const nextCurrent = { ...pinnedState };
     paymentIncreaseRatio = computeRatioFromState(nextCurrent);
@@ -1919,8 +2031,11 @@ const bind = () => {
     showToast('Restored pinned Plan A', {
       actionLabel: 'Undo',
       onAction: () => {
+        entryStrategy = prevEntry;
+        entryPaymentIncreaseRatio = prevEntryRatio;
         update(prevState, true, prevRatio, true);
         syncForm(true);
+        syncCostsSectionOpen();
         triggerKineticPulse();
       }
     });
@@ -1951,6 +2066,23 @@ const bind = () => {
         renderRenewalCard(lastAnalysis, lastAnalysis.loanAmount > 0 && lastAnalysis.plan.numPayments > 0);
       }
     }
+  });
+  renewalRateInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      renewalRateInput.blur();
+    }
+  });
+  renewalRateInput?.addEventListener('blur', () => {
+    if (lastAnalysis) {
+      const val = parseFloat(renewalRateInput.value);
+      if (Number.isFinite(val)) {
+        customRenewalRate = clamp(val, 0, 30);
+      }
+      setField(renewalRateInput, fmtNum(activeRenewalRate(lastAnalysis)), true);
+      renderRenewalCard(lastAnalysis, lastAnalysis.loanAmount > 0 && lastAnalysis.plan.numPayments > 0);
+    }
+    resetMobileViewportOffset();
   });
 
   // Reverse Goal-Seeker controls
@@ -2004,6 +2136,23 @@ const bind = () => {
       if (lastAnalysis) renderGoalSeeker(lastAnalysis, true);
     }
   });
+  goalYearsInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      goalYearsInput.blur();
+    }
+  });
+  goalYearsInput?.addEventListener('blur', () => {
+    if (lastAnalysis) {
+      const yrs = parseFloat(goalYearsInput.value);
+      if (Number.isFinite(yrs)) {
+        goalTargetMonths = clamp(Math.round(clamp(yrs, 0.5, 40) * 12), 1, 480);
+      }
+      renderGoalSeeker(lastAnalysis, lastAnalysis.loanAmount > 0 && lastAnalysis.plan.numPayments > 0);
+      setField(goalYearsInput, String(Math.round((goalTargetMonths / 12) * 10) / 10), true);
+    }
+    resetMobileViewportOffset();
+  });
 
   const syncGoalFromDate = () => {
     if (!lastAnalysis) return;
@@ -2017,7 +2166,22 @@ const bind = () => {
     }
   };
   $('in-goal-month')?.addEventListener('change', syncGoalFromDate);
-  $('in-goal-year')?.addEventListener('input', syncGoalFromDate);
+  const goalYearInput = $<HTMLInputElement>('in-goal-year');
+  goalYearInput?.addEventListener('input', syncGoalFromDate);
+  goalYearInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      goalYearInput.blur();
+    }
+  });
+  goalYearInput?.addEventListener('blur', () => {
+    if (lastAnalysis) {
+      const start = parseDate(lastAnalysis.inputs.startDate);
+      const targetDate = addMonthsClamped(start, Math.max(0, goalTargetMonths - 1));
+      setField(goalYearInput, String(targetDate.getFullYear()), true);
+    }
+    resetMobileViewportOffset();
+  });
 
   $('btn-goal-apply')?.addEventListener('click', () => {
     if (!lastGoalResult || !lastAnalysis) return;
@@ -2054,6 +2218,8 @@ const bind = () => {
     if (!action) return;
 
     const previousState = { ...state };
+    const previousEntry = { ...entryStrategy };
+    const previousEntryRatio = entryPaymentIncreaseRatio;
     const previousRatio = paymentIncreaseRatio;
     update(action.patch, false, undefined, true);
     syncForm(true);
@@ -2061,6 +2227,8 @@ const bind = () => {
     showToast(action.toastMessage || 'Applied recommendation', {
       actionLabel: 'Undo',
       onAction: () => {
+        entryStrategy = previousEntry;
+        entryPaymentIncreaseRatio = previousEntryRatio;
         update(previousState, true, previousRatio, true);
         syncForm(true);
         triggerKineticPulse();
@@ -2231,6 +2399,8 @@ const bind = () => {
     const previousEntry = { ...entryStrategy };
     const previousEntryRatio = entryPaymentIncreaseRatio;
     const previousRatio = paymentIncreaseRatio;
+    const previousShock = renewalShockOffset;
+    const previousCustomRenewal = customRenewalRate;
     state = {
       ...DEFAULT_INPUTS,
       country: state.country,
@@ -2240,6 +2410,8 @@ const bind = () => {
     paymentIncreaseRatio = 1;
     entryPaymentIncreaseRatio = 1;
     entryStrategy = extractStrategyInputs(state);
+    renewalShockOffset = 1;
+    customRenewalRate = null;
     clearUrlQueryIfPresent();
     save();
     syncForm(true);
@@ -2250,6 +2422,8 @@ const bind = () => {
       onAction: () => {
         entryStrategy = previousEntry;
         entryPaymentIncreaseRatio = previousEntryRatio;
+        renewalShockOffset = previousShock;
+        customRenewalRate = previousCustomRenewal;
         update(previousState, true, previousRatio, true);
         syncForm(true);
         syncCostsSectionOpen();
@@ -2375,7 +2549,8 @@ const restoreAfterPrint = () => {
 
 window.addEventListener('DOMContentLoaded', () => {
   initTheme();
-  save();
+  // Do not clobber the user's locally saved mortgage when opening a shared plan URL
+  if (!hydratedFromUrl) save();
   syncForm();
   syncCostsSectionOpen();
   bind();
@@ -2391,6 +2566,11 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && /^https?:$/.test(win
   });
 }
 
-// Crisp vector print redraw in high-contrast light mode
+// Crisp vector print redraw in high-contrast light mode (with matchMedia fallback for Safari/iOS)
 window.addEventListener('beforeprint', prepareForPrint);
 window.addEventListener('afterprint', restoreAfterPrint);
+const printMql = typeof window !== 'undefined' ? window.matchMedia?.('print') ?? null : null;
+addMqlListener(printMql, (e) => {
+  if (e.matches) prepareForPrint();
+  else restoreAfterPrint();
+});

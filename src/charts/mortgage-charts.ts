@@ -21,6 +21,7 @@
  */
 
 import { Analysis, ScheduleResult } from '../core/types.js';
+import { REGIONS } from '../core/regions.js';
 import { formatDuration, formatMoney, formatMonthYear, formatSignedMoney } from '../core/format.js';
 import {
   ChartPadding,
@@ -49,6 +50,18 @@ export {
 export type { ChartThemeColors } from './chart-utils.js';
 
 const stripHtml = (html: string): string => html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+
+const addMqlListener = (mql: MediaQueryList | null, cb: () => void) => {
+  if (!mql) return;
+  if (typeof mql.addEventListener === 'function') mql.addEventListener('change', cb);
+  else if (typeof mql.addListener === 'function') mql.addListener(cb);
+};
+
+const removeMqlListener = (mql: MediaQueryList | null, cb: () => void) => {
+  if (!mql) return;
+  if (typeof mql.removeEventListener === 'function') mql.removeEventListener('change', cb);
+  else if (typeof mql.removeListener === 'function') mql.removeListener(cb);
+};
 
 type BuiltInChartId = 'balance' | 'lifetime' | 'cashflow';
 
@@ -127,9 +140,16 @@ export class MortgageChartsManager {
   private touchHideTimer: ReturnType<typeof setTimeout> | undefined;
   private expandTimer: ReturnType<typeof setTimeout> | undefined;
   private isTouchScrubbing = false;
+  private isVerticalTouchScroll = false;
+  private isPrinting = false;
+  private lastTouchAt = 0;
+  private flushRaf: number | null = null;
   private darkSchemeMql: MediaQueryList | null = null;
   private onColorSchemeChange: (() => void) | null = null;
+  private dprMql: MediaQueryList | null = null;
+  private onDprChange: (() => void) | null = null;
   private onWindowScroll: (() => void) | null = null;
+  private onDocumentOutsideTap: ((e: Event) => void) | null = null;
   private readonly options: ChartsManagerOptions;
 
   // Hover states
@@ -290,15 +310,31 @@ export class MortgageChartsManager {
 
   private flushDirtySlides() {
     if (this.dirtySlides.size === 0) return;
-    this.slides.forEach((s) => {
-      if (this.dirtySlides.has(s.id)) {
+    // Draw the active slide and its immediate neighbors synchronously for zero visual flicker during swipe
+    for (let idx = Math.max(0, this.activeIndex - 1); idx <= Math.min(this.slides.length - 1, this.activeIndex + 1); idx++) {
+      const s = this.slides[idx];
+      if (s && this.dirtySlides.has(s.id)) {
         this.drawSlide(s);
+        this.dirtySlides.delete(s.id);
       }
+    }
+    if (this.dirtySlides.size === 0 || this.flushRaf !== null) return;
+    this.flushRaf = requestAnimationFrame(() => {
+      this.flushRaf = null;
+      this.slides.forEach((s) => {
+        if (this.dirtySlides.has(s.id)) {
+          this.drawSlide(s);
+          this.dirtySlides.delete(s.id);
+        }
+      });
     });
-    this.dirtySlides.clear();
   }
 
   public drawAll() {
+    if (this.flushRaf !== null) {
+      cancelAnimationFrame(this.flushRaf);
+      this.flushRaf = null;
+    }
     this.dirtySlides.clear();
     this.drawBalanceChart();
     this.drawLifetimeChart();
@@ -308,8 +344,14 @@ export class MortgageChartsManager {
 
   /** Renders curated executive report charts (Balance + Tipping Point) with print captions. */
   public preparePrintCharts() {
+    this.hideTooltip(false);
     this.clearBalanceHighlight(false);
-    this.drawAll();
+    this.isPrinting = true;
+    try {
+      this.drawAll();
+    } finally {
+      this.isPrinting = false;
+    }
     const a = this.currentAnalysis;
     if (!a || !this.hasLoan) return;
 
@@ -329,10 +371,12 @@ export class MortgageChartsManager {
     padding: ChartPadding = { top: 20, right: 20, bottom: 38, left: 62 },
     expandedHeight = 420
   ) {
+    const isPrint =
+      this.isPrinting || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('print')?.matches));
     const rect = canvas.parentElement?.getBoundingClientRect();
     const fallbackWidth = this.viewport.clientWidth || 320;
-    const width = Math.max(260, (rect && rect.width > 0 ? rect.width : fallbackWidth));
-    const height = this.isExpanded ? expandedHeight : defaultHeight;
+    const width = Math.max(260, rect && rect.width > 0 ? rect.width : fallbackWidth);
+    const height = !isPrint && this.isExpanded ? expandedHeight : defaultHeight;
     const plotWidth = Math.max(10, width - padding.left - padding.right);
     const plotHeight = Math.max(10, height - padding.top - padding.bottom);
 
@@ -421,6 +465,7 @@ export class MortgageChartsManager {
     canvas.addEventListener(
       'touchmove',
       (e) => {
+        if (this.isVerticalTouchScroll) return;
         clearTimeout(this.touchHideTimer);
         this.isTouchScrubbing = true;
         if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
@@ -431,10 +476,17 @@ export class MortgageChartsManager {
       clearTimeout(this.touchHideTimer);
       this.touchHideTimer = setTimeout(clear, 1500);
     });
+    canvas.addEventListener('touchcancel', clear, { passive: true });
 
     canvas.addEventListener('click', (e) => {
-      if (!chart.apply || !this.currentAnalysis || !this.insightData) return;
-      if (!chart.isClickable(this.currentAnalysis, this.insightData)) return;
+      if (!this.currentAnalysis || !this.insightData) return;
+      if (!chart.apply || !chart.isClickable(this.currentAnalysis, this.insightData)) {
+        // Support tap-to-inspect on non-apply insight charts (e.g., Cost of Waiting, Money Kept, Tipping Point)
+        if (Date.now() - this.lastTouchAt < 700) {
+          handleMove(e.clientX, e.clientY);
+        }
+        return;
+      }
       const idx = locate(e.clientX, e.clientY);
       if (idx === null) return;
       const action = chart.apply(idx, this.currentAnalysis, this.insightData);
@@ -529,7 +581,13 @@ export class MortgageChartsManager {
       : this.milestones.find((m) => m.monthIndex === period);
 
     if (this.activeIndex !== 0) {
-      this.setActiveIndex(0, true);
+      if (options.scrollIntoView !== false) {
+        // Snap carousel horizontally without competing against Safari's smooth vertical scrollIntoView
+        this.setActiveIndex(0, false);
+        this.snapViewportInstant(0);
+      } else {
+        this.setActiveIndex(0, true);
+      }
     }
 
     this.hideTooltip(false);
@@ -636,10 +694,11 @@ export class MortgageChartsManager {
 
     // Accessible description
     const c = a.inputs.country;
+    const pinC = pinned ? pinned.inputs.country : c;
     const pinnedDesc = pinned
-      ? ` Comparing against pinned Plan A (${formatMoney(pinned.loanAmount, c)}, mortgage-free ${formatMonthYear(
+      ? ` Comparing against pinned Plan A (${formatMoney(pinned.loanAmount, pinC)}, mortgage-free ${formatMonthYear(
           pinned.plan.payoffDate,
-          c
+          pinC
         )}).`
       : '';
     this.canvasBalance.setAttribute(
@@ -1164,7 +1223,8 @@ export class MortgageChartsManager {
       const calYear = yr.endDate.getFullYear();
       const yrText = dims.width < 480 ? `'${String(calYear).slice(-2)}` : String(calYear);
       const step = years.length > 20 ? 5 : years.length > 10 ? 2 : 1;
-      const nearEnd = idx < years.length - 1 && years.length - 1 - idx < Math.ceil(step / 2);
+      const minEndGap = dims.width < 480 ? 22 : 34;
+      const nearEnd = idx < years.length - 1 && (years.length - 1 - idx) * slotWidth < minEndGap;
       const minHoverGap = dims.width < 480 ? 22 : 30;
       const collidesWithHover =
         !isHovered &&
@@ -1266,7 +1326,7 @@ export class MortgageChartsManager {
     this.isResizeSnapping = true;
     clearTimeout(this.scrollDebounceTimer);
     clearTimeout(this.programmaticScrollTimer);
-    this.viewport.scrollTo({ left: targetLeft, behavior: 'instant' as ScrollBehavior });
+    this.viewport.scrollLeft = targetLeft;
     this.programmaticScrollTimer = setTimeout(() => {
       this.isProgrammaticScrolling = false;
       this.isResizeSnapping = false;
@@ -1305,24 +1365,34 @@ export class MortgageChartsManager {
     let x = clientX - cardRect.left;
     let y = clientY - cardRect.top - 12;
 
+    // Reset anchor before unhiding so narrow-edge shrink-to-fit never skews measured width/height
+    this.tooltipEl.style.left = `${Math.round(cardRect.width / 2)}px`;
+    this.tooltipEl.style.top = '0px';
     this.tooltipEl.innerHTML = htmlContent;
     this.tooltipEl.hidden = false;
 
     const tipW = this.tooltipEl.offsetWidth || 180;
     const tipH = this.tooltipEl.offsetHeight || 80;
+    const padX = 8;
+    const padY = 8;
 
-    // Boundary clamping
-    if (x + tipW / 2 > cardRect.width - 12) {
-      x = cardRect.width - tipW / 2 - 12;
-    } else if (x - tipW / 2 < 12) {
-      x = tipW / 2 + 12;
+    // Horizontal boundary clamping
+    if (tipW >= cardRect.width - padX * 2) {
+      x = cardRect.width / 2;
+    } else if (x + tipW / 2 > cardRect.width - padX) {
+      x = cardRect.width - tipW / 2 - padX;
+    } else if (x - tipW / 2 < padX) {
+      x = tipW / 2 + padX;
     }
 
-    if (y - tipH < 10) {
-      y = clientY - cardRect.top + 24; // show below cursor if too high
+    // Vertical positioning + bottom-edge clamp inside card overflow bounds
+    if (y - tipH < padY) {
+      y = clientY - cardRect.top + 20; // show below cursor if too high
     } else {
       y = y - tipH;
     }
+    const maxTop = Math.max(padY, cardRect.height - tipH - padY);
+    y = Math.max(padY, Math.min(y, maxTop));
 
     this.tooltipEl.style.left = `${Math.round(x)}px`;
     this.tooltipEl.style.top = `${Math.round(y)}px`;
@@ -1354,6 +1424,13 @@ export class MortgageChartsManager {
   // =========================================================================
   // Keyboard Inspection & Selection Helper (WCAG 2.1.1)
   // =========================================================================
+  private announceKeyboardPoint(html: string) {
+    const srEl = document.getElementById('sr-summary');
+    if (srEl && html) {
+      srEl.textContent = stripHtml(html);
+    }
+  }
+
   private stepKeyboardPoint(delta: number) {
     if (!this.hasLoan || !this.currentAnalysis) return;
     const slide = this.slides[this.activeIndex];
@@ -1371,7 +1448,9 @@ export class MortgageChartsManager {
       const next = cur === null || cur === undefined ? (delta > 0 ? 0 : count - 1) : (cur + delta + count) % count;
       this.insightHover[chart.id] = next;
       this.drawInsight(slide);
-      this.showTooltip(centerClientX, topClientY, chart.tooltip(next, a, this.insightData));
+      const html = chart.tooltip(next, a, this.insightData);
+      this.showTooltip(centerClientX, topClientY, html);
+      this.announceKeyboardPoint(html);
       return;
     }
 
@@ -1391,6 +1470,7 @@ export class MortgageChartsManager {
       const html = this.buildBalanceTooltipHtml(a, next);
       if (html) {
         this.showTooltip(centerClientX, topClientY, html);
+        this.announceKeyboardPoint(html);
       }
       return;
     }
@@ -1404,7 +1484,9 @@ export class MortgageChartsManager {
         curIdx < 0 ? (delta > 0 ? 0 : segments.length - 1) : (curIdx + delta + segments.length) % segments.length;
       this.hoverLifetimeSegment = segments[nextIdx]!;
       this.drawLifetimeChart();
-      this.showTooltip(centerClientX, topClientY, this.buildLifetimeTooltipHtml(a));
+      const html = this.buildLifetimeTooltipHtml(a);
+      this.showTooltip(centerClientX, topClientY, html);
+      this.announceKeyboardPoint(html);
       return;
     }
 
@@ -1417,6 +1499,7 @@ export class MortgageChartsManager {
       const html = this.buildCashFlowTooltipHtml(a, next);
       if (html) {
         this.showTooltip(centerClientX, topClientY, html);
+        this.announceKeyboardPoint(html);
       }
     }
   }
@@ -1519,8 +1602,10 @@ export class MortgageChartsManager {
     this.viewport.addEventListener(
       'touchstart',
       (e) => {
+        this.lastTouchAt = Date.now();
         this.flushDirtySlides();
         this.isTouchScrubbing = false;
+        this.isVerticalTouchScroll = false;
         touchFirstMoveTime = 0;
         touchDir = 0;
         touchReversed = false;
@@ -1543,6 +1628,9 @@ export class MortgageChartsManager {
         const dy = t.clientY - touchStartY;
         if (touchFirstMoveTime === 0 && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
           touchFirstMoveTime = Date.now();
+          if (Math.abs(dy) > Math.abs(dx) * 1.2) {
+            this.isVerticalTouchScroll = true;
+          }
         }
         const stepDx = t.clientX - touchLastX;
         if (Math.abs(stepDx) > 8) {
@@ -1560,11 +1648,17 @@ export class MortgageChartsManager {
       (e) => {
         const wasScrubbing = this.isTouchScrubbing;
         this.isTouchScrubbing = false;
+        this.isVerticalTouchScroll = false;
         if (!e.changedTouches[0]) return;
         const deltaX = e.changedTouches[0].clientX - touchStartX;
         const deltaY = e.changedTouches[0].clientY - touchStartY;
         const elapsed = Date.now() - touchStartTime;
         const firstMoveDelay = touchFirstMoveTime > 0 ? touchFirstMoveTime - touchStartTime : 0;
+
+        // Avoid double-jumping a slide when native scroll-snap has already scrolled toward the neighbor
+        const vw = this.viewport.clientWidth;
+        const nativeScrolledIdx = vw > 0 ? Math.round(this.viewport.scrollLeft / vw) : this.activeIndex;
+        const nativeAlreadyAdvanced = nativeScrolledIdx !== this.activeIndex;
 
         // Quick, unidirectional horizontal flick switches slides even when started on a canvas;
         // slower drags, pauses before dragging, or back-and-forth scrubbing stay on the current chart.
@@ -1576,11 +1670,12 @@ export class MortgageChartsManager {
           Math.abs(deltaX) > Math.abs(deltaY) * 1.6;
         const isLegendSwipe =
           !wasScrubbing &&
+          !nativeAlreadyAdvanced &&
           Math.abs(deltaX) > 45 &&
           Math.abs(deltaX) > Math.abs(deltaY) * 1.5 &&
           elapsed < 400;
 
-        if (isLegendSwipe || isQuickCanvasFlick) {
+        if (isLegendSwipe || (isQuickCanvasFlick && !nativeAlreadyAdvanced)) {
           if (deltaX < 0 && this.activeIndex < this.slideCount - 1) {
             this.setActiveIndex(this.activeIndex + 1, true);
           } else if (deltaX > 0 && this.activeIndex > 0) {
@@ -1595,6 +1690,7 @@ export class MortgageChartsManager {
       'touchcancel',
       () => {
         this.isTouchScrubbing = false;
+        this.isVerticalTouchScroll = false;
         touchReversed = false;
       },
       { passive: true }
@@ -1674,11 +1770,41 @@ export class MortgageChartsManager {
         });
       }
     };
-    this.darkSchemeMql?.addEventListener('change', this.onColorSchemeChange);
+    addMqlListener(this.darkSchemeMql, this.onColorSchemeChange);
 
-    // Hide tooltip on tap outside or window scroll
+    // Display scale / DPR change listener (moving window between Retina and 1x external displays)
+    const watchDpr = () => {
+      if (this.dprMql && this.onDprChange) {
+        removeMqlListener(this.dprMql, this.onDprChange);
+      }
+      const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+      this.dprMql = window.matchMedia?.(`(resolution: ${dpr}dppx)`) ?? null;
+      this.onDprChange = () => {
+        const activeSlide = this.slides[this.activeIndex];
+        this.slides.forEach((s) => {
+          if (s === activeSlide) {
+            this.drawSlide(s);
+            this.dirtySlides.delete(s.id);
+          } else {
+            this.dirtySlides.add(s.id);
+          }
+        });
+        watchDpr();
+      };
+      addMqlListener(this.dprMql, this.onDprChange);
+    };
+    watchDpr();
+
+    // Hide tooltip on tap/click outside chart card or window scroll
     this.onWindowScroll = () => this.hideTooltip(true);
     window.addEventListener('scroll', this.onWindowScroll, { passive: true });
+    this.onDocumentOutsideTap = (e: Event) => {
+      if (!this.tooltipEl.hidden && e.target instanceof Node && !this.card.contains(e.target)) {
+        this.hideTooltip(true);
+      }
+    };
+    document.addEventListener('click', this.onDocumentOutsideTap);
+    document.addEventListener('touchstart', this.onDocumentOutsideTap, { passive: true });
   }
 
   // =========================================================================
@@ -1711,14 +1837,16 @@ export class MortgageChartsManager {
 
     let pinnedHtml = '';
     if (this.pinnedAnalysis && this.pinnedAnalysis.plan.rows.length > 0) {
+      const pinC = this.pinnedAnalysis.inputs.country;
       const pinBal = scheduleBalanceAtYears(this.pinnedAnalysis.plan, this.pinnedAnalysis.loanAmount, elapsedYears);
       const delta = row.balance - pinBal;
+      const sameCurrency = REGIONS[pinC].currency === REGIONS[c].currency;
       pinnedHtml = `
         <div class="tip-row pinned">
-          <span>Pinned Plan A:</span> <strong>${formatMoney(pinBal, c)}</strong>
+          <span>Pinned Plan A:</span> <strong>${formatMoney(pinBal, pinC)}</strong>
         </div>
         ${
-          Math.abs(delta) >= 50
+          sameCurrency && Math.abs(delta) >= 50
             ? `<div class="tip-row ${delta < 0 ? 'good' : 'interest'}"><span>vs. Plan A:</span> <strong>${formatSignedMoney(
                 delta,
                 c
@@ -1826,8 +1954,7 @@ export class MortgageChartsManager {
       }
     };
 
-    this.canvasBalance.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
-    this.canvasBalance.addEventListener('mouseleave', () => {
+    const clearBalanceHover = () => {
       if (this.hoverBalancePeriod !== null || this.hoverBalanceMilestone !== null) {
         this.hoverBalancePeriod = null;
         this.hoverBalanceMilestone = null;
@@ -1835,7 +1962,10 @@ export class MortgageChartsManager {
         this.hideTooltip();
         this.drawBalanceChart();
       }
-    });
+    };
+
+    this.canvasBalance.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+    this.canvasBalance.addEventListener('mouseleave', clearBalanceHover);
 
     this.canvasBalance.addEventListener('click', (e) => {
       if (!this.hasLoan || !this.currentAnalysis) return;
@@ -1845,12 +1975,15 @@ export class MortgageChartsManager {
         this.clearBalanceHighlight(false);
         this.hideTooltip(true);
         this.options.onMilestoneClick?.(jewelHit.milestone);
+      } else if (Date.now() - this.lastTouchAt < 700) {
+        handleMove(e.clientX, e.clientY);
       }
     });
 
     this.canvasBalance.addEventListener(
       'touchmove',
       (e) => {
+        if (this.isVerticalTouchScroll) return;
         clearTimeout(this.touchHideTimer);
         this.isTouchScrubbing = true;
         if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
@@ -1859,16 +1992,9 @@ export class MortgageChartsManager {
     );
     this.canvasBalance.addEventListener('touchend', () => {
       clearTimeout(this.touchHideTimer);
-      this.touchHideTimer = setTimeout(() => {
-        if (this.hoverBalancePeriod !== null || this.hoverBalanceMilestone !== null) {
-          this.hoverBalancePeriod = null;
-          this.hoverBalanceMilestone = null;
-          this.canvasBalance.parentElement?.classList.remove('clickable');
-          this.hideTooltip();
-          this.drawBalanceChart();
-        }
-      }, 1500);
+      this.touchHideTimer = setTimeout(clearBalanceHover, 1500);
     });
+    this.canvasBalance.addEventListener('touchcancel', clearBalanceHover, { passive: true });
   }
 
   // =========================================================================
@@ -1984,18 +2110,22 @@ export class MortgageChartsManager {
       this.showTooltip(clientX, clientY, this.buildLifetimeTooltipHtml(a));
     };
 
-    this.canvasLifetime.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
-    this.canvasLifetime.addEventListener('mouseleave', () => {
+    const clearLifetimeHover = () => {
       if (this.hoverLifetimeSegment !== null) {
         this.hoverLifetimeSegment = null;
         this.hideTooltip();
         this.drawLifetimeChart();
       }
-    });
+    };
+
+    this.canvasLifetime.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+    this.canvasLifetime.addEventListener('click', (e) => handleMove(e.clientX, e.clientY));
+    this.canvasLifetime.addEventListener('mouseleave', clearLifetimeHover);
 
     this.canvasLifetime.addEventListener(
       'touchmove',
       (e) => {
+        if (this.isVerticalTouchScroll) return;
         clearTimeout(this.touchHideTimer);
         this.isTouchScrubbing = true;
         if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
@@ -2004,14 +2134,9 @@ export class MortgageChartsManager {
     );
     this.canvasLifetime.addEventListener('touchend', () => {
       clearTimeout(this.touchHideTimer);
-      this.touchHideTimer = setTimeout(() => {
-        if (this.hoverLifetimeSegment !== null) {
-          this.hoverLifetimeSegment = null;
-          this.hideTooltip();
-          this.drawLifetimeChart();
-        }
-      }, 1500);
+      this.touchHideTimer = setTimeout(clearLifetimeHover, 1500);
     });
+    this.canvasLifetime.addEventListener('touchcancel', clearLifetimeHover, { passive: true });
 
     // Legend hover triggers
     const legendEl = document.getElementById('chart-legend-lifetime');
@@ -2094,18 +2219,22 @@ export class MortgageChartsManager {
       }
     };
 
-    this.canvasCashFlow.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
-    this.canvasCashFlow.addEventListener('mouseleave', () => {
+    const clearCashFlowHover = () => {
       if (this.hoverCashFlowYearIdx !== null) {
         this.hoverCashFlowYearIdx = null;
         this.hideTooltip();
         this.drawCashFlowChart();
       }
-    });
+    };
+
+    this.canvasCashFlow.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+    this.canvasCashFlow.addEventListener('click', (e) => handleMove(e.clientX, e.clientY));
+    this.canvasCashFlow.addEventListener('mouseleave', clearCashFlowHover);
 
     this.canvasCashFlow.addEventListener(
       'touchmove',
       (e) => {
+        if (this.isVerticalTouchScroll) return;
         clearTimeout(this.touchHideTimer);
         this.isTouchScrubbing = true;
         if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
@@ -2114,14 +2243,9 @@ export class MortgageChartsManager {
     );
     this.canvasCashFlow.addEventListener('touchend', () => {
       clearTimeout(this.touchHideTimer);
-      this.touchHideTimer = setTimeout(() => {
-        if (this.hoverCashFlowYearIdx !== null) {
-          this.hoverCashFlowYearIdx = null;
-          this.hideTooltip();
-          this.drawCashFlowChart();
-        }
-      }, 1500);
+      this.touchHideTimer = setTimeout(clearCashFlowHover, 1500);
     });
+    this.canvasCashFlow.addEventListener('touchcancel', clearCashFlowHover, { passive: true });
 
     // Cash Flow Legend hover triggers
     const legendEl = document.getElementById('chart-legend-cashflow');
@@ -2142,17 +2266,32 @@ export class MortgageChartsManager {
 
   public destroy() {
     this.clearBalanceHighlight(false);
+    if (this.flushRaf !== null) {
+      cancelAnimationFrame(this.flushRaf);
+      this.flushRaf = null;
+    }
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     if (this.onWindowScroll) {
       window.removeEventListener('scroll', this.onWindowScroll);
       this.onWindowScroll = null;
     }
+    if (this.onDocumentOutsideTap) {
+      document.removeEventListener('click', this.onDocumentOutsideTap);
+      document.removeEventListener('touchstart', this.onDocumentOutsideTap);
+      this.onDocumentOutsideTap = null;
+    }
     if (this.darkSchemeMql && this.onColorSchemeChange) {
-      this.darkSchemeMql.removeEventListener('change', this.onColorSchemeChange);
+      removeMqlListener(this.darkSchemeMql, this.onColorSchemeChange);
       this.onColorSchemeChange = null;
       this.darkSchemeMql = null;
     }
+    if (this.dprMql && this.onDprChange) {
+      removeMqlListener(this.dprMql, this.onDprChange);
+      this.onDprChange = null;
+      this.dprMql = null;
+    }
+    this.tooltipEl.remove();
     clearTimeout(this.programmaticScrollTimer);
     clearTimeout(this.scrollDebounceTimer);
     clearTimeout(this.touchHideTimer);

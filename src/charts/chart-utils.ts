@@ -46,36 +46,47 @@ if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D
     h: number,
     radii?: number | number[]
   ) {
+    const absW = Math.abs(w);
+    const absH = Math.abs(h);
+    const x0 = w >= 0 ? x : x + w;
+    const y0 = h >= 0 ? y : y + h;
+    const clampR = (r: number | undefined) => Math.max(0, Math.min(Number(r) || 0, absW / 2, absH / 2));
+
     let rTopLeft = 0;
     let rTopRight = 0;
     let rBottomRight = 0;
     let rBottomLeft = 0;
 
     if (typeof radii === 'number') {
-      rTopLeft = rTopRight = rBottomRight = rBottomLeft = Math.min(radii, w / 2, h / 2);
+      rTopLeft = rTopRight = rBottomRight = rBottomLeft = clampR(radii);
     } else if (Array.isArray(radii)) {
       if (radii.length === 1) {
-        rTopLeft = rTopRight = rBottomRight = rBottomLeft = Math.min(radii[0] || 0, w / 2, h / 2);
+        rTopLeft = rTopRight = rBottomRight = rBottomLeft = clampR(radii[0]);
       } else if (radii.length === 2) {
-        rTopLeft = rBottomRight = Math.min(radii[0] || 0, w / 2, h / 2);
-        rTopRight = rBottomLeft = Math.min(radii[1] || 0, w / 2, h / 2);
-      } else if (radii.length === 4) {
-        rTopLeft = Math.min(radii[0] || 0, w / 2, h / 2);
-        rTopRight = Math.min(radii[1] || 0, w / 2, h / 2);
-        rBottomRight = Math.min(radii[2] || 0, w / 2, h / 2);
-        rBottomLeft = Math.min(radii[3] || 0, w / 2, h / 2);
+        rTopLeft = rBottomRight = clampR(radii[0]);
+        rTopRight = rBottomLeft = clampR(radii[1]);
+      } else if (radii.length === 3) {
+        rTopLeft = clampR(radii[0]);
+        rTopRight = rBottomLeft = clampR(radii[1]);
+        rBottomRight = clampR(radii[2]);
+      } else if (radii.length >= 4) {
+        rTopLeft = clampR(radii[0]);
+        rTopRight = clampR(radii[1]);
+        rBottomRight = clampR(radii[2]);
+        rBottomLeft = clampR(radii[3]);
       }
     }
 
-    this.moveTo(x + rTopLeft, y);
-    this.lineTo(x + w - rTopRight, y);
-    if (rTopRight > 0) this.arcTo(x + w, y, x + w, y + rTopRight, rTopRight);
-    this.lineTo(x + w, y + h - rBottomRight);
-    if (rBottomRight > 0) this.arcTo(x + w, y + h, x + w - rBottomRight, y + h, rBottomRight);
-    this.lineTo(x + rBottomLeft, y + h);
-    if (rBottomLeft > 0) this.arcTo(x, y + h, x, y + h - rBottomLeft, rBottomLeft);
-    this.lineTo(x, y + rTopLeft);
-    if (rTopLeft > 0) this.arcTo(x, y, x + rTopLeft, y, rTopLeft);
+    this.moveTo(x0 + rTopLeft, y0);
+    this.lineTo(x0 + absW - rTopRight, y0);
+    if (rTopRight > 0) this.arcTo(x0 + absW, y0, x0 + absW, y0 + rTopRight, rTopRight);
+    this.lineTo(x0 + absW, y0 + absH - rBottomRight);
+    if (rBottomRight > 0) this.arcTo(x0 + absW, y0 + absH, x0 + absW - rBottomRight, y0 + absH, rBottomRight);
+    this.lineTo(x0 + rBottomLeft, y0 + absH);
+    if (rBottomLeft > 0) this.arcTo(x0, y0 + absH, x0, y0 + absH - rBottomLeft, rBottomLeft);
+    this.lineTo(x0, y0 + rTopLeft);
+    if (rTopLeft > 0) this.arcTo(x0, y0, x0 + rTopLeft, y0, rTopLeft);
+    this.closePath();
     return this;
   };
 }
@@ -145,7 +156,7 @@ export const getMilestoneColor = (key: MilestoneData['key'], colors: ChartThemeC
     case 'half':
       return colors.warnColor;
     case 'free':
-      return colors.isDark ? '#34d399' : '#10b981';
+      return colors.extraColor;
   }
 };
 
@@ -163,7 +174,7 @@ export const getThemeColors = (): ChartThemeColors => {
         isDark = false;
       } else {
         isDark =
-          window.matchMedia('(prefers-color-scheme: dark)').matches ||
+          Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches) ||
           document.documentElement.classList.contains('dark');
       }
     }
@@ -176,8 +187,9 @@ export const getThemeColors = (): ChartThemeColors => {
  * Calculates human-friendly round tick intervals (e.g. 20k, 50k, 100k, 200k).
  */
 export const getNiceTicks = (maxValue: number, maxTicks = 5): number[] => {
-  if (maxValue <= 0) return [0];
-  const roughStep = maxValue / (maxTicks - 1);
+  if (!Number.isFinite(maxValue) || maxValue <= 0) return [0];
+  const safeMaxTicks = Math.max(2, Math.round(maxTicks));
+  const roughStep = maxValue / (safeMaxTicks - 1);
   const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)));
   const normalized = roughStep / magnitude;
 
@@ -228,7 +240,10 @@ export const initHiDpiCanvas = (
   width: number,
   height: number
 ): CanvasRenderingContext2D | null => {
-  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 2 : 2;
+  const isPrint =
+    forcePrintLightMode || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('print')?.matches));
+  const baseDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 2 : 2;
+  const dpr = isPrint ? Math.max(baseDpr, 2) : baseDpr;
   const targetW = Math.max(1, Math.round(width * dpr));
   const targetH = Math.max(1, Math.round(height * dpr));
   const cssW = `${width}px`;
@@ -279,6 +294,10 @@ export const drawMoneyGrid = (
   ctx.setLineDash([4, 4]);
   ctx.font = font(11);
   ctx.textAlign = 'right';
+  const maxLabelWidth = Math.max(24, dims.padding.left - 12);
+  const useFullLabels =
+    dims.width > 480 &&
+    ticks.every((v) => ctx.measureText(formatMoney(v, country, false)).width <= maxLabelWidth);
   ticks.forEach((v) => {
     const y = dims.padding.top + dims.plotHeight - (v / maxY) * dims.plotHeight;
     ctx.beginPath();
@@ -286,8 +305,8 @@ export const drawMoneyGrid = (
     ctx.lineTo(dims.padding.left + dims.plotWidth, y);
     ctx.stroke();
     ctx.fillStyle = colors.mutedColor;
-    const label = dims.width > 480 ? formatMoney(v, country, false) : formatCompactMoney(v, country);
-    ctx.fillText(label, dims.padding.left - 8, y + 4);
+    const label = useFullLabels ? formatMoney(v, country, false) : formatCompactMoney(v, country);
+    ctx.fillText(label, dims.padding.left - 8, y + 4, maxLabelWidth);
   });
   ctx.restore();
 };
@@ -300,7 +319,11 @@ export const drawYearAxis = (
   maxYears: number
 ) => {
   const getX = (t: number) => dims.padding.left + (t / maxYears) * dims.plotWidth;
-  const step = maxYears < 2 ? 0.5 : maxYears <= 10 ? 1 : maxYears <= 20 ? 2 : 5;
+  let step = maxYears < 2 ? 0.5 : maxYears <= 10 ? 1 : maxYears <= 20 ? 2 : 5;
+  const minTickPx = 30;
+  while (maxYears > 0 && (step / maxYears) * dims.plotWidth < minTickPx && step < maxYears) {
+    step = step < 1 ? 1 : step < 2 ? 2 : step < 5 ? 5 : step + 5;
+  }
   ctx.save();
   ctx.fillStyle = colors.mutedColor;
   ctx.font = font(11);

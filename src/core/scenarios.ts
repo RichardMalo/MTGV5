@@ -9,10 +9,12 @@
 
 import { Analysis, ComparisonDelta, ExtraMonthlyTiming, LumpSumTiming, MortgageInputs, ScheduleResult } from './types.js';
 import {
+  addMonthsClamped,
   cappedPrepaymentPerYear,
   clamp,
   findPeriodForDate,
   isLumpSumPeriod,
+  isValidIsoDate,
   parseDate,
   paymentDate,
   periodicRate,
@@ -51,7 +53,7 @@ const hasLoan = (a: Analysis) => a.loanAmount > 0 && a.plan.numPayments > 0;
 
 /** Rounds a raw step up to a "nice" value: 10, 25, 50, 100, 250, 500, 1000… */
 export const niceStep = (raw: number): number => {
-  if (raw <= 0) return 10;
+  if (!Number.isFinite(raw) || raw <= 0) return 10;
   const mag = Math.pow(10, Math.floor(Math.log10(raw)));
   const n = raw / mag;
   const nice = n <= 1 ? 1 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;
@@ -101,9 +103,11 @@ const toPoint = (a: Analysis, extraMonthly: number, s: AnySchedule): SweepPoint 
  */
 export const extraPaymentSweep = (a: Analysis, steps = 20, nudge = 100): ExtraSweep | null => {
   if (!hasLoan(a)) return null;
+  const safeSteps = Number.isFinite(steps) ? Math.max(1, Math.round(steps)) : 20;
+  const safeNudge = Number.isFinite(nudge) && nudge > 0 ? nudge : 100;
   const cur = Math.max(0, a.inputs.extraMonthly);
-  const step = niceStep(Math.max(500, cur * 2, a.monthlyEquivalent * 0.5) / steps);
-  const maxExtra = step * steps;
+  const step = niceStep(Math.max(500, cur * 2, a.monthlyEquivalent * 0.5) / safeSteps);
+  const maxExtra = step * safeSteps;
   const base = baseParams(a);
   const current = toPoint(a, cur, a.plan);
 
@@ -127,9 +131,9 @@ export const extraPaymentSweep = (a: Analysis, steps = 20, nudge = 100): ExtraSw
         );
 
   const points: SweepPoint[] = [];
-  for (let i = 0; i <= steps; i++) points.push(run(i * step));
+  for (let i = 0; i <= safeSteps; i++) points.push(run(i * step));
 
-  const next = run(cur + nudge);
+  const next = run(cur + safeNudge);
 
   const region = REGIONS[a.inputs.country];
   const perYear = a.plan.periodsPerYear;
@@ -177,7 +181,7 @@ export const extraPaymentSweep = (a: Analysis, steps = 20, nudge = 100): ExtraSw
   }
   const perDollar = cur > 0 && extraMonthlyPaid > 0 ? extraInterestSaved / extraMonthlyPaid : null;
 
-  return { points, current, next, nudge, step, maxExtra, capExtraMonthly, perDollar };
+  return { points, current, next, nudge: safeNudge, step, maxExtra, capExtraMonthly, perDollar };
 };
 
 // ---------------------------------------------------------------------------
@@ -327,7 +331,14 @@ export const strategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs): 
   const money = (x: number) => formatMoney(x, a.inputs.country);
 
   const entry = entryInputs
-    ? extractStrategyInputs(sanitizeInputs({ ...a.inputs, ...entryInputs }))
+    ? extractStrategyInputs(
+        sanitizeInputs({
+          ...a.inputs,
+          oneTimeLumpSum: 0,
+          oneTimeLumpSumDate: '',
+          ...entryInputs
+        })
+      )
     : extractStrategyInputs(a.inputs);
   const entryBasePayment = regularPayment({
     ...base,
@@ -364,6 +375,7 @@ export const strategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs): 
     const extraTiming = patch.extraMonthlyTiming ?? a.inputs.extraMonthlyTiming;
     const lumpVal = patch.annualLumpSum ?? 0;
     const lumpTiming = patch.lumpSumTiming ?? a.inputs.lumpSumTiming;
+    const oneTimeVal = patch.oneTimeLumpSum ?? 0;
     const incVal = patch.paymentIncreaseEnabled && patch.customPayment ? round2(patch.customPayment - monthlyBase) : 0;
     return (
       a.inputs.frequency === freq &&
@@ -371,9 +383,16 @@ export const strategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs): 
       (extra <= 0 || a.inputs.extraMonthlyTiming === extraTiming) &&
       Math.abs(a.inputs.annualLumpSum - lumpVal) < 0.5 &&
       (lumpVal <= 0 || a.inputs.lumpSumTiming === lumpTiming) &&
+      Math.abs(a.inputs.oneTimeLumpSum - oneTimeVal) < 0.5 &&
       Math.abs(a.paymentIncrease - incVal) < 0.05
     );
   };
+
+  // When an AU offset account is active, isolate incremental prepayment ROI from offset-driven savings.
+  const hasOffset = activeOffset(a) > 0;
+  const offsetBaselineInterest = hasOffset
+    ? simulateScheduleSummary({ ...base, frequency: 'monthly' }).totalInterest
+    : a.baseline.totalInterest;
 
   const build = (
     id: string,
@@ -387,8 +406,11 @@ export const strategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs): 
     badge?: string
   ): Strategy => {
     const months = scheduleMonths(s);
-    const committed = Math.max(0, extraPerYear) * (months / 12);
+    const schedExtraPerYear = Math.max(0, (s.basePayment ?? s.regularPayment) * s.periodsPerYear - monthlyBase * 12);
+    const schedCommitted = schedExtraPerYear >= 10 ? schedExtraPerYear * (months / 12) : 0;
+    const committed = round2(totalPrepaid(s) + schedCommitted);
     const interestSaved = round2(Math.max(0, a.baseline.totalInterest - s.totalInterest));
+    const incrementalInterestSaved = round2(Math.max(0, offsetBaselineInterest - s.totalInterest));
     return {
       id,
       label,
@@ -398,8 +420,8 @@ export const strategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs): 
       monthsSaved: Math.max(0, Math.round(a.baseline.numPayments - months)),
       extraPerYear: round2(Math.max(0, extraPerYear)),
       payoffDate: s.payoffDate,
-      // Undefined (0) when the strategy costs no extra cash, e.g. baseline monthly or regular bi-weekly.
-      perDollar: committed >= 1 ? interestSaved / committed : 0,
+      // Undefined (0) when the strategy costs no extra cash, e.g. baseline monthly, regular bi-weekly, or offset-only.
+      perDollar: committed >= 1 ? incrementalInterestSaved / committed : 0,
       patch,
       isCurrent,
       isApplied: !isCurrent && matchesActive(patch),
@@ -512,13 +534,24 @@ export const strategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs): 
   const perYear = entrySchedule.periodsPerYear;
   const extraPerYear =
     entrySchedule.regularPayment * perYear + entry.extraMonthly * 12 + entry.annualLumpSum - monthlyBase * 12;
-  const currentCapped = cappedPrepaymentPerYear(
-    a.inputs.country,
-    entry.extraMonthly,
-    entry.annualLumpSum,
-    entryPaymentIncrease,
-    perYear
-  );
+  const entryOneTimePeriod =
+    entryOneTime > 0
+      ? findPeriodForDate(
+          parseDate(a.inputs.startDate),
+          entryOneTimeDate,
+          entry.frequency,
+          Math.max(1, Math.round(a.inputs.amortizationYears * perYear))
+        )
+      : null;
+  const entryOneTimeApplied = entryOneTimePeriod !== null && entryOneTimePeriod <= entrySchedule.numPayments;
+  const currentCapped =
+    cappedPrepaymentPerYear(
+      a.inputs.country,
+      entry.extraMonthly,
+      entry.annualLumpSum,
+      entryPaymentIncrease,
+      perYear
+    ) + (entryOneTimeApplied ? entryOneTime : 0);
   const { badge, detail } = describeStrategy(a, entry, entrySchedule, entryBasePayment, entryPaymentIncrease);
   const includeOneTimeInPatch = entryOneTime > 0 || a.inputs.oneTimeLumpSum > 0;
   const currentPatch: Partial<MortgageInputs> | null = isEntrySameAsActive
@@ -738,29 +771,41 @@ export const costOfWaiting = (
   const useCurrent = strategy === null;
   if (!hasLoan(a) || (useCurrent && !a.hasStrategy)) return [];
   const strat = strategy ?? currentStrategy(a);
-  const base = baseParams(a);
+  // Explicit custom strategies must not inherit an active AU offset balance unless they specify one.
+  const base = useCurrent ? baseParams(a) : { ...baseParams(a), offsetBalance: 0 };
   const start = parseDate(a.inputs.startDate);
   const baseCumInterest = cumulativeInterest(a.baseline).interest;
   const out: DelayPoint[] = [];
 
   for (const d of delays) {
+    if (!Number.isFinite(d)) continue;
     let totalInterest: number;
     let months: number;
-    if (d <= 0) {
+    const periods = d > 0 ? Math.round(d * 12) : 0;
+    if (periods <= 0) {
       const s = useCurrent ? a.plan : simulateScheduleSummary({ ...base, ...strat });
       totalInterest = s.totalInterest;
       months = scheduleMonths(s);
     } else {
-      const periods = Math.round(d * 12);
       if (periods >= a.baseline.numPayments || d >= a.inputs.amortizationYears) continue;
       const balance = a.baseline.rows[periods - 1]!.balance;
       const interest1 = baseCumInterest[periods]!;
       const phase2Start = isoDate(paymentDate(start, periods + 1, 'monthly'));
+      // Shift any scheduled one-time lump sum forward by the delay rather than pulling a future date earlier.
+      let delayedOneTimeDate: string | undefined;
+      if (strat.oneTimeLumpSum) {
+        if (strat.oneTimeLumpSumDate && isValidIsoDate(strat.oneTimeLumpSumDate)) {
+          const orig = parseDate(strat.oneTimeLumpSumDate);
+          const anchor = orig.getTime() < start.getTime() ? start : orig;
+          delayedOneTimeDate = isoDate(addMonthsClamped(anchor, periods));
+        } else {
+          delayedOneTimeDate = phase2Start;
+        }
+      }
       const phase2 = simulateScheduleSummary({
         ...base,
         ...strat,
-        // If delaying a one-time lump sum, apply it at the start of phase 2
-        oneTimeLumpSumDate: strat.oneTimeLumpSum ? phase2Start : undefined,
+        oneTimeLumpSumDate: delayedOneTimeDate,
         principal: balance,
         years: a.inputs.amortizationYears - d,
         startDate: phase2Start
@@ -822,8 +867,17 @@ export const buildMilestones = (a: Analysis): MilestoneData[] => {
   const tippingYear = tipInfo.crossYear ?? -1;
   const basePmt = plan.basePayment ?? plan.regularPayment;
   const baseTipRow = plan.rows.find(
-    (r) => r.principal >= r.interest && round2(basePmt - r.interest) >= r.interest
+    (r) => r.principal > 0 && r.principal >= r.interest && round2(basePmt - r.interest) >= r.interest
   );
+  const oneTimePeriod =
+    inp.oneTimeLumpSum > 0
+      ? findPeriodForDate(
+          parseDate(inp.startDate),
+          inp.oneTimeLumpSumDate,
+          inp.frequency,
+          Math.max(1, Math.round(inp.amortizationYears * plan.periodsPerYear))
+        )
+      : null;
   let halfEquityYear = -1;
 
   for (const yr of a.years) {
@@ -877,6 +931,7 @@ export const buildMilestones = (a: Analysis): MilestoneData[] => {
           round2(row.principal + row.extra - inp.annualLumpSum) < row.interest;
         const isOneTimeLumpRow =
           inp.oneTimeLumpSum > 0 &&
+          oneTimePeriod === row.n &&
           row.extra >= inp.oneTimeLumpSum - 0.01 &&
           round2(row.principal + row.extra - inp.oneTimeLumpSum) < row.interest;
         const useYearTotals = (isAnnualLumpRow || isOneTimeLumpRow) && round2(yr.principal + yr.extra) >= yr.interest;
@@ -962,28 +1017,30 @@ export const buildMilestones = (a: Analysis): MilestoneData[] => {
     }
   }
 
-  // 3. 50% Equity (displays exact payment date when balance crosses 50%)
-  if (halfEquityYear > 0) {
+  // 3. 50% Paid Off (displays exact payment date when loan balance crosses 50%; omitted on single-payment payoffs)
+  if (halfEquityYear > 0 && plan.rows.length > 1) {
     const yHalf = a.years.find((y) => y.year === halfEquityYear) || a.years[a.years.length - 1];
     if (yHalf) {
       const halfMonthRow = plan.rows.find((r) => r.balance <= initialPrincipal * 0.5);
       const halfMonth = halfMonthRow ? halfMonthRow.n : Math.min(plan.rows.length, halfEquityYear * plan.periodsPerYear);
       const halfDate = halfMonthRow ? halfMonthRow.date : yHalf.endDate;
       const halfBalance = halfMonthRow ? halfMonthRow.balance : yHalf.endBalance;
-      milestones.push({
-        key: 'half',
-        title: '50% Equity',
-        pillClass: 'milestone-pill-half',
-        icon: '½',
-        year: halfEquityYear,
-        monthIndex: halfMonth,
-        dateStr: formatMonthYear(halfDate, c),
-        mainMetric: money(halfBalance),
-        subMetric: '50% loan cleared',
-        descText: `Halfway mark · Balance halved to ${money(halfBalance)} as payoff accelerates.`,
-        badgeDesktop: '<span class="milestone-badge milestone-half">50%</span>',
-        pipMobile: '<span class="milestone-pip pip-half" title="50% Equity">½</span>'
-      });
+      if (halfMonth < plan.rows.length || halfBalance > 0.005) {
+        milestones.push({
+          key: 'half',
+          title: '50% Paid Off',
+          pillClass: 'milestone-pill-half',
+          icon: '½',
+          year: halfEquityYear,
+          monthIndex: halfMonth,
+          dateStr: formatMonthYear(halfDate, c),
+          mainMetric: money(halfBalance),
+          subMetric: '50% loan cleared',
+          descText: `Halfway mark · Balance halved to ${money(halfBalance)} as payoff accelerates.`,
+          badgeDesktop: '<span class="milestone-badge milestone-half">50%</span>',
+          pipMobile: '<span class="milestone-pip pip-half" title="50% Paid Off">½</span>'
+        });
+      }
     }
   }
 
@@ -1107,7 +1164,7 @@ export const computeRenewalStressTest = (
   if (!hasLoan(a) || termYears <= 0 || a.inputs.amortizationYears <= termYears) return null;
 
   const region = REGIONS[a.inputs.country];
-  const remainingAmortYears = Math.max(0.5, round2(a.inputs.amortizationYears - termYears));
+  const remainingAmortYears = Math.max(1 / 12, round2(a.inputs.amortizationYears - termYears));
   const renewalRate = clamp(Number.isFinite(renewalRatePct) ? renewalRatePct : a.inputs.annualRate, 0, 30);
 
   const baseTermIdx = Math.min(a.baseline.rows.length - 1, termYears * 12 - 1);
@@ -1233,7 +1290,7 @@ export interface GoalSeekResult {
  * required to retire the mortgage within `targetMonths`.
  */
 export const solveExtraForTarget = (a: Analysis, targetMonthsRaw: number): GoalSeekResult | null => {
-  if (!hasLoan(a)) return null;
+  if (!hasLoan(a) || !Number.isFinite(targetMonthsRaw) || targetMonthsRaw <= 0) return null;
   const targetMonths = Math.max(1, Math.round(targetMonthsRaw));
   const base = baseParams(a);
   const currentMonths = scheduleMonths(a.plan);
@@ -1260,8 +1317,8 @@ export const solveExtraForTarget = (a: Analysis, targetMonthsRaw: number): GoalS
 
   if (!alreadyMetWithoutExtra) {
     let lo = 0;
-    let hi = Math.max(250, Math.round(a.monthlyEquivalent));
-    const maxCap = Math.max(a.loanAmount, hi);
+    const maxCap = Math.min(1e7, Math.max(250, Math.ceil(a.loanAmount * 1.2)));
+    let hi = Math.min(maxCap, Math.max(250, Math.round(a.monthlyEquivalent)));
     while (hi < maxCap && scheduleMonths(evalExtra(hi)) > targetMonths + 0.25) {
       hi = Math.min(maxCap, hi * 2);
     }
@@ -1276,7 +1333,7 @@ export const solveExtraForTarget = (a: Analysis, targetMonthsRaw: number): GoalS
       }
     }
 
-    requiredExtraMonthly = Math.ceil(hi);
+    requiredExtraMonthly = Math.min(1e7, Math.ceil(hi));
     // Verify we don't over-round by $1 if Math.floor already meets target
     if (requiredExtraMonthly > 1 && scheduleMonths(evalExtra(requiredExtraMonthly - 1)) <= targetMonths + 0.25) {
       requiredExtraMonthly -= 1;
@@ -1285,13 +1342,24 @@ export const solveExtraForTarget = (a: Analysis, targetMonthsRaw: number): GoalS
   }
 
   const region = REGIONS[a.inputs.country];
-  const capped = cappedPrepaymentPerYear(
-    a.inputs.country,
-    requiredExtraMonthly,
-    a.inputs.annualLumpSum,
-    a.paymentIncrease,
-    a.plan.periodsPerYear
-  );
+  const oneTimePeriod =
+    a.inputs.oneTimeLumpSum > 0
+      ? findPeriodForDate(
+          parseDate(a.inputs.startDate),
+          a.inputs.oneTimeLumpSumDate,
+          a.inputs.frequency,
+          Math.max(1, Math.round(a.inputs.amortizationYears * a.plan.periodsPerYear))
+        )
+      : null;
+  const oneTimeApplied = oneTimePeriod !== null && oneTimePeriod <= finalSim.numPayments;
+  const capped =
+    cappedPrepaymentPerYear(
+      a.inputs.country,
+      requiredExtraMonthly,
+      a.inputs.annualLumpSum,
+      a.paymentIncrease,
+      a.plan.periodsPerYear
+    ) + (oneTimeApplied ? a.inputs.oneTimeLumpSum : 0);
   const exceedsCap = Boolean(region.prepaymentCap && capped > a.loanAmount * region.prepaymentCap + 0.5);
 
   return {

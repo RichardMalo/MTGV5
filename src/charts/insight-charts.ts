@@ -250,6 +250,28 @@ const keptGeom = (dims: ChartDims, a: Analysis, d: InsightData) => {
   };
 };
 
+const accentPillFg = (colors: ChartThemeColors): string => (colors.isDark ? '#090b10' : '#ffffff');
+
+/** Linearly interpolates a cumulative interest series to match the plotted polyline segments. */
+const cumulativeLerp = (s: CumulativeSeries, year: number): number => {
+  if (s.years.length === 0) return 0;
+  if (year <= s.years[0]!) return s.interest[0]!;
+  const lastIdx = s.years.length - 1;
+  if (year >= s.years[lastIdx]!) return s.interest[lastIdx]!;
+  let lo = 0;
+  let hi = lastIdx;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (s.years[mid]! <= year) lo = mid;
+    else hi = mid;
+  }
+  const t0 = s.years[lo]!;
+  const t1 = s.years[hi]!;
+  const span = t1 - t0;
+  if (span <= 0) return s.interest[lo]!;
+  return s.interest[lo]! + ((year - t0) / span) * (s.interest[hi]! - s.interest[lo]!);
+};
+
 export const keptChart: InsightChart = {
   id: 'kept',
   height: 240,
@@ -268,19 +290,19 @@ export const keptChart: InsightChart = {
     };
 
     if (a.hasStrategy) {
-      // Shaded gap = interest you keep
+      // Shaded gap = interest you keep (linearly interpolated to align flush with stroked polylines)
       ctx.beginPath();
       for (let i = 0; i <= KEPT_SAMPLES; i++) {
         const t = g.sampleT(i);
         const x = g.getX(t);
-        const y = g.getY(cumulativeAt(d.baseCum, t));
+        const y = g.getY(cumulativeLerp(d.baseCum, t));
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
       for (let i = KEPT_SAMPLES; i >= 0; i--) {
         const t = g.sampleT(i);
-        const baseVal = cumulativeAt(d.baseCum, t);
-        const planVal = cumulativeAt(d.planCum, t);
+        const baseVal = cumulativeLerp(d.baseCum, t);
+        const planVal = cumulativeLerp(d.planCum, t);
         ctx.lineTo(g.getX(t), g.getY(Math.min(baseVal, planVal)));
       }
       ctx.closePath();
@@ -300,7 +322,7 @@ export const keptChart: InsightChart = {
       if (finishesEarly) {
         // Debt-free marker
         guideLine(ctx, payoffX, dims, colors);
-        drawPill(ctx, 'Debt-free', payoffX, dims.padding.top + 16, colors.accentColor, '#ffffff', dims);
+        drawPill(ctx, 'Debt-free', payoffX, dims.padding.top + 16, colors.accentColor, accentPillFg(colors), dims);
       }
 
       // Total kept label at the right edge
@@ -314,7 +336,7 @@ export const keptChart: InsightChart = {
           rightX,
           pillY,
           colors.extraColor,
-          '#ffffff',
+          accentPillFg(colors),
           dims
         );
       }
@@ -324,8 +346,8 @@ export const keptChart: InsightChart = {
       const t = g.sampleT(hover);
       const x = g.getX(t);
       guideLine(ctx, x, dims, colors);
-      if (a.hasStrategy) dot(ctx, x, g.getY(cumulativeAt(d.baseCum, t)), colors.baselineColor, colors.cardBg, 4);
-      dot(ctx, x, g.getY(cumulativeAt(d.planCum, t)), colors.interestColor, colors.cardBg);
+      if (a.hasStrategy) dot(ctx, x, g.getY(cumulativeLerp(d.baseCum, t)), colors.baselineColor, colors.cardBg, 4);
+      dot(ctx, x, g.getY(cumulativeLerp(d.planCum, t)), colors.interestColor, colors.cardBg);
     }
   },
 
@@ -337,8 +359,8 @@ export const keptChart: InsightChart = {
   tooltip(i, a, d) {
     const maxYears = Math.max(lastOf(d.baseCum.years), lastOf(d.planCum.years), 1);
     const t = (i / KEPT_SAMPLES) * maxYears;
-    const plan = cumulativeAt(d.planCum, t);
-    const base = cumulativeAt(d.baseCum, t);
+    const plan = cumulativeLerp(d.planCum, t);
+    const base = cumulativeLerp(d.baseCum, t);
     const kept = Math.max(0, base - plan);
     return `
       <div class="tip-header">${monthYear(a, dateAfter(a, t))} <span class="tip-sub">· ${t.toFixed(1)} yrs in</span></div>
@@ -368,6 +390,11 @@ export const keptChart: InsightChart = {
       )} ahead — saving ${b(money(a, a.interestSaved))} in total vs. the original schedule.`;
     }
     const keptEarly = Math.max(0, cumulativeAt(d.baseCum, 5) - cumulativeAt(d.planCum, 5));
+    if (keptEarly < 1) {
+      return `By payoff (${b(monthYear(a, a.plan.payoffDate))}) your strategy keeps ${b(
+        money(a, a.interestSaved)
+      )} in your pocket instead of going to the bank.`;
+    }
     return `By ${b(monthYear(a, dateAfter(a, 5)))} you'll have kept ${b(money(a, keptEarly))} — and by payoff ${b(
       money(a, a.interestSaved)
     )} stays in your pocket instead of going to the bank.`;
@@ -459,18 +486,19 @@ export const tippingChart: InsightChart = {
     // Plan tipping point
     if (px !== null) {
       const x = g.getX(px);
-      const yVal =
-        (valueAt(d.planTip.series, px, 'interest') + valueAt(d.planTip.series, px, 'principal')) / 2;
-      const y = g.getY(yVal);
       guideLine(ctx, x, dims, colors);
-      dot(ctx, x, y, colors.extraColor, colors.cardBg, 6);
+      if (px > 0) {
+        const yVal =
+          (valueAt(d.planTip.series, px, 'interest') + valueAt(d.planTip.series, px, 'principal')) / 2;
+        dot(ctx, x, g.getY(yVal), colors.extraColor, colors.cardBg, 6);
+      }
       drawPill(
         ctx,
         px === 0 ? 'Tipping point · from day 1' : `Tipping point · ${monthYear(a, d.planTip.crossDate)}`,
         x,
         dims.padding.top + 16,
         colors.extraColor,
-        '#ffffff',
+        accentPillFg(colors),
         dims
       );
     }
@@ -966,7 +994,7 @@ export const extraChart: InsightChart = {
     ctx.font = font(11);
     ctx.textAlign = 'center';
     ctx.fillStyle = colors.mutedColor;
-    const labelEvery = 4;
+    const labelEvery = dims.plotWidth < 260 ? 5 : 4;
     sweep.points.forEach((p, i) => {
       if (i % labelEvery === 0) {
         ctx.fillText(
@@ -998,13 +1026,25 @@ export const extraChart: InsightChart = {
       const label = 'Over typical prepay limit';
       const w = ctx.measureText(label).width;
       const fitsRight = capX + 6 + w < rightEdge;
-      ctx.textAlign = fitsRight ? 'left' : 'right';
-      const labelX = fitsRight ? capX + 6 : capX - 6;
-      ctx.fillText(label, labelX, floor - 8);
+      const fitsLeft = capX - 6 - w >= leftEdge + 4;
+      let obsLeft: number;
+      if (fitsRight) {
+        ctx.textAlign = 'left';
+        obsLeft = capX + 6;
+        ctx.fillText(label, obsLeft, floor - 8);
+      } else if (fitsLeft) {
+        ctx.textAlign = 'right';
+        obsLeft = capX - 6 - w;
+        ctx.fillText(label, capX - 6, floor - 8);
+      } else {
+        ctx.textAlign = 'left';
+        obsLeft = leftEdge + 4;
+        ctx.fillText(label, obsLeft, floor - 8, Math.max(40, dims.plotWidth - 8));
+      }
       ctx.restore();
       obstacles.push({
-        left: fitsRight ? labelX : labelX - w,
-        right: fitsRight ? labelX + w : labelX,
+        left: obsLeft,
+        right: Math.min(rightEdge, obsLeft + w),
         top: floor - 19,
         bottom: floor - 5
       });
@@ -1298,6 +1338,22 @@ export const extraChart: InsightChart = {
           )} off your loan.${morePart}`
         : `At 0% interest there's no interest to save.${morePart}`;
     }
+    if (a.plan.totalInterest < 1 && gain < 1) {
+      const extraMonths = Math.max(0, s.current.monthsSaved - (s.points[0]?.monthsSaved ?? 0));
+      if (s.current.extraMonthly <= 0) {
+        return gainMonths > 0
+          ? `Your loan already accrues ${b(money(a, 0))} interest — adding ${b(`${nudge}/mo`)} cuts ${b(
+              formatDuration(gainMonths)
+            )} off your payoff. Tap the curve to try any amount.`
+          : `Your loan already accrues ${b(money(a, 0))} interest — any extra payment goes 100% toward principal.`;
+      }
+      const morePart = gainMonths > 0 ? ` Another ${b(nudge)} would cut ${b(formatDuration(gainMonths))} more.` : '';
+      return extraMonths > 0
+        ? `Your loan already accrues ${b(money(a, 0))} interest — your ${b(`${money(a, s.current.extraMonthly)}/mo`)} extra shaves ${b(
+            formatDuration(extraMonths)
+          )} off your payoff.${morePart}`
+        : `Your loan already accrues ${b(money(a, 0))} interest — your ${b(`${money(a, s.current.extraMonthly)}/mo`)} extra goes straight to principal.${morePart}`;
+    }
     const timePart = gainMonths > 0 ? ` and ${b(formatDuration(gainMonths))}` : '';
     const preTax = equivalentPreTaxRange(a.effectiveAnnualRate);
     const returnNote =
@@ -1347,6 +1403,7 @@ const isSameActiveStrategy = (a: Analysis, patch: Partial<MortgageInputs> | null
   const extraTiming = patch.extraMonthlyTiming ?? a.inputs.extraMonthlyTiming;
   const lumpVal = patch.annualLumpSum ?? 0;
   const lumpTiming = patch.lumpSumTiming ?? a.inputs.lumpSumTiming;
+  const oneTimeVal = patch.oneTimeLumpSum ?? 0;
   const incVal =
     patch.paymentIncreaseEnabled && patch.customPayment
       ? Math.max(0, patch.customPayment - a.baseline.regularPayment)
@@ -1357,6 +1414,7 @@ const isSameActiveStrategy = (a: Analysis, patch: Partial<MortgageInputs> | null
     (extra <= 0 || a.inputs.extraMonthlyTiming === extraTiming) &&
     Math.abs(a.inputs.annualLumpSum - lumpVal) < 0.5 &&
     (lumpVal <= 0 || a.inputs.lumpSumTiming === lumpTiming) &&
+    Math.abs(a.inputs.oneTimeLumpSum - oneTimeVal) < 0.5 &&
     Math.abs(a.paymentIncrease - incVal) < 0.05
   );
 };
@@ -1382,11 +1440,11 @@ export const strategiesChart: InsightChart = {
     const pool = candidates.length > 0 ? candidates : fallbackCandidates;
     const bestValue =
       pool.length > 0 ? pool.reduce((best, s) => (s.perDollar > best.perDollar ? s : best), pool[0]!) : null;
-    const topPenaltyFree = hasInterestSavings
-      ? (list.find((s) => !s.isCurrent && !s.exceedsCap && s.interestSaved >= 1) ??
-        list.find((s) => !s.exceedsCap && s.interestSaved >= 1) ??
-        null)
+    const overallTopPenaltyFree = hasInterestSavings
+      ? (list.find((s) => !s.exceedsCap && s.interestSaved >= 1) ?? null)
       : null;
+    const topPenaltyFree =
+      overallTopPenaltyFree && !overallTopPenaltyFree.isCurrent ? overallTopPenaltyFree : null;
     const wide = dims.width > 460;
 
     list.forEach((s, i) => {
@@ -1530,7 +1588,7 @@ export const strategiesChart: InsightChart = {
         formatDuration(fastest.monthsSaved)
       )} sooner.${yours}`;
     }
-    const top = list.find((s) => !s.isCurrent && !s.exceedsCap) ?? list.find((s) => !s.exceedsCap) ?? list[0]!;
+    const topOverall = list.find((s) => !s.exceedsCap && s.interestSaved >= 1) ?? list[0]!;
     const candidates = list.filter((s) => !s.isCurrent && !s.exceedsCap && s.perDollar > 0);
     const fallback = list.filter((s) => !s.isCurrent && s.perDollar > 0);
     const pool = candidates.length > 0 ? candidates : fallback;
@@ -1540,7 +1598,12 @@ export const strategiesChart: InsightChart = {
           formatMoney(value.perDollar, a.inputs.country, true)
         )} saved per ${money(a, 1)}.`
       : '';
-    const lead = `${b(top.label)} saves the most within typical limits (${b(money(a, top.interestSaved))}).${valuePart}`;
+    if (topOverall.isCurrent) {
+      return `Your current strategy leads within typical limits (${b(
+        money(a, topOverall.interestSaved)
+      )} saved, ${b(`#${rank} of ${list.length}`)}).${valuePart}`;
+    }
+    const lead = `${b(topOverall.label)} saves the most within typical limits (${b(money(a, topOverall.interestSaved))}).${valuePart}`;
     const yours =
       current && current.interestSaved >= 1
         ? ` Your strategy ranks ${b(`#${rank} of ${list.length}`)}.`
@@ -1564,7 +1627,8 @@ export const strategiesChart: InsightChart = {
 // ---------------------------------------------------------------------------
 
 const waitingGeom = (dims: ChartDims, pts: DelayPoint[]) => {
-  const ticks = getNiceTicks(Math.max(1, pts[0]?.interestSaved ?? 1), 5);
+  const maxSaved = Math.max(1, ...pts.map((p) => p.interestSaved));
+  const ticks = getNiceTicks(maxSaved, 5);
   const maxY = lastOf(ticks);
   const slotW = dims.plotWidth / Math.max(1, pts.length);
   return {
@@ -1610,7 +1674,7 @@ export const waitingChart: InsightChart = {
       }
 
       // Lost portion (ghost of "start now")
-      if (p.lostSavings > 0) {
+      if (p.lostSavings > 0 && ySaved > yNow) {
         ctx.fillStyle = colors.interestSoft;
         ctx.beginPath();
         ctx.roundRect(x, yNow, g.barW, ySaved - yNow, [4, 4, 0, 0]);
@@ -1626,7 +1690,7 @@ export const waitingChart: InsightChart = {
       // Kept portion
       ctx.fillStyle = isHover ? colors.extraHover : colors.extraColor;
       ctx.beginPath();
-      ctx.roundRect(x, ySaved, g.barW, floor - ySaved, p.lostSavings > 0 ? 0 : [4, 4, 0, 0]);
+      ctx.roundRect(x, ySaved, g.barW, floor - ySaved, p.lostSavings > 0 && ySaved > yNow ? 0 : [4, 4, 0, 0]);
       ctx.fill();
 
       // Labels

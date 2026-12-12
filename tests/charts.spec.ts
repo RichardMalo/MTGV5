@@ -602,4 +602,62 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
     expect(zeroGeo.topY).toBe(zeroGeo.yYears);
     expect(zeroGeo.botY).toBe(zeroGeo.yYears);
   });
+
+  it('handles chart edge-case captions and strategy comparison consistency cleanly', () => {
+    // 1. User's #1 penalty-free strategy caption does not contradict itself
+    const leader = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      extraMonthly: 5000
+    });
+    const leaderCap = INSIGHT_CHARTS.strategies.caption(leader, computeInsights(leader));
+    expect(leaderCap).toContain('Your current strategy leads');
+    expect(leaderCap).toContain('#1 of 8');
+
+    // 2. Active one-time lump sum does not block clicking matching extraMonthly preset
+    const onceAnd100 = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      extraMonthly: 100,
+      oneTimeLumpSum: 25_000,
+      oneTimeLumpSumDate: '2026-06-01'
+    });
+    const onceInsights = computeInsights(onceAnd100);
+    const extra100Idx = onceInsights.strategies.findIndex((s) => s.id === 'extra-100');
+    expect(INSIGHT_CHARTS.strategies.apply!(extra100Idx, onceAnd100, onceInsights)).not.toBeNull();
+
+    // 3. Future one-time lump sum after year 5 does not say "you'll have kept $0"
+    const year7Lump = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      startDate: '2026-01-01',
+      oneTimeLumpSum: 50_000,
+      oneTimeLumpSumDate: '2033-01-01'
+    });
+    const keptCap = INSIGHT_CHARTS.kept.caption(year7Lump, computeInsights(year7Lump));
+    expect(keptCap).not.toContain('kept <strong>$0</strong>');
+
+    // 4. AU 100% offset does not claim tax-free interest savings on $0 interest loan
+    const auFullOffset = analyzeMortgage({
+      country: 'AU',
+      homePrice: 800_000,
+      downPayment: 160_000,
+      annualRate: 6,
+      amortizationYears: 30,
+      offsetBalance: 640_000,
+      extraMonthly: 200
+    });
+    const extraCap = INSIGHT_CHARTS.extra.caption(auFullOffset, computeInsights(auFullOffset));
+    expect(extraCap).not.toContain('tax-free return');
+    expect(extraCap).not.toContain('saves <strong>$0</strong>');
+  });
 });

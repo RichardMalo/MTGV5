@@ -35,7 +35,12 @@ import {
 } from './regions.js';
 import { formatMoney, formatMonthYear } from './format.js';
 
-export const round2 = (x: number): number => Math.round((x + Number.EPSILON) * 100) / 100;
+export const round2 = (x: number): number => {
+  const v = Math.round((x + Number.EPSILON) * 100) / 100;
+  return v === 0 ? 0 : v;
+};
+
+const hasOwn = (obj: object, key: string): boolean => Object.prototype.hasOwnProperty.call(obj, key);
 
 const num = (v: unknown, fallback: number): number => {
   const n = typeof v === 'number' ? v : parseFloat(String(v));
@@ -55,11 +60,11 @@ export const isValidIsoDate = (s: unknown): s is string => {
 export const sanitizeInputs = (raw: Partial<MortgageInputs>): MortgageInputs => {
   const d = DEFAULT_INPUTS;
   const country =
-    typeof raw.country === 'string' && Object.hasOwn(REGIONS, raw.country)
+    typeof raw.country === 'string' && hasOwn(REGIONS, raw.country)
       ? (raw.country as Country)
       : d.country;
   const frequency =
-    typeof raw.frequency === 'string' && Object.hasOwn(FREQUENCIES, raw.frequency)
+    typeof raw.frequency === 'string' && hasOwn(FREQUENCIES, raw.frequency)
       ? (raw.frequency as Frequency)
       : d.frequency;
   const homePrice = clamp(num(raw.homePrice, d.homePrice), 0, 1e9);
@@ -184,8 +189,10 @@ export const serializeUrlInputs = (raw: Partial<MortgageInputs>): URLSearchParam
 /** Interest rate per payment period, honouring the country's compounding convention. */
 export const periodicRate = (annualPct: number, compounding: Compounding, perYear: number): number => {
   const r = Math.max(0, annualPct) / 100;
+  if (r <= 0) return 0;
   if (compounding === 'semi-annual') return Math.pow(1 + r / 2, 2 / perYear) - 1;
-  return r / perYear;
+  if (perYear === 12) return r / 12;
+  return Math.pow(1 + r / 12, 12 / perYear) - 1;
 };
 
 /** Effective annual interest rate in percent (guaranteed tax-free return of prepaying mortgage principal). */
@@ -219,6 +226,7 @@ export const annuityPayment = (principal: number, r: number, n: number): number 
 /** Parses YYYY-MM-DD as a local date (avoids the UTC off-by-one of `new Date('YYYY-MM-DD')`). */
 export const parseDate = (s: string): Date => {
   const [y, m, d] = s.split('-').map(Number);
+  if (!Number.isFinite(y)) return new Date(2026, 0, 1);
   return new Date(y!, (m || 1) - 1, d || 1);
 };
 
@@ -333,13 +341,31 @@ export const regularPayment = (p: Omit<ScheduleParams, 'startDate'>): number => 
   let pmt = round2(exact);
   if (pmt < minAmortizing) {
     pmt = minAmortizing;
-  } else {
-    // If cent-rounding shortfall (payment + per-period interest rounding) compounds into a large final-period balloon, round up 1 cent.
+  } else if (n > 1) {
+    // Only check for compounded cent-rounding balloons when worst-case per-period rounding drift could exceed half a payment.
     const fvFactor = r > 0 ? (Math.pow(1 + r, n) - 1) / r : n;
-    const interestDrift = r > 0 ? Math.max(0, period1Interest - bal0 * r) : 0;
-    const netShortfall = exact - pmt + interestDrift;
-    if (netShortfall > 0 && netShortfall * fvFactor > pmt * 0.5) {
-      pmt = round2(pmt + 0.01);
+    const maxPotentialDrift = Math.max(0, exact - pmt) + (r > 0 ? 0.005 : 0);
+    if (maxPotentialDrift * fvFactor > pmt * 0.5) {
+      if (r <= 0) {
+        pmt = round2(pmt + 0.01);
+      } else {
+        const finalPaymentRatio = (cand: number): number => {
+          let bal = bal0;
+          for (let k = 1; k < n && bal > 0; k++) {
+            const intr = round2(bal * r);
+            const prin = round2(cand - intr);
+            bal = round2(bal - prin);
+            if (bal < 0.005) return 0;
+          }
+          if (bal <= 0) return 0;
+          return round2(bal + round2(bal * r)) / cand;
+        };
+        let bumps = 0;
+        while (bumps < 5 && finalPaymentRatio(pmt) > 1.5) {
+          pmt = round2(pmt + 0.01);
+          bumps++;
+        }
+      }
     }
   }
   return pmt;
@@ -545,10 +571,12 @@ export const computeBasePayment = (
     const ltv = homePrice > 0 ? base / homePrice : 0;
     loanAmount = round2(base);
     if (region.insurance === 'cmhc' && homePrice > 0 && base > 0) {
-      const meetsMinDown = downPayment + 0.5 >= canadianMinimumDown(homePrice);
+      const minDown = canadianMinimumDown(homePrice);
+      const minDownTol = Math.min(0.5, minDown * 0.01);
+      const meetsMinDown = downPayment + minDownTol >= minDown;
       const rate =
         homePrice < CMHC_MAX_PRICE && meetsMinDown
-          ? cmhcPremiumRate(ltv, inputs.amortizationYears)
+          ? cmhcPremiumRate(Math.min(ltv, 0.95), inputs.amortizationYears)
           : null;
       if (rate !== null) {
         loanAmount = round2(base + round2(base * rate));
@@ -656,7 +684,8 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
 
     if (region.insurance === 'cmhc' && homePrice > 0 && base > 0) {
       const minDown = canadianMinimumDown(homePrice);
-      const meetsMinDown = downPayment + 0.5 >= minDown;
+      const minDownTol = Math.min(0.5, minDown * 0.01);
+      const meetsMinDown = downPayment + minDownTol >= minDown;
       if (!meetsMinDown) {
         notes.push({
           level: 'error',
@@ -665,7 +694,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
       }
       const rate =
         homePrice < CMHC_MAX_PRICE && meetsMinDown
-          ? cmhcPremiumRate(purchaseLtv, inputs.amortizationYears)
+          ? cmhcPremiumRate(Math.min(purchaseLtv, 0.95), inputs.amortizationYears)
           : null;
       if (rate !== null) {
         insurance.kind = 'cmhc';
@@ -785,7 +814,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
       if (insurance.kind === 'cmhc' && insurance.premium > 0) {
         notes.push({
           level: 'info',
-          text: `LTV cliff: adding ${money(needed)} more down reaches 20% LTV and eliminates ${money(
+          text: `LTV cliff: adding ${money(needed)} more down reaches 20% down (80% LTV) and eliminates ${money(
             insurance.premium
           )} in CMHC insurance.`,
           action: {
@@ -797,7 +826,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
       } else if (insurance.kind === 'pmi' && insurance.pmiTotal > 0) {
         notes.push({
           level: 'info',
-          text: `LTV cliff: adding ${money(needed)} more down reaches 20% LTV and eliminates ${money(
+          text: `LTV cliff: adding ${money(needed)} more down reaches 20% down (80% LTV) and eliminates ${money(
             insurance.pmiTotal
           )} in PMI.`,
           action: {
@@ -853,6 +882,27 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     notes.push({ level: 'info', text: 'Amortizations longer than 30 years are uncommon and greatly increase total interest.' });
   }
 
+  const oneTimePeriod =
+    inputs.oneTimeLumpSum > 0 && loanAmount > 0
+      ? findPeriodForDate(
+          parseDate(inputs.startDate),
+          inputs.oneTimeLumpSumDate,
+          inputs.frequency,
+          Math.max(1, Math.round(inputs.amortizationYears * plan.periodsPerYear))
+        )
+      : null;
+  const oneTimeApplied = oneTimePeriod !== null && oneTimePeriod <= plan.numPayments;
+
+  if (inputs.oneTimeLumpSum > 0 && loanAmount > 0 && !oneTimeApplied && inputs.oneTimeLumpSumDate) {
+    notes.push({
+      level: 'info',
+      text: `Your ${money(inputs.oneTimeLumpSum)} one-time lump sum (${formatMonthYear(
+        parseDate(inputs.oneTimeLumpSumDate),
+        inputs.country
+      )}) falls after the loan is paid off and isn't applied.`
+    });
+  }
+
   const yearlyPrepay = cappedPrepaymentPerYear(
     inputs.country,
     inputs.extraMonthly,
@@ -871,7 +921,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
           region.prepaymentCap * 100
         }% of ${basis} per year (${money(capDollars)}). Check your mortgage terms.`
       });
-    } else if (inputs.oneTimeLumpSum > 0 && yearlyPrepay + inputs.oneTimeLumpSum > capDollars) {
+    } else if (oneTimeApplied && yearlyPrepay + inputs.oneTimeLumpSum > capDollars) {
       notes.push({
         level: 'warn',
         text: `Your ${money(inputs.oneTimeLumpSum)} one-time lump sum brings that year's prepayments to ${money(
@@ -885,7 +935,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     inputs.frequency !== 'monthly' ||
     inputs.extraMonthly > 0 ||
     inputs.annualLumpSum > 0 ||
-    inputs.oneTimeLumpSum > 0 ||
+    oneTimeApplied ||
     activeOffset > 0 ||
     paymentIncrease > 0;
   const baselineMonths = baseline.numPayments;

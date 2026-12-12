@@ -929,4 +929,170 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     expect(delta.monthsDelta).toBe(-60); // 5 years sooner
     expect(delta.monthlyHousingDelta).toBeLessThan(delta.monthlyPaymentDelta); // $650/mo lower fees
   });
+
+  it('isolates AU offset ROI, tracks oneTimeLumpSum cleanly, and uses actual prepaid totals in strategyLeaderboard', () => {
+    const auOffset = analyzeMortgage({
+      country: 'AU',
+      homePrice: 800_000,
+      downPayment: 160_000,
+      annualRate: 6,
+      amortizationYears: 30,
+      offsetBalance: 200_000
+    });
+    const extra100 = strategyLeaderboard(auOffset).find((s) => s.id === 'extra-100')!;
+    expect(extra100.perDollar).toBeGreaterThan(0.1);
+    expect(extra100.perDollar).toBeLessThan(2);
+
+    const auFull = analyzeMortgage({ ...auOffset.inputs, offsetBalance: 640_000 });
+    expect(strategyLeaderboard(auFull).find((s) => s.id === 'extra-100')!.perDollar).toBe(0);
+
+    // One-time lump sum included in perDollar, exceedsCap, and does not leak from active into entryInputs
+    const bigOnce = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      startDate: '2026-01-01',
+      oneTimeLumpSum: 200_000,
+      oneTimeLumpSumDate: '2026-01-01'
+    });
+    const curBigOnce = strategyLeaderboard(bigOnce).find((s) => s.isCurrent)!;
+    expect(curBigOnce.exceedsCap).toBe(true);
+    expect(curBigOnce.perDollar).toBeGreaterThan(1);
+    expect(curBigOnce.perDollar).toBeLessThan(3);
+
+    const entry500 = extractStrategyInputs(
+      analyzeMortgage({ ...bigOnce.inputs, oneTimeLumpSum: 0, extraMonthly: 500 }).inputs
+    );
+    const activeCombo = analyzeMortgage({ ...bigOnce.inputs, extraMonthly: 100, oneTimeLumpSum: 50_000 });
+    const comboBoard = strategyLeaderboard(activeCombo, entry500);
+    expect(comboBoard.find((s) => s.isCurrent)!.badge).not.toContain('one-time');
+    expect(comboBoard.find((s) => s.id === 'extra-100')!.isApplied).toBe(false);
+
+    // Short 2-year loan end-of-year lump sum uses actual prepaid ($2,000, not $4,000)
+    const shortLoan = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 100_000,
+      annualRate: 5,
+      amortizationYears: 2,
+      lumpSumTiming: 'end',
+      startDate: '2026-01-01'
+    });
+    const lumpStrat = strategyLeaderboard(shortLoan).find((s) => s.id === 'lump')!;
+    expect(lumpStrat.perDollar).toBeCloseTo(lumpStrat.interestSaved / 2000, 3);
+  });
+
+  it('keeps costOfWaiting monotonic for future one-time lump sums, isolates AU offset on custom strategies, and guards tiny delays', () => {
+    const futureOnce = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      startDate: '2026-01-01',
+      oneTimeLumpSum: 50_000,
+      oneTimeLumpSumDate: '2030-01-01'
+    });
+    const waitPts = costOfWaiting(futureOnce, [0, 1, 2, 3, 5]);
+    for (let i = 1; i < waitPts.length; i++) {
+      expect(waitPts[i]!.interestSaved).toBeLessThan(waitPts[i - 1]!.interestSaved);
+      expect(waitPts[i]!.lostSavings).toBeGreaterThan(waitPts[i - 1]!.lostSavings);
+    }
+
+    // Small fractional delay rounds safely without crashing
+    expect(() => costOfWaiting(futureOnce, [0, 0.01, 1])).not.toThrow();
+    expect(costOfWaiting(futureOnce, [0, 0.01, 1]).length).toBe(3);
+
+    // Explicit custom strategy does not inherit AU offset balance
+    const auOffset = analyzeMortgage({
+      country: 'AU',
+      homePrice: 800_000,
+      downPayment: 160_000,
+      annualRate: 6,
+      amortizationYears: 30,
+      offsetBalance: 100_000
+    });
+    const auNoOffset = analyzeMortgage({ ...auOffset.inputs, offsetBalance: 0 });
+    const customStrat = { frequency: 'monthly' as const, extraMonthly: 150, annualLumpSum: 0, paymentIncrease: 0 };
+    expect(costOfWaiting(auOffset, [0, 1], customStrat)[0]!.interestSaved).toBeCloseTo(
+      costOfWaiting(auNoOffset, [0, 1], customStrat)[0]!.interestSaved,
+      2
+    );
+  });
+
+  it('guards buildMilestones, computeRenewalStressTest, solveExtraForTarget, and extraPaymentSweep edge cases', () => {
+    // Instant start-of-month payoff does not emit bogus "$0 vs $0" Base Tipping
+    const instant = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 100_000,
+      annualRate: 7,
+      amortizationYears: 30,
+      extraMonthly: 150_000,
+      extraMonthlyTiming: 'start'
+    });
+    const instantMs = buildMilestones(instant);
+    expect(instantMs.some((m) => m.subMetric.includes('$0 vs $0'))).toBe(false);
+    expect(instantMs.some((m) => m.key === 'half')).toBe(false);
+
+    // Recurring extraMonthly >= oneTimeLumpSum does not trigger annual totals on unrelated tipping row
+    const smallOnce = analyzeMortgage({
+      country: 'US',
+      mode: 'existing',
+      currentBalance: 500_000,
+      annualRate: 6,
+      amortizationYears: 30,
+      startDate: '2026-01-01',
+      extraMonthly: 500,
+      oneTimeLumpSum: 400,
+      oneTimeLumpSumDate: '2026-01-01'
+    });
+    const tipMs = buildMilestones(smallOnce).find((m) => m.key === 'tipping-extra');
+    expect(tipMs?.subMetric).not.toContain('/yr');
+
+    // Short remaining amortization (< 0.5y) is not clamped up to 0.5y in renewal stress test
+    const shortRem = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 300_000,
+      annualRate: 5,
+      amortizationYears: 5.2,
+      termYears: 5
+    });
+    const renewal = computeRenewalStressTest(shortRem, 5)!;
+    expect(renewal.remainingAmortYears).toBeCloseTo(0.2, 2);
+    expect(Math.abs(renewal.monthlyDelta)).toBeLessThan(20);
+
+    // Goal-seeker: 1-month target on bi-weekly converges, NaN returns null, exceedsCap accounts for one-time lump
+    const usBw = analyzeMortgage({
+      country: 'US',
+      homePrice: 625_000,
+      downPayment: 125_000,
+      annualRate: 6,
+      amortizationYears: 30,
+      frequency: 'bi-weekly'
+    });
+    expect(solveExtraForTarget(usBw, NaN)).toBeNull();
+    const oneMo = solveExtraForTarget(usBw, 1)!;
+    expect(oneMo.projectedMonths).toBeLessThanOrEqual(1);
+
+    const nearCap = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      startDate: '2026-01-01',
+      oneTimeLumpSum: 120_000,
+      oneTimeLumpSumDate: '2026-01-01'
+    });
+    expect(solveExtraForTarget(nearCap, 180)!.exceedsCap).toBe(true);
+
+    // extraPaymentSweep guards steps <= 0 cleanly
+    const clampedSweep = extraPaymentSweep(usBw, 0)!;
+    expect(Number.isFinite(clampedSweep.maxExtra)).toBe(true);
+    expect(clampedSweep.points.length).toBe(2);
+  });
 });

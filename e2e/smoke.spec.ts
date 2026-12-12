@@ -315,4 +315,68 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
     // Highlight briefly illuminates then clears automatically
     await expect(balanceCanvas).not.toHaveAttribute('data-highlight-period', /.+/, { timeout: 4500 });
   });
+
+  test('Cross-platform polish: 320px zero overflow, >=16px mobile inputs, theme-color sync, shared URL storage safety, leading-decimal typing, and stable slider drag', async ({
+    page
+  }) => {
+    // 1. Seed user's saved mortgage, then visit a shared URL and verify localStorage is not clobbered before edit
+    await page.goto('/');
+    await page.fill('#in-price', '910000');
+    await page.locator('#in-price').blur();
+    await page.waitForTimeout(350);
+    const savedBefore = await page.evaluate(() => localStorage.getItem('truemortgage:v5.1'));
+    expect(savedBefore).toContain('910000');
+
+    await page.goto('/?country=US&mode=purchase&price=500000&down=100000&rate=6.25&years=30');
+    await expect(page.locator('#in-price')).toHaveValue('500,000');
+    await page.waitForTimeout(350);
+    const savedAfterShareLoad = await page.evaluate(() => localStorage.getItem('truemortgage:v5.1'));
+    expect(savedAfterShareLoad).toBe(savedBefore);
+
+    // 2. Semantic <h1> brand heading and dynamic <meta name="theme-color"> sync on toggle
+    await expect(page.locator('h1.brand-name')).toBeVisible();
+    await page.click('#btn-theme');
+    const themeAfterToggle = await page.evaluate(() => ({
+      theme: document.documentElement.getAttribute('data-theme'),
+      meta: document.querySelector('meta[name="theme-color"]')?.getAttribute('content')
+    }));
+    expect(themeAfterToggle.meta).toBe(themeAfterToggle.theme === 'dark' ? '#090b10' : '#f8f9fa');
+
+    // 3. Leading-decimal live typing (".5" -> "0.5" with caret at end, no jump)
+    const extraInput = page.locator('#in-extra');
+    await extraInput.click();
+    await extraInput.fill('');
+    await page.keyboard.type('.50');
+    await expect(extraInput).toHaveValue('0.50');
+
+    // 4. Extra slider max stays frozen during active drag (no runaway loop), then expands cleanly on release
+    const extraSlider = page.locator('#slider-extra');
+    await extraSlider.scrollIntoViewIfNeeded();
+    const maxBeforeDrag = await extraSlider.getAttribute('max');
+    const sliderBox = (await extraSlider.boundingBox())!;
+    await page.mouse.move(sliderBox.x + 10, sliderBox.y + sliderBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(sliderBox.x + sliderBox.width - 2, sliderBox.y + sliderBox.height / 2, { steps: 6 });
+    expect(await extraSlider.getAttribute('max')).toBe(maxBeforeDrag);
+    await page.mouse.up();
+    const maxAfterRelease = Number(await extraSlider.getAttribute('max'));
+    expect(maxAfterRelease).toBeGreaterThan(Number(maxBeforeDrag));
+
+    // 5. 320px narrow mobile viewport: zero horizontal overflow + >=16px inputs (prevents iOS auto-zoom)
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/');
+    await page.click('#stat-payoff-card'); // open goal seeker
+    const mobileAudit = await page.evaluate(() => {
+      const renewalFs = parseFloat(getComputedStyle(document.getElementById('in-renewal-rate')!).fontSize);
+      const goalYearFs = parseFloat(getComputedStyle(document.getElementById('in-goal-year')!).fontSize);
+      return {
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        renewalFs,
+        goalYearFs
+      };
+    });
+    expect(mobileAudit.overflow).toBeLessThanOrEqual(0);
+    expect(mobileAudit.renewalFs).toBeGreaterThanOrEqual(16);
+    expect(mobileAudit.goalYearFs).toBeGreaterThanOrEqual(16);
+  });
 });

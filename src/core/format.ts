@@ -26,11 +26,14 @@ const getMoneyFormatter = (country: Country, cents: boolean): Intl.NumberFormat 
   return fmt;
 };
 
-export const formatMoney = (amount: number, country: Country, cents = false): string =>
-  getMoneyFormatter(country, cents).format(Number.isFinite(amount) ? amount : 0);
+export const formatMoney = (amount: number, country: Country, cents = false): string => {
+  const threshold = cents ? 0.005 : 0.5;
+  const clean = !Number.isFinite(amount) || Math.abs(amount) < threshold ? 0 : amount;
+  return getMoneyFormatter(country, cents).format(clean);
+};
 
 export const formatMonthYear = (date: Date | null, country: Country): string => {
-  if (!date) return '—';
+  if (!date || Number.isNaN(date.getTime())) return '—';
   let fmt = monthYearFormatters.get(country);
   if (!fmt) {
     fmt = new Intl.DateTimeFormat(REGIONS[country].locale, { month: 'short', year: 'numeric' });
@@ -40,6 +43,7 @@ export const formatMonthYear = (date: Date | null, country: Country): string => 
 };
 
 export const formatShortDate = (date: Date, country: Country, includeDay = false): string => {
+  if (!date || Number.isNaN(date.getTime())) return '—';
   const map = includeDay ? shortMonthDayFormatters : shortMonthFormatters;
   let fmt = map.get(country);
   if (!fmt) {
@@ -53,6 +57,7 @@ export const formatShortDate = (date: Date, country: Country, includeDay = false
 };
 
 export const formatDuration = (totalMonths: number): string => {
+  if (!Number.isFinite(totalMonths)) return '0 mos';
   const m = Math.max(0, Math.round(totalMonths));
   const y = Math.floor(m / 12);
   const r = m % 12;
@@ -97,17 +102,23 @@ export const formatLiveCurrencyInput = (
   // Count significant characters (digits and first decimal point) before the caret
   let sigBeforeCaret = 0;
   let seenDotBefore = false;
+  let decBeforeCaret = 0;
   for (let i = 0; i < clampedCaret; i++) {
     const ch = raw[i]!;
     if (ch >= '0' && ch <= '9') {
-      sigBeforeCaret++;
-    } else if (ch === '.' && !seenDotBefore && maxDecimals > 0) {
-      sigBeforeCaret++;
+      if (!seenDotBefore) {
+        sigBeforeCaret++;
+      } else if (decBeforeCaret < maxDecimals) {
+        sigBeforeCaret++;
+        decBeforeCaret++;
+      }
+    } else if (ch === '.' && !seenDotBefore) {
       seenDotBefore = true;
+      if (maxDecimals > 0) sigBeforeCaret++;
     }
   }
 
-  // Strip everything except digits and the first decimal point
+  // Strip everything except digits and the first decimal point; discard fractional digits when maxDecimals === 0
   let intDigits = '';
   let decDigits = '';
   let hasDot = false;
@@ -119,23 +130,28 @@ export const formatLiveCurrencyInput = (
       } else {
         intDigits += ch;
       }
-    } else if (ch === '.' && !hasDot && maxDecimals > 0) {
+    } else if (ch === '.' && !hasDot) {
       hasDot = true;
     }
   }
 
-  if (!intDigits && !hasDot) {
+  const emitDot = hasDot && maxDecimals > 0;
+  if (!intDigits && !emitDot) {
     return { value: '', caret: 0 };
   }
 
   // Normalize leading zeros on integer part (keep a single '0' if all zeros or before decimal)
   const strippedLeadingZeros = intDigits.replace(/^0+(?=\d)/, '');
   const zerosRemoved = intDigits.length - strippedLeadingZeros.length;
-  const normalizedInt = strippedLeadingZeros || (hasDot ? '0' : '');
-  const adjustedSigBefore = Math.max(0, sigBeforeCaret - Math.min(zerosRemoved, sigBeforeCaret));
+  const prependedZero = !strippedLeadingZeros && emitDot ? 1 : 0;
+  const normalizedInt = strippedLeadingZeros || (emitDot ? '0' : '');
+  const adjustedSigBefore = Math.max(
+    0,
+    sigBeforeCaret - Math.min(zerosRemoved, sigBeforeCaret) + (seenDotBefore ? prependedZero : 0)
+  );
 
   const formattedInt = normalizedInt.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  const formatted = hasDot ? `${formattedInt}.${decDigits}` : formattedInt;
+  const formatted = emitDot ? `${formattedInt}.${decDigits}` : formattedInt;
 
   // Map significant-char index back into formatted string index
   let nextCaret = formatted.length;
@@ -165,6 +181,10 @@ export const formatSignedMoney = (
   cents = false,
   suffix = ''
 ): string => {
+  const threshold = cents ? 0.005 : 0.5;
+  if (!Number.isFinite(delta) || Math.abs(delta) < threshold) {
+    return `+${formatMoney(0, country, cents)}${suffix}`;
+  }
   const abs = Math.abs(delta);
   const sign = delta < 0 ? '−' : '+';
   return `${sign}${formatMoney(abs, country, cents)}${suffix}`;

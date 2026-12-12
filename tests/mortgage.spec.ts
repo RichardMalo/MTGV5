@@ -22,10 +22,12 @@ import {
   buildExecutiveSummary,
   buildScheduleCsv,
   formatCurrencyInput,
+  formatDuration,
   formatLiveCurrencyInput,
   formatMoney,
   formatMonthYear,
   formatShortDate,
+  formatSignedMoney,
   parseCurrencyInput
 } from '../src/core/format';
 import { MortgageInputs } from '../src/core/types';
@@ -1043,5 +1045,78 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     expect(sanitized.oneTimeLumpSum).toBe(25_000);
     expect(sanitized.oneTimeLumpSumDate).toBe('2026-06-01');
     expect(sanitized.offsetBalance).toBe(45_000);
+  });
+
+  it('prevents final-period balloons across extreme high-rate weekly and bi-weekly schedules', () => {
+    const extremes = [
+      { principal: 43_106, annualRate: 25, compounding: 'monthly' as const, years: 40, frequency: 'weekly' as const },
+      { principal: 95_054, annualRate: 29, compounding: 'semi-annual' as const, years: 40, frequency: 'weekly' as const },
+      { principal: 7_475, annualRate: 20, compounding: 'monthly' as const, years: 40, frequency: 'weekly' as const },
+      { principal: 1_452_643.76, annualRate: 27.15, compounding: 'monthly' as const, years: 40, frequency: 'bi-weekly' as const }
+    ];
+    for (const c of extremes) {
+      const s = buildSchedule({ ...c, startDate: '2026-01-01' });
+      const last = s.rows.at(-1)!;
+      expect(last.balance).toBe(0);
+      expect(last.scheduled).toBeLessThanOrEqual(s.basePayment! * 1.5 + 0.01);
+      const repaid = s.rows.reduce((t, r) => t + r.principal + r.extra, 0);
+      expect(repaid).toBeCloseTo(c.principal, 1);
+    }
+  });
+
+  it('maintains monthly compounding EAR equivalence across payment frequencies', () => {
+    const earMonthly = Math.pow(1 + periodicRate(6, 'monthly', 12), 12) - 1;
+    const earBiWeekly = Math.pow(1 + periodicRate(6, 'monthly', 26), 26) - 1;
+    const earWeekly = Math.pow(1 + periodicRate(6, 'monthly', 52), 52) - 1;
+    expect(earBiWeekly).toBeCloseTo(earMonthly, 10);
+    expect(earWeekly).toBeCloseTo(earMonthly, 10);
+  });
+
+  it('applies CMHC insurance consistently at the $0.50 minimum-down rounding boundary and uses accurate LTV cliff wording', () => {
+    const edge = analyzeMortgage(base({ country: 'CA', homePrice: 499_990, downPayment: 24_999, annualRate: 5, amortizationYears: 25 }));
+    expect(edge.insurance.kind).toBe('cmhc');
+    expect(edge.insurance.premiumRate).toBe(0.04);
+    expect(edge.insurance.premium).toBeGreaterThan(18_000);
+    expect(edge.notes.some((n) => n.level === 'error')).toBe(false);
+
+    const cliff = analyzeMortgage(base({ country: 'CA', homePrice: 770_000, downPayment: 138_600 }));
+    const cliffNote = cliff.notes.find((n) => n.text.includes('LTV cliff'));
+    expect(cliffNote?.text).toContain('20% down (80% LTV)');
+  });
+
+  it('does not flag prepayment caps or active strategy when oneTimeLumpSumDate falls after payoff', () => {
+    const postPayoff = analyzeMortgage(
+      base({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 300_000,
+        annualRate: 5,
+        amortizationYears: 5,
+        startDate: '2026-01-01',
+        oneTimeLumpSum: 100_000,
+        oneTimeLumpSumDate: '2035-01-01'
+      })
+    );
+    expect(postPayoff.hasStrategy).toBe(false);
+    expect(postPayoff.notes.some((n) => n.level === 'warn')).toBe(false);
+    expect(postPayoff.notes.some((n) => n.text.includes('falls after the loan is paid off'))).toBe(true);
+  });
+
+  it('eliminates negative zero, guards invalid dates/durations, and keeps leading-decimal & zero-decimal caret formatting exact', () => {
+    expect(formatMoney(-0, 'CA')).toBe('$0');
+    expect(formatMoney(-0.4, 'US', false)).toBe('$0');
+    expect(formatMoney(-0.004, 'US', true)).toBe('$0.00');
+    expect(formatMoney(-0.4, 'UK', false)).toBe('£0');
+    expect(formatSignedMoney(-0.4, 'CA', false, '/mo')).toBe('+$0/mo');
+    expect(formatSignedMoney(-Infinity, 'US')).toBe('+$0');
+    expect(formatDuration(NaN)).toBe('0 mos');
+    expect(formatDuration(Infinity)).toBe('0 mos');
+    expect(formatMonthYear(new Date('invalid'), 'CA')).toBe('—');
+    expect(formatShortDate(new Date('invalid'), 'CA')).toBe('—');
+
+    expect(formatLiveCurrencyInput('.', 1, 2)).toEqual({ value: '0.', caret: 2 });
+    expect(formatLiveCurrencyInput('.5', 2, 2)).toEqual({ value: '0.5', caret: 3 });
+    expect(formatLiveCurrencyInput('.5', 1, 2)).toEqual({ value: '0.5', caret: 2 });
+    expect(formatLiveCurrencyInput('1234.5', 6, 0)).toEqual({ value: '1,234', caret: 5 });
   });
 });
