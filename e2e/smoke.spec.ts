@@ -614,5 +614,51 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await expect(caPage.locator('#in-amort')).toHaveValue('25');
     await expect(caPage.locator('[data-amort="25"]')).toHaveClass(/active/);
     await caCtx.close();
+
+    // 5. New Zealand first visit: Pacific/Auckland auto-detects NZ, 30y amort, 2y term, offset account, LVR & Body corporate labels, LEM cliff nudge
+    const nzCtx = await browser.newContext({
+      colorScheme: 'dark',
+      timezoneId: 'Pacific/Auckland',
+      locale: 'en-NZ'
+    });
+    const nzPage = await nzCtx.newPage();
+    await nzPage.goto('/');
+    await expect(nzPage.locator('#in-country')).toHaveValue('NZ');
+    await expect(nzPage.locator('#in-amort')).toHaveValue('30');
+    await expect(nzPage.locator('[data-term="2"]')).toHaveClass(/active/);
+    await expect(nzPage.locator('#renewal-title')).toHaveText('Year-2 Renewal Stress-Test');
+    await expect(nzPage.locator('#in-offset')).toBeVisible();
+    await expect(nzPage.locator('#ltv-badge')).toContainText('LVR');
+    await expect(nzPage.locator('#out-loan-sub')).toContainText('deposit');
+
+    // Localized housing cost labels (Council rates & Body corporate)
+    await nzPage.click('#costs-section summary');
+    await expect(nzPage.locator('[data-label="tax"]')).toHaveText('Council rates');
+    await expect(nzPage.locator('[data-label="fees"]')).toHaveText('Body corporate');
+
+    // Offset account reduces total interest live & updates hero subtitle
+    const parseMoney = (s: string) => Number(s.replace(/[^0-9.-]/g, ''));
+    const baseNzInterest = parseMoney((await nzPage.locator('#out-interest').textContent()) || '0');
+    await nzPage.fill('#in-offset', '50000');
+    const offsetNzInterest = parseMoney((await nzPage.locator('#out-interest').textContent()) || '0');
+    expect(offsetNzInterest).toBeLessThan(baseNzInterest);
+    await expect(nzPage.locator('#out-hero-sub')).toContainText('$50,000 offset');
+
+    // 18% deposit -> Low Equity Margin note + 1-click Apply 20% deposit cliff nudge
+    await nzPage.fill('#in-down-pct', '18');
+    await expect(nzPage.locator('#ltv-badge')).toContainText('Low Equity (LEM)');
+    await expect(nzPage.locator('#notes')).toContainText('Low Equity Margin');
+    await expect(nzPage.locator('#notes')).toContainText('LVR cliff');
+    await nzPage.click('.note-action-btn');
+    await expect(nzPage.locator('#in-down')).toHaveValue('154,000');
+    await expect(nzPage.locator('#ltv-badge')).toContainText('80.0% LVR');
+
+    // Zero horizontal overflow on 375px mobile in NZ view
+    await nzPage.setViewportSize({ width: 375, height: 812 });
+    const nzOverflow = await nzPage.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    );
+    expect(nzOverflow).toBeLessThanOrEqual(0);
+    await nzCtx.close();
   });
 });

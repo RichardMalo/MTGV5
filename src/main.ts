@@ -762,7 +762,7 @@ const syncVisibility = () => {
   const region = REGIONS[state.country];
   for (const el of getVisibilityEls()) {
     const modeOk = !el.dataset.show || el.dataset.show === state.mode;
-    const countryOk = !el.dataset.showCountry || el.dataset.showCountry === state.country;
+    const countryOk = !el.dataset.showCountry || el.dataset.showCountry.split(',').includes(state.country);
     el.hidden = !(modeOk && countryOk);
   }
   for (const b of getSegButtons()) {
@@ -1473,19 +1473,21 @@ const render = (forceInputs = false) => {
   syncSlider($<HTMLInputElement>('slider-rate'), inp.annualRate, 1, 12);
   syncTermPills();
 
-  // LTV Badge
+  // LTV / LVR Badge
   const ltvBadge = $('ltv-badge');
   if (ltvBadge) {
     if (inp.mode === 'purchase' && inp.homePrice > 0) {
       const ltv = ((inp.homePrice - inp.downPayment) / inp.homePrice) * 100;
-      let status = 'Conventional';
+      const ratioLabel = c === 'AU' || c === 'NZ' ? 'LVR' : 'LTV';
+      let status = c === 'AU' || c === 'NZ' ? 'Standard' : 'Conventional';
       if (ltv > 80 + 1e-7) {
         if (c === 'CA' && inp.downPayment + 0.5 < canadianMinimumDown(inp.homePrice)) status = 'Below Min Down';
         else if (a.insurance.kind === 'cmhc') status = 'Insured (CMHC)';
         else if (a.insurance.kind === 'pmi') status = 'PMI Required';
-        else status = 'High LTV';
+        else if (c === 'NZ') status = 'Low Equity (LEM)';
+        else status = c === 'AU' ? 'High LVR' : 'High LTV';
       }
-      ltvBadge.textContent = `${ltv.toFixed(1)}% LTV · ${status}`;
+      ltvBadge.textContent = `${ltv.toFixed(1)}% ${ratioLabel} · ${status}`;
     } else {
       ltvBadge.textContent = '';
     }
@@ -1557,7 +1559,7 @@ const render = (forceInputs = false) => {
     const totalLump = round2(activeLumps.reduce((s, e) => s + e.amount, 0));
     sub.push(`plus ${money(totalLump)} in ${activeLumps.length} lump sums`);
   }
-  if (hasLoan && c === 'AU' && inp.offsetBalance > 0) {
+  if (hasLoan && REGIONS[c].supportsOffset && inp.offsetBalance > 0) {
     sub.push(`${money(inp.offsetBalance)} offset`);
   }
   if (!hasLoan) sub.push('Enter a loan amount to see your payment.');
@@ -1606,7 +1608,7 @@ const render = (forceInputs = false) => {
         `Lump sums: ${activeLumps.map((e) => `${money(e.amount)}${e.date ? ` (${e.date})` : ''}`).join(', ')}`
       );
     }
-    if (c === 'AU' && inp.offsetBalance > 0) {
+    if (REGIONS[c].supportsOffset && inp.offsetBalance > 0) {
       metaParts.push(`Offset balance: ${money(inp.offsetBalance)}`);
     }
     printMetaEl.textContent = metaParts.join(' · ');
@@ -1618,8 +1620,10 @@ const render = (forceInputs = false) => {
   if (loanSub) {
     if (inp.mode === 'purchase') {
       const baseLtv = inp.homePrice > 0 ? (((inp.homePrice - inp.downPayment) / inp.homePrice) * 100).toFixed(0) : '0';
+      const ratioTerm = c === 'AU' || c === 'NZ' ? 'LVR' : 'LTV';
+      const downNoun = c === 'NZ' ? 'deposit' : 'down';
       const cmhcSuffix = a.insurance.kind === 'cmhc' ? ` + ${money(a.insurance.premium)} CMHC` : '';
-      loanSub.textContent = `${baseLtv}% LTV · ${money(inp.downPayment)} down${cmhcSuffix}`;
+      loanSub.textContent = `${baseLtv}% ${ratioTerm} · ${money(inp.downPayment)} ${downNoun}${cmhcSuffix}`;
     } else {
       loanSub.textContent = 'Existing balance';
     }

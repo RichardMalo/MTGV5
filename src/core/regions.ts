@@ -6,6 +6,8 @@ import { Compounding, Country, Frequency, MortgageInputs } from './types.js';
 
 export interface Region {
   name: string;
+  /** Adjective used in lender cap notes (e.g. "Canadian", "UK", "New Zealand"). */
+  lenderAdjective?: string;
   locale: string;
   currency: string;
   /** How lenders in this country compound the quoted rate. */
@@ -18,12 +20,14 @@ export interface Region {
   defaultTermYears: number;
   propertyTaxLabel: string;
   feesLabel: string;
+  /** Whether offset mortgage accounts are commonly offered in this region (Australia & New Zealand). */
+  supportsOffset?: boolean;
   /** Typical annual prepayment allowance (fraction of original principal) before penalties, if commonly capped. */
   prepaymentCap?: number;
   /**
    * Whether a permanent payment increase counts toward `prepaymentCap`.
    * Canada: no — "increase payment" is a separate privilege from the lump-sum allowance.
-   * UK: yes — every overpayment counts toward the yearly overpayment allowance.
+   * UK & NZ: yes — extra regular payments count toward fixed-term overpayment allowances.
    */
   prepaymentCapIncludesIncrease?: boolean;
 }
@@ -31,6 +35,7 @@ export interface Region {
 export const REGIONS: Record<Country, Region> = {
   CA: {
     name: 'Canada',
+    lenderAdjective: 'Canadian',
     locale: 'en-CA',
     currency: 'CAD',
     compounding: 'semi-annual',
@@ -54,6 +59,7 @@ export const REGIONS: Record<Country, Region> = {
   },
   UK: {
     name: 'United Kingdom',
+    lenderAdjective: 'UK',
     locale: 'en-GB',
     currency: 'GBP',
     compounding: 'monthly',
@@ -74,7 +80,23 @@ export const REGIONS: Record<Country, Region> = {
     defaultAmortizationYears: 30,
     defaultTermYears: 0,
     propertyTaxLabel: 'Council rates',
-    feesLabel: 'Strata fees'
+    feesLabel: 'Strata fees',
+    supportsOffset: true
+  },
+  NZ: {
+    name: 'New Zealand',
+    lenderAdjective: 'New Zealand',
+    locale: 'en-NZ',
+    currency: 'NZD',
+    compounding: 'monthly',
+    insurance: 'none',
+    defaultAmortizationYears: 30,
+    defaultTermYears: 2,
+    propertyTaxLabel: 'Council rates',
+    feesLabel: 'Body corporate',
+    supportsOffset: true,
+    prepaymentCap: 0.05,
+    prepaymentCapIncludesIncrease: true
   }
 };
 
@@ -199,11 +221,21 @@ const AU_EXTRA_TIMEZONES = new Set([
   'Pacific/Norfolk'
 ]);
 
+const NZ_TIMEZONES = new Set([
+  'Antarctica/McMurdo',
+  'Antarctica/South_Pole',
+  'NZ',
+  'NZ-CHAT',
+  'Pacific/Auckland',
+  'Pacific/Chatham'
+]);
+
 const countryFromTimeZone = (tz?: string): Country | null => {
   if (!tz) return null;
   const clean = tz.trim();
   if (!clean) return null;
   if (clean.startsWith('Australia/') || AU_EXTRA_TIMEZONES.has(clean)) return 'AU';
+  if (NZ_TIMEZONES.has(clean)) return 'NZ';
   if (UK_TIMEZONES.has(clean)) return 'UK';
   if (clean.startsWith('Canada/') || CA_TIMEZONES.has(clean)) return 'CA';
   if (
@@ -244,6 +276,7 @@ const countryFromLocale = (locale: string): Country | null => {
   if (region === 'US') return 'US';
   if (region === 'GB' || region === 'UK') return 'UK';
   if (region === 'AU') return 'AU';
+  if (region === 'NZ') return 'NZ';
   return null;
 };
 

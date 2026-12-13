@@ -42,7 +42,7 @@ import { formatDuration, formatMoney, formatMonthYear, isoDate } from './format.
 type BaseParams = Omit<ScheduleParams, 'frequency'>;
 type AnySchedule = ScheduleResult | ScheduleSummary;
 
-const activeOffset = (a: Analysis): number => (a.inputs.country === 'AU' ? a.inputs.offsetBalance : 0);
+const activeOffset = (a: Analysis): number => (REGIONS[a.inputs.country].supportsOffset ? a.inputs.offsetBalance : 0);
 
 const baseParams = (a: Analysis): BaseParams => ({
   principal: a.loanAmount,
@@ -318,7 +318,7 @@ const describeStrategy = (
     parts.push(`+${money(totalLump)} lump sums`);
   }
 
-  if (a.inputs.country === 'AU' && a.inputs.offsetBalance > 0) {
+  if (REGIONS[a.inputs.country].supportsOffset && a.inputs.offsetBalance > 0) {
     parts.push(`${money(a.inputs.offsetBalance)} offset`);
   }
 

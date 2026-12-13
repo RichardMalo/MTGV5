@@ -298,7 +298,7 @@ export const buildExecutiveSummary = (
     );
   }
 
-  if (c === 'AU' && inp.offsetBalance > 0) {
+  if (region.supportsOffset && inp.offsetBalance > 0) {
     lines.push(`Offset Account: ${money(inp.offsetBalance)}`);
   }
 

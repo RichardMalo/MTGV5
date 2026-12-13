@@ -3,7 +3,7 @@
  * Mortgage-only: one loan, one schedule, optional prepayments and housing costs.
  */
 
-export type Country = 'CA' | 'US' | 'UK' | 'AU';
+export type Country = 'CA' | 'US' | 'UK' | 'AU' | 'NZ';
 
 /** 'purchase' = buying a home (price + down payment); 'existing' = current balance on a mortgage you already have. */
 export type Mode = 'purchase' | 'existing';
@@ -65,7 +65,7 @@ export interface MortgageInputs {
   oneTimeLumpSumDate: string;
   /** Additional scheduled lump sum injections added via "+" (amount + calendar date). */
   additionalLumpSums: LumpSumEntry[];
-  /** Australia offset account balance (reduces interest-bearing balance while remaining accessible). */
+  /** Offset account balance (Australia & New Zealand: reduces interest-bearing balance while remaining accessible). */
   offsetBalance: number;
 
   /** Payment increase prepayment privilege (TD Payment Increase / RBC Double-Up) */

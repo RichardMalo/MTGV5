@@ -1258,15 +1258,57 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     expect(detectCountry({ timeZone: 'Europe/London', locales: ['en-US'] })).toBe('UK');
     expect(detectCountry({ timeZone: 'Australia/Sydney', locales: ['en-US'] })).toBe('AU');
     expect(detectCountry({ timeZone: 'Australia/Perth', locales: ['en-US'] })).toBe('AU');
+    expect(detectCountry({ timeZone: 'Pacific/Auckland', locales: ['en-US'] })).toBe('NZ');
+    expect(detectCountry({ timeZone: 'Pacific/Chatham', locales: ['en-US'] })).toBe('NZ');
 
     // Locale fallback when timezone is UTC or outside supported regions
     expect(detectCountry({ timeZone: 'UTC', locales: ['en-GB'] })).toBe('UK');
     expect(detectCountry({ timeZone: 'UTC', locales: ['fr-CA', 'en-US'] })).toBe('CA');
+    expect(detectCountry({ timeZone: 'UTC', locales: ['en-NZ'] })).toBe('NZ');
     expect(detectCountry({ timeZone: 'Europe/Paris', locales: ['zh-Hans-AU'] })).toBe('AU');
     expect(detectCountry({ timeZone: 'Asia/Tokyo', locales: ['es-US'] })).toBe('US');
 
-    // Safe fallback to CA when neither timezone nor locale maps to CA/US/UK/AU
+    // Safe fallback to CA when neither timezone nor locale maps to CA/US/UK/AU/NZ
     expect(detectCountry({ timeZone: 'Europe/Berlin', locales: ['de-DE'] })).toBe('CA');
     expect(detectCountry({ timeZone: '', locales: [] })).toBe('CA');
+  });
+
+  it('supports New Zealand defaults, offset accounts, >80% LVR Low Equity Margin & cliff nudge, 5% cap, and URL round-trip', () => {
+    const defaults = sanitizeInputs({ country: 'NZ' });
+    expect(defaults.country).toBe('NZ');
+    expect(defaults.amortizationYears).toBe(30);
+    expect(defaults.termYears).toBe(2);
+
+    // Offset account saves interest & time, emits offset note, appears in executive brief, and round-trips via URL
+    const nzBase = analyzeMortgage(
+      base({ country: 'NZ', homePrice: 800_000, downPayment: 160_000, annualRate: 6, amortizationYears: 30, termYears: 2 })
+    );
+    const nzOffset = analyzeMortgage({ ...nzBase.inputs, offsetBalance: 60_000 });
+    expect(nzOffset.hasStrategy).toBe(true);
+    expect(nzOffset.interestSaved).toBeGreaterThan(50_000);
+    expect(nzOffset.plan.numPayments).toBeLessThan(nzBase.plan.numPayments);
+    expect(nzOffset.notes.some((n) => n.text.includes('Offset account active'))).toBe(true);
+    expect(buildExecutiveSummary(nzOffset)).toContain('Offset Account: $60,000');
+
+    const params = serializeUrlInputs(nzOffset.inputs);
+    expect(params.get('country')).toBe('NZ');
+    expect(params.get('offset')).toBe('60000');
+    const hydrated = sanitizeInputs(parseUrlInputs(params.toString())!);
+    expect(hydrated.country).toBe('NZ');
+    expect(hydrated.offsetBalance).toBe(60_000);
+    expect(hydrated.termYears).toBe(2);
+
+    // >80% LVR triggers Low Equity Margin note + actionable 20% deposit cliff nudge at 18% deposit
+    const nzLowEquity = analyzeMortgage(
+      base({ country: 'NZ', homePrice: 800_000, downPayment: 144_000, annualRate: 6, amortizationYears: 30, termYears: 2 })
+    );
+    expect(nzLowEquity.notes.some((n) => n.text.includes('Low Equity Margin'))).toBe(true);
+    const cliff = nzLowEquity.notes.find((n) => n.text.includes('LVR cliff'));
+    expect(cliff?.action?.label).toBe('Apply 20% deposit');
+    expect(cliff?.action?.patch.downPayment).toBe(160_000);
+
+    // 5% annual fixed-term prepayment cap warning uses New Zealand wording
+    const nzOverCap = analyzeMortgage({ ...nzBase.inputs, annualLumpSum: 40_000 }); // 5% of $640k = $32k
+    expect(nzOverCap.notes.some((n) => n.level === 'warn' && n.text.includes('New Zealand lenders'))).toBe(true);
   });
 });

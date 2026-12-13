@@ -54,7 +54,7 @@ Zero-dependency custom Canvas charting engine with responsive touch-swipe, hover
 ### 🌎 Automatic Multi-Regional Rules
 - **Canada (CA)**: Semi-annual compounding and statutory CMHC mortgage loan insurance rules with tier validations.
 - **United States (US)**: Monthly compounding and automatic Private Mortgage Insurance (PMI) cancellation at 78% LTV.
-- **United Kingdom (UK) & Australia (AU)**: Localized terminology (Council tax/rates, Service charge/Strata fees), UK 10% annual overpayment allowance, and currency formatting.
+- **United Kingdom (UK), Australia (AU) & New Zealand (NZ)**: Localized terminology (Council tax/rates, Service charge/Strata fees/Body corporate), UK 10% and NZ 5% fixed-term overpayment allowances, AU/NZ offset accounts, NZ >80% LVR Low Equity Margin guidance, and regional currency formatting.
 
 ### 🌓 Milanese Atelier Design System
 - **Theme Switching**: Dark and Light themes with automatic system detection, manual toggle, and localStorage persistence.

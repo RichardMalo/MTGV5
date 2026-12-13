@@ -76,7 +76,7 @@ export const computeInsights = (a: Analysis, entryStrategy?: StrategyInputs): In
     a.inputs.extraMonthly > 0 ||
     a.inputs.annualLumpSum > 0 ||
     collectOneTimeLumpSums(a.inputs).length > 0 ||
-    (a.inputs.country === 'AU' && a.inputs.offsetBalance > 0) ||
+    (REGIONS[a.inputs.country].supportsOffset && a.inputs.offsetBalance > 0) ||
     a.paymentIncrease > 0;
   const waitingIsExample = !hasActivePrepay;
 

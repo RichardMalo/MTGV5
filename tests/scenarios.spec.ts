@@ -1160,4 +1160,33 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     const multiGoal = solveExtraForTarget(multi, 180)!;
     expect(multiGoal.requiredExtraMonthly).toBeLessThan(singleGoal.requiredExtraMonthly);
   });
+
+  it('integrates New Zealand offset accounts, Year-2 renewal stress test, and 5% prepayment cap across scenarios', () => {
+    const nz = analyzeMortgage({
+      country: 'NZ',
+      homePrice: 800_000,
+      downPayment: 160_000,
+      annualRate: 6,
+      amortizationYears: 30,
+      termYears: 2,
+      startDate: '2026-01-01',
+      offsetBalance: 80_000
+    });
+
+    // Strategy leaderboard isolates NZ offset ROI and labels offset cleanly
+    const board = strategyLeaderboard(nz);
+    const cur = board.find((s) => s.isCurrent)!;
+    expect(cur.badge).toContain('$80,000 offset');
+    expect(cur.perDollar).toBe(0);
+
+    // Year-2 renewal stress-test reflects NZ offset balance reduction & monthly cushion
+    const renewal = computeRenewalStressTest(nz, 7)!;
+    expect(renewal.termYears).toBe(2);
+    expect(renewal.balanceReduction).toBeGreaterThan(9_000);
+    expect(renewal.monthlyCushion).toBeGreaterThan(50);
+
+    // Reverse goal-seeker accounts for NZ offset and flags NZ 5% prepayment cap when exceeded
+    const goal = solveExtraForTarget(nz, 120)!;
+    expect(goal.exceedsCap).toBe(true);
+  });
 });

@@ -269,7 +269,7 @@ export const serializeUrlInputs = (raw: Partial<MortgageInputs>): URLSearchParam
       );
     }
   }
-  if (inp.country === 'AU' && inp.offsetBalance > 0) {
+  if (REGIONS[inp.country].supportsOffset && inp.offsetBalance > 0) {
     params.set('offset', String(inp.offsetBalance));
   }
   if (inp.paymentIncreaseEnabled && inp.customPayment) {
@@ -910,7 +910,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     loanAmount = round2(inputs.currentBalance);
   }
 
-  const activeOffset = inputs.country === 'AU' ? inputs.offsetBalance : 0;
+  const activeOffset = region.supportsOffset ? inputs.offsetBalance : 0;
 
   const common = {
     principal: loanAmount,
@@ -988,7 +988,17 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     });
   }
 
-  // LTV Cliff Nudge (15.5%–19.99% down in CA/US purchase mode)
+  // New Zealand >80% LVR Low Equity Margin (LEM) notice (purchase mode)
+  if (inputs.country === 'NZ' && inputs.mode === 'purchase' && inputs.homePrice > 0 && purchaseLtv > 0.8 + 1e-9) {
+    notes.push({
+      level: 'info',
+      text: `With less than 20% deposit (${(purchaseLtv * 100).toFixed(
+        1
+      )}% LVR), New Zealand lenders typically apply a Low Equity Margin (often +0.25%–1.50% on your rate) until equity reaches 20%, subject to RBNZ LVR limits.`
+    });
+  }
+
+  // LTV / LVR Cliff Nudge (15.5%–19.99% down/deposit in CA, US, and NZ purchase mode)
   if (inputs.mode === 'purchase' && inputs.homePrice > 0 && purchaseLtv > 0.8 + 1e-9 && purchaseLtv <= 0.845 + 1e-9) {
     const targetDown = round2(inputs.homePrice * 0.2);
     const needed = round2(targetDown - inputs.downPayment);
@@ -1017,6 +1027,16 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
             toastMessage: `Down payment set to 20% (${money(targetDown)}) — PMI eliminated`
           }
         });
+      } else if (inputs.country === 'NZ') {
+        notes.push({
+          level: 'info',
+          text: `LVR cliff: adding ${money(needed)} more deposit reaches 20% deposit (80% LVR), typically avoiding Low Equity Margin surcharges.`,
+          action: {
+            label: 'Apply 20% deposit',
+            patch: { downPayment: targetDown },
+            toastMessage: `Deposit set to 20% (${money(targetDown)}) — 80% LVR reached`
+          }
+        });
       }
     }
   }
@@ -1041,8 +1061,8 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     });
   }
 
-  // Australia Offset Account note
-  if (inputs.country === 'AU' && activeOffset > 0 && loanAmount > 0) {
+  // Offset Account note (Australia & New Zealand)
+  if (region.supportsOffset && activeOffset > 0 && loanAmount > 0) {
     notes.push({
       level: 'info',
       text: `Offset account active: ${money(
@@ -1100,7 +1120,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
   if (region.prepaymentCap && loanAmount > 0) {
     const capDollars = loanAmount * region.prepaymentCap;
     const basis = inputs.mode === 'existing' ? 'the original loan (estimated here from your current balance)' : 'the original loan';
-    const countryAdj = region.name === 'Canada' ? 'Canadian' : 'UK';
+    const countryAdj = region.lenderAdjective ?? region.name;
     if (yearlyPrepay > capDollars) {
       notes.push({
         level: 'warn',
