@@ -3014,7 +3014,7 @@ document.addEventListener('visibilitychange', () => {
 // Register lightweight offline Service Worker in production builds
 if (import.meta.env.PROD && 'serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
       /* ignore registration failure in restricted environments */
     });
   });

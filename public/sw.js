@@ -3,14 +3,14 @@
  * Caches app shell & built assets so the calculator opens reliably anywhere, even with zero signal.
  */
 
-const CACHE_NAME = 'truemortgagemath-v5.4';
+const CACHE_NAME = 'truemortgagemath-v5.5';
 const PRECACHE_URLS = [
-  './',
-  './index.html',
-  './manifest.json',
-  './favicon.ico',
-  './icon-192.png',
-  './icon-512.png'
+  '/',
+  '/index.html',
+  '/manifest.json',
+  '/favicon.ico',
+  '/icon-192.png',
+  '/icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -48,13 +48,13 @@ self.addEventListener('fetch', (event) => {
             event.waitUntil(
               caches
                 .open(CACHE_NAME)
-                .then((cache) => cache.put('./index.html', copy))
+                .then((cache) => cache.put('/index.html', copy))
                 .catch(() => {})
             );
           }
           return response;
         })
-        .catch(() => caches.match('./index.html').then((cached) => cached || caches.match('./')))
+        .catch(() => caches.match('/index.html').then((cached) => cached || caches.match('/')))
     );
     return;
   }

@@ -213,10 +213,15 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await expect(page.locator('#out-monthly-equity-share')).toContainText('builds equity');
   });
 
-  test('Hairline extra slider updates inputs live, CSV downloads with descriptive filename, and service worker asset is served', async ({
+  test('Hairline extra slider updates inputs live, CSV downloads with descriptive filename, and root-path assets serve with zero 404s', async ({
     page
   }) => {
+    const failedUrls: string[] = [];
+    page.on('response', (res) => {
+      if (res.status() >= 400) failedUrls.push(`${res.status()} ${res.url()}`);
+    });
     await page.goto('/');
+    expect(failedUrls, 'no 4xx/5xx responses on root load').toEqual([]);
 
     // Scrub hairline extra slider to $500/mo
     await page.locator('#slider-extra').fill('500');
@@ -228,11 +233,24 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-csv')]);
     expect(download.suggestedFilename()).toBe('truemortgagemath-CA-616k-5pct.csv');
 
-    // Verify offline service worker script is packaged and served cleanly
-    const swRes = await page.request.get('/sw.js');
-    expect(swRes.ok()).toBe(true);
-    const swText = await swRes.text();
+    // Verify all root-served static assets return HTTP 200 and contain zero stale /MTGV5/ paths
+    for (const asset of [
+      '/sw.js',
+      '/manifest.json',
+      '/favicon.ico',
+      '/apple-touch-icon.png',
+      '/assets/og-image.png',
+      '/robots.txt',
+      '/sitemap.xml'
+    ]) {
+      const res = await page.request.get(asset);
+      expect(res.ok(), `root asset ${asset} should return 200`).toBe(true);
+    }
+    const swText = await (await page.request.get('/sw.js')).text();
     expect(swText).toContain('CACHE_NAME');
+    const html = await page.content();
+    expect(html).not.toContain('/MTGV5/');
+    expect(html).toContain('https://truemortgagemath.com/');
   });
 
   test('Apply extra each month switch toggles Beginning vs End of month, updates interest, hint, and hero subtitle', async ({

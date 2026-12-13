@@ -4,9 +4,9 @@
 
 ---
 
-### 🌐 **LIVE LINK (GitHub Pages):**
-## 🚀 [**Launch True Mortgage Math on GitHub Pages**](https://richardmalo.github.io/MTGV5/)
-> **Direct URL:** [https://richardmalo.github.io/MTGV5/](https://richardmalo.github.io/MTGV5/)  
+### 🌐 **LIVE SITE:**
+## 🚀 [**Launch True Mortgage Math**](https://truemortgagemath.com/)
+> **Direct URL:** [https://truemortgagemath.com/](https://truemortgagemath.com/)  
 
 ---
 
