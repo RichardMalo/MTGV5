@@ -1,5 +1,5 @@
 /**
- * TrueMortgage — Interactive Multi-Graph Carousel
+ * True Mortgage Math — Interactive Multi-Graph Carousel
  *
  * Slides are declared in index.html (`.chart-slide[data-chart]`) and resolved through a
  * small registry, so adding a chart means adding one slide + one definition:

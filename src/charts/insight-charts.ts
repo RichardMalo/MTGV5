@@ -1,5 +1,5 @@
 /**
- * TrueMortgage — Decision & motivation charts.
+ * True Mortgage Math — Decision & motivation charts.
  *
  * Each chart is a self-contained definition (draw + hit-test + tooltip + caption + optional
  * click-to-apply) that `MortgageChartsManager` plugs into the carousel:

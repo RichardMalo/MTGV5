@@ -1,5 +1,5 @@
 /**
- * TrueMortgage — "what if" scenario engine.
+ * True Mortgage Math — "what if" scenario engine.
  *
  * Pure functions, no DOM. Each helper re-runs `buildSchedule` with a variation of the
  * user's plan so the decision charts can answer "which path should I take?".

@@ -190,7 +190,7 @@ export const formatSignedMoney = (
   return `${sign}${formatMoney(abs, country, cents)}${suffix}`;
 };
 
-/** Generates a descriptive CSV filename (e.g. "truemortgage-CA-616k-5pct.csv"). */
+/** Generates a descriptive CSV filename (e.g. "truemortgagemath-CA-616k-5pct.csv"). */
 export const buildCsvFilename = (a: Analysis): string => {
   const c = a.inputs.country;
   const loan = Math.max(0, a.loanAmount);
@@ -205,7 +205,7 @@ export const buildCsvFilename = (a: Analysis): string => {
   }
   const rateNum = Math.round(a.inputs.annualRate * 100) / 100;
   const rateSlug = `${rateNum}pct`;
-  return `truemortgage-${c}-${loanSlug}-${rateSlug}.csv`;
+  return `truemortgagemath-${c}-${loanSlug}-${rateSlug}.csv`;
 };
 
 /** Builds the full payment-by-payment CSV including cumulative interest and cumulative principal/equity. */
@@ -250,7 +250,7 @@ export const buildExecutiveSummary = (
   const money = (x: number, cents = false) => formatMoney(x, c, cents);
   const lines: string[] = [];
 
-  lines.push(`TrueMortgage — Executive Summary (${region.name})`);
+  lines.push(`True Mortgage Math — Executive Summary (${region.name})`);
   if (inp.mode === 'purchase') {
     const downPct = inp.homePrice > 0 ? ((inp.downPayment / inp.homePrice) * 100).toFixed(1) : '0.0';
     const ltv = inp.homePrice > 0 ? (((inp.homePrice - inp.downPayment) / inp.homePrice) * 100).toFixed(1) : '0.0';

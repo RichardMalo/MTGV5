@@ -1017,7 +1017,7 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
 
   it('exports richer CSV with cumulative columns, descriptive filename, and executive summary brief', () => {
     const a = analyzeMortgage(base({ country: 'CA', homePrice: 770_000, downPayment: 154_000, annualRate: 5 }));
-    expect(buildCsvFilename(a)).toBe('truemortgage-CA-616k-5pct.csv');
+    expect(buildCsvFilename(a)).toBe('truemortgagemath-CA-616k-5pct.csv');
 
     const csv = buildScheduleCsv(a);
     const lines = csv.split('\n');
@@ -1027,7 +1027,7 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     expect(parseFloat(lastCols[8]!)).toBeCloseTo(a.loanAmount, 1);
 
     const brief = buildExecutiveSummary(a);
-    expect(brief).toContain('TrueMortgage — Executive Summary (Canada)');
+    expect(brief).toContain('True Mortgage Math — Executive Summary (Canada)');
     expect(brief).toContain('$616,000');
     expect(brief).toContain('repaid per');
   });

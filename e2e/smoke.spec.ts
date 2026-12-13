@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
+test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
   test('zero horizontal overflow at 375px mobile across default, pinned, goal-seeker, monthly schedule, and AU views', async ({
     page
   }) => {
@@ -226,7 +226,7 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
 
     // Download CSV and verify descriptive filename + cumulative columns
     const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-csv')]);
-    expect(download.suggestedFilename()).toBe('truemortgage-CA-616k-5pct.csv');
+    expect(download.suggestedFilename()).toBe('truemortgagemath-CA-616k-5pct.csv');
 
     // Verify offline service worker script is packaged and served cleanly
     const swRes = await page.request.get('/sw.js');
@@ -349,6 +349,7 @@ test.describe('TrueMortgage UI & Visual Regression Smoke Tests', () => {
 
     // 2. Semantic <h1> brand heading and 5-scale luminance selector with dynamic <meta name="theme-color"> sync
     await expect(page.locator('h1.brand-name')).toBeVisible();
+    await expect(page.locator('h1.brand-name')).toHaveText('TRUE MORTGAGE MATH');
     await page.click('#btn-theme');
     await expect(page.locator('#theme-popover')).toBeVisible();
     const expectedScales: Array<[string, string, string]> = [

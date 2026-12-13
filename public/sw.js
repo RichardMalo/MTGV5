@@ -1,9 +1,9 @@
 /**
- * TrueMortgage — Lightweight Offline-First Service Worker.
+ * True Mortgage Math — Lightweight Offline-First Service Worker.
  * Caches app shell & built assets so the calculator opens reliably anywhere, even with zero signal.
  */
 
-const CACHE_NAME = 'truemortgage-v5.3';
+const CACHE_NAME = 'truemortgagemath-v5.4';
 const PRECACHE_URLS = [
   './',
   './index.html',

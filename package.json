@@ -1,9 +1,9 @@
 {
-  "name": "truemortgage",
+  "name": "true-mortgage-math",
   "version": "5.0.0",
   "private": true,
   "type": "module",
-  "description": "TrueMortgage — a simple, private mortgage calculator",
+  "description": "True Mortgage Math — a simple, private mortgage calculator",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",

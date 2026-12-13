@@ -1,18 +1,18 @@
-# ⌂ TrueMortgage
+# ⌂ True Mortgage Math
 > **An Atelier-Grade, Private Mortgage Calculator**  
 > *Minimalist Luxury | High Horology Precision | 100% Client-Side | Zero Tracking or Cloud Storage*
 
 ---
 
 ### 🌐 **LIVE LINK (GitHub Pages):**
-## 🚀 [**Launch TrueMortgage on GitHub Pages**](https://richardmalo.github.io/MTGV5/)
+## 🚀 [**Launch True Mortgage Math on GitHub Pages**](https://richardmalo.github.io/MTGV5/)
 > **Direct URL:** [https://richardmalo.github.io/MTGV5/](https://richardmalo.github.io/MTGV5/)  
 
 ---
 
 ## 📑 Overview
 
-**TrueMortgage** is built exclusively for **mortgages**. It cuts out debt consolidation clutter, credit card sliders, and convoluted multi-pane dashboards in favor of an architecturally clean, fast, and elegant interface that provides immediate, actionable answers for homebuyers and homeowners alike.
+**True Mortgage Math** is built exclusively for **mortgages**. It cuts out debt consolidation clutter, credit card sliders, and convoluted multi-pane dashboards in favor of an architecturally clean, fast, and elegant interface that provides immediate, actionable answers for homebuyers and homeowners alike.
 
 Designed with a **Prada-grade minimalist luxury aesthetic** and zero external UI/charting dependencies, it delivers instant calculations with microsecond performance and complete client-side privacy.
 

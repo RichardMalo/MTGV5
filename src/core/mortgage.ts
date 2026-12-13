@@ -1,5 +1,5 @@
 /**
- * TrueMortgage — amortization engine.
+ * True Mortgage Math — amortization engine.
  *
  * Pure functions, no DOM. Every number shown in the UI comes from `analyzeMortgage`.
  */

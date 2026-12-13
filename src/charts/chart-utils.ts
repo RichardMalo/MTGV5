@@ -1,5 +1,5 @@
 /**
- * TrueMortgage — shared canvas chart utilities (theme, ticks, axes, HiDPI setup).
+ * True Mortgage Math — shared canvas chart utilities (theme, ticks, axes, HiDPI setup).
  */
 
 import { Country } from '../core/types.js';

@@ -1,5 +1,5 @@
 /**
- * TrueMortgage — data model.
+ * True Mortgage Math — data model.
  * Mortgage-only: one loan, one schedule, optional prepayments and housing costs.
  */
 

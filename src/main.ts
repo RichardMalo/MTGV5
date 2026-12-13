@@ -1,5 +1,5 @@
 /**
- * TrueMortgage — UI controller.
+ * True Mortgage Math — UI controller.
  * One form in, one analysis out. All math lives in ./core/mortgage.ts & ./core/scenarios.ts.
  */
 
@@ -1953,10 +1953,10 @@ const sharePlan = () => {
             a.inputs.country,
             true
           )} ${FREQUENCIES[a.inputs.frequency].noun}`
-        : 'TrueMortgage plan';
+        : 'True Mortgage Math plan';
     navigator
       .share({
-        title: 'TrueMortgage Plan',
+        title: 'True Mortgage Math Plan',
         text: summaryLine,
         url: shareUrl
       })
