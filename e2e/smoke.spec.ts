@@ -664,4 +664,110 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     expect(nzOverflow).toBeLessThanOrEqual(0);
     await nzCtx.close();
   });
+
+  test('Desktop Wide Studio toggle widens canvas, composes side-by-side editorial grid, persists across reload, and hides on mobile', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto('/');
+
+    const wideBtn = page.locator('#btn-layout-wide');
+    await expect(wideBtn).toBeVisible();
+    await expect(wideBtn).toHaveAttribute('aria-pressed', 'false');
+
+    const standardLayoutWidth = (await page.locator('main.layout').boundingBox())!.width;
+    expect(standardLayoutWidth).toBeLessThanOrEqual(1141);
+
+    // Enable Wide Studio layout
+    await wideBtn.click();
+    await expect(wideBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.evaluate(() => document.documentElement.getAttribute('data-layout'))).toBe('wide');
+
+    // Wait for smooth max-width transition and confirm expanded studio width & side-by-side cards
+    await page.waitForTimeout(300);
+    const wideLayoutWidth = (await page.locator('main.layout').boundingBox())!.width;
+    expect(wideLayoutWidth).toBeGreaterThan(1450);
+
+    const heroBox = (await page.locator('.hero').boundingBox())!;
+    const statsBox = (await page.locator('.stats').boundingBox())!;
+    expect(statsBox.x).toBeGreaterThan(heroBox.x + heroBox.width - 2);
+
+    const chartBox = (await page.locator('#chart-card').boundingBox())!;
+    const breakdownBox = (await page.locator('.breakdown-card').boundingBox())!;
+    expect(breakdownBox.x).toBeGreaterThan(chartBox.x + chartBox.width - 2);
+
+    // Enlarging chart (+) spans full panoramic width and drops breakdown below
+    await page.click('#chart-expand-btn');
+    const expandedChartBox = (await page.locator('#chart-card').boundingBox())!;
+    expect(expandedChartBox.width).toBeGreaterThan(chartBox.width + 150);
+    await page.click('#chart-expand-btn');
+
+    // Persists across reload without layout flash
+    await page.reload();
+    expect(await page.evaluate(() => document.documentElement.getAttribute('data-layout'))).toBe('wide');
+    await expect(wideBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Toggle back to standard layout
+    await wideBtn.click();
+    await expect(wideBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(await page.evaluate(() => document.documentElement.getAttribute('data-layout'))).toBeNull();
+
+    // Button hides cleanly on mobile viewports (< 1200px)
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(wideBtn).toBeHidden();
+  });
+
+  test('Beginner Ideas to Play With guide starts collapsed, previews live savings, applies 1-click experiments with Undo, and fits mobile cleanly', async ({
+    page
+  }) => {
+    await page.goto('/');
+
+    const guide = page.locator('#starter-guide');
+    await expect(guide).toBeVisible();
+    await expect(guide).not.toHaveAttribute('open', '');
+
+    // Open guide -> live personalized savings appear on all 4 cards
+    await page.click('#starter-guide summary');
+    await expect(guide).toHaveAttribute('open', '');
+    await expect(page.locator('#idea-impact-extra')).toContainText('Saves $');
+    await expect(page.locator('#idea-impact-biweekly')).toContainText('Saves $');
+    await expect(page.locator('#idea-impact-lump')).toContainText('Saves $');
+    await expect(page.locator('#idea-impact-rate')).toContainText('Saves $');
+
+    // 1. Try +$150/mo -> updates extra monthly & Undo cleanly reverts it
+    await page.click('#btn-idea-extra');
+    await expect(page.locator('#in-extra')).toHaveValue('150');
+    await expect(page.locator('#toast')).toBeVisible();
+    await page.click('.toast-action');
+    await expect(page.locator('#in-extra')).toHaveValue('');
+
+    // 2. Try accelerated bi-weekly -> marks button Active
+    await page.click('#btn-idea-biweekly');
+    await expect(page.locator('#in-frequency')).toHaveValue('accelerated-bi-weekly');
+    await expect(page.locator('#btn-idea-biweekly')).toHaveText('✓ Active');
+    await expect(page.locator('#btn-idea-biweekly')).toBeDisabled();
+
+    // 3. Try $10,000 lump sum -> populates primary lump sum, then 2nd click appends additional lump sum
+    await page.click('#btn-idea-lump');
+    await expect(page.locator('#in-onetime-lump')).toHaveValue('10,000');
+    await page.click('#btn-idea-lump');
+    await expect(page.locator('#in-onetime-lump-2')).toHaveValue('10,000');
+
+    // 4. Try -0.50% rate -> drops rate from 5% to 4.5%
+    await page.click('#btn-idea-rate');
+    await expect(page.locator('#in-rate')).toHaveValue('4.5');
+
+    // Footer link opens Reverse Goal-Seeker
+    await page.click('#btn-idea-goal');
+    await expect(page.locator('#goal-seeker-card')).toBeVisible();
+
+    // Zero horizontal overflow on 375px & 320px mobile with guide expanded
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 812 });
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+      );
+      expect(overflow, `mobile overflow at ${width}px with guide open`).toBeLessThanOrEqual(0);
+    }
+  });
 });

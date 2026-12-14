@@ -16,7 +16,8 @@ import {
   parseUrlInputs,
   round2,
   sanitizeInputs,
-  serializeUrlInputs
+  serializeUrlInputs,
+  simulateScheduleSummary
 } from './core/mortgage.js';
 import { DEFAULT_INPUTS, FREQUENCIES, REGIONS, defaultStartDate, detectCountry } from './core/regions.js';
 import {
@@ -59,6 +60,7 @@ import { prefersReducedMotion } from './charts/chart-utils.js';
 const STORAGE_KEY = 'truemortgage:v5.1';
 const PINNED_STORAGE_KEY = 'truemortgage:pinned:v5.1';
 const THEME_KEY = 'truemortgage:theme';
+const LAYOUT_KEY = 'truemortgage:layout';
 const TEXT_KEYS = new Set<keyof MortgageInputs>(['country', 'mode', 'frequency', 'startDate', 'oneTimeLumpSumDate']);
 const STRATEGY_KEYS: Array<keyof MortgageInputs> = [
   'frequency',
@@ -441,6 +443,51 @@ const initTheme = () => {
     if (getStoredThemeLevel() !== null) return;
     applyThemeLevel(getSystemDefaultThemeLevel(), false);
   });
+};
+
+// ---------- desktop wide studio layout toggle ----------
+
+const isWideLayout = (): boolean => document.documentElement.getAttribute('data-layout') === 'wide';
+
+const syncWideLayoutButton = () => {
+  const btn = $<HTMLButtonElement>('btn-layout-wide');
+  if (!btn) return;
+  const wide = isWideLayout();
+  btn.setAttribute('aria-pressed', String(wide));
+  const label = wide ? 'Switch to standard layout' : 'Switch to wide studio layout';
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+};
+
+const applyWideLayout = (wide: boolean, persist = true) => {
+  if (wide) {
+    document.documentElement.setAttribute('data-layout', 'wide');
+  } else {
+    document.documentElement.removeAttribute('data-layout');
+  }
+  if (persist) {
+    try {
+      localStorage.setItem(LAYOUT_KEY, wide ? 'wide' : 'standard');
+    } catch {
+      /* ignore */
+    }
+  }
+  syncWideLayoutButton();
+  requestAnimationFrame(() => chartsManager?.drawAll());
+};
+
+const initLayout = () => {
+  try {
+    const saved = localStorage.getItem(LAYOUT_KEY);
+    if (saved === 'wide') {
+      document.documentElement.setAttribute('data-layout', 'wide');
+    } else if (saved === 'standard') {
+      document.documentElement.removeAttribute('data-layout');
+    }
+  } catch {
+    /* ignore */
+  }
+  syncWideLayoutButton();
 };
 
 const bindThemePopover = () => {
@@ -1429,6 +1476,146 @@ const renderScheduleRows = (a: Analysis, milestones: MilestoneData[]) => {
         .join('');
 };
 
+// ---------- Beginner-Friendly Interactive Guide ("Ideas to Play With") ----------
+
+const IDEA_EXTRA_STEP = 150;
+const IDEA_LUMP_AMOUNT = 10_000;
+const IDEA_RATE_CUT = 0.5;
+
+const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
+  const guide = $<HTMLDetailsElement>('starter-guide');
+  if (!guide || !guide.open) return;
+
+  const inp = a.inputs;
+  const c = inp.country;
+  const sym = currencySymbol(c);
+  const money = (x: number) => formatMoney(x, c);
+
+  const extraCardTitle = guide.querySelector<HTMLElement>('[data-idea="extra"] .starter-card-title');
+  if (extraCardTitle) extraCardTitle.textContent = `The ${sym}5-a-day effect`;
+
+  const btnExtra = $<HTMLButtonElement>('btn-idea-extra');
+  const btnBiweekly = $<HTMLButtonElement>('btn-idea-biweekly');
+  const btnLump = $<HTMLButtonElement>('btn-idea-lump');
+  const btnRate = $<HTMLButtonElement>('btn-idea-rate');
+  const impExtra = $('idea-impact-extra');
+  const impBiweekly = $('idea-impact-biweekly');
+  const impLump = $('idea-impact-lump');
+  const impRate = $('idea-impact-rate');
+  const btnPinIdea = $<HTMLButtonElement>('btn-idea-pin');
+  if (btnPinIdea) {
+    btnPinIdea.textContent = pinnedState ? 'Clear pinned Plan A' : 'Pin Plan A to compare side-by-side';
+  }
+
+  if (!hasLoan) {
+    for (const el of [impExtra, impBiweekly, impLump, impRate]) {
+      if (el) el.textContent = '';
+    }
+    for (const btn of [btnExtra, btnBiweekly, btnLump, btnRate]) {
+      if (btn) {
+        btn.disabled = true;
+        btn.classList.remove('is-active');
+      }
+    }
+    return;
+  }
+
+  const baseSim = {
+    principal: a.loanAmount,
+    annualRate: inp.annualRate,
+    compounding: REGIONS[c].compounding,
+    years: inp.amortizationYears,
+    frequency: inp.frequency,
+    startDate: inp.startDate,
+    extraMonthly: inp.extraMonthly,
+    extraMonthlyTiming: inp.extraMonthlyTiming,
+    annualLumpSum: inp.annualLumpSum,
+    lumpSumTiming: inp.lumpSumTiming,
+    oneTimeLumpSum: inp.oneTimeLumpSum,
+    oneTimeLumpSumDate: inp.oneTimeLumpSumDate,
+    additionalLumpSums: inp.additionalLumpSums,
+    offsetBalance: REGIONS[c].supportsOffset ? inp.offsetBalance : 0,
+    paymentIncrease: a.paymentIncrease
+  };
+
+  const curMonths = scheduleMonths(a.plan);
+  const formatImpact = (sim: ReturnType<typeof simulateScheduleSummary>): string => {
+    const savedInt = round2(Math.max(0, a.plan.totalInterest - sim.totalInterest));
+    const savedMos = Math.max(0, Math.round(curMonths - scheduleMonths(sim)));
+    if (savedInt >= 1 && savedMos > 0) return `Saves ${money(savedInt)} · ${formatDuration(savedMos)}`;
+    if (savedInt >= 1) return `Saves ${money(savedInt)}`;
+    if (savedMos > 0) return `${formatDuration(savedMos)} sooner`;
+    return '';
+  };
+
+  // 1. +$150/mo extra
+  if (btnExtra && impExtra) {
+    const sim = simulateScheduleSummary({ ...baseSim, extraMonthly: inp.extraMonthly + IDEA_EXTRA_STEP });
+    impExtra.textContent = formatImpact(sim);
+    btnExtra.textContent = `Try +${money(IDEA_EXTRA_STEP)}/mo`;
+    btnExtra.disabled = false;
+    btnExtra.classList.remove('is-active');
+  }
+
+  // 2. Accelerated bi-weekly
+  if (btnBiweekly && impBiweekly) {
+    if (inp.frequency === 'accelerated-bi-weekly') {
+      impBiweekly.textContent = 'Active on your plan';
+      btnBiweekly.textContent = '✓ Active';
+      btnBiweekly.disabled = true;
+      btnBiweekly.classList.add('is-active');
+    } else {
+      const sim = simulateScheduleSummary({ ...baseSim, frequency: 'accelerated-bi-weekly' });
+      impBiweekly.textContent = formatImpact(sim);
+      btnBiweekly.textContent = 'Try accel. bi-weekly';
+      btnBiweekly.disabled = false;
+      btnBiweekly.classList.remove('is-active');
+    }
+  }
+
+  // 3. $10,000 lump sum (primary if empty, else appended via additionalLumpSums)
+  if (btnLump && impLump) {
+    const canAddExtraLump = inp.oneTimeLumpSum <= 0 || inp.additionalLumpSums.length < MAX_ADDITIONAL_LUMP_SUMS;
+    if (!canAddExtraLump) {
+      impLump.textContent = '';
+      btnLump.textContent = 'Lump sum list full';
+      btnLump.disabled = true;
+      btnLump.classList.remove('is-active');
+    } else {
+      const sim =
+        inp.oneTimeLumpSum <= 0
+          ? simulateScheduleSummary({ ...baseSim, oneTimeLumpSum: IDEA_LUMP_AMOUNT, oneTimeLumpSumDate: inp.startDate })
+          : simulateScheduleSummary({
+              ...baseSim,
+              additionalLumpSums: [...inp.additionalLumpSums, { amount: IDEA_LUMP_AMOUNT, date: inp.startDate }]
+            });
+      impLump.textContent = formatImpact(sim);
+      btnLump.textContent =
+        inp.oneTimeLumpSum <= 0 ? `Try ${money(IDEA_LUMP_AMOUNT)} lump sum` : `Add ${money(IDEA_LUMP_AMOUNT)} lump sum`;
+      btnLump.disabled = false;
+      btnLump.classList.remove('is-active');
+    }
+  }
+
+  // 4. -0.50% rate
+  if (btnRate && impRate) {
+    if (inp.annualRate <= 0.05) {
+      impRate.textContent = 'Already at 0%';
+      btnRate.textContent = 'Rate at minimum';
+      btnRate.disabled = true;
+      btnRate.classList.remove('is-active');
+    } else {
+      const cut = Math.min(IDEA_RATE_CUT, round2(inp.annualRate));
+      const nextRate = round2(Math.max(0, inp.annualRate - cut));
+      const sim = simulateScheduleSummary({ ...baseSim, annualRate: nextRate });
+      impRate.textContent = formatImpact(sim);
+      btnRate.textContent = `Try −${cut.toFixed(2)}% rate`;
+      btnRate.disabled = false;
+      btnRate.classList.remove('is-active');
+    }
+  }
+};
+
 // ---------- Screen-reader summary announcer ----------
 
 const scheduleSrAnnouncement = (a: Analysis, hasLoan: boolean) => {
@@ -1644,6 +1831,9 @@ const render = (forceInputs = false) => {
 
   // Reverse Goal-Seeker
   renderGoalSeeker(a, hasLoan);
+
+  // Beginner-Friendly Interactive Guide ("Ideas to Play With")
+  renderStarterGuide(a, hasLoan);
 
   // Savings + Guaranteed Equivalent Return
   const savingsCard = $('savings-card');
@@ -2563,6 +2753,76 @@ const bind = () => {
   $('btn-open-goal-form')?.addEventListener('click', () => toggleGoalSeeker(true, true));
   $('btn-goal-close')?.addEventListener('click', () => toggleGoalSeeker(false));
 
+  // Beginner-Friendly Interactive Guide ("Ideas to Play With")
+  const starterGuideEl = $<HTMLDetailsElement>('starter-guide');
+  starterGuideEl?.addEventListener('toggle', () => {
+    if (starterGuideEl.open && lastAnalysis) {
+      renderStarterGuide(lastAnalysis, lastAnalysis.loanAmount > 0 && lastAnalysis.plan.numPayments > 0);
+    }
+  });
+  $('starter-grid')?.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-idea-apply]');
+    if (!btn || btn.disabled || !lastAnalysis) return;
+    const idea = btn.dataset.ideaApply;
+    const c = lastAnalysis.inputs.country;
+    const money = (x: number) => formatMoney(x, c);
+
+    const previousState = cloneState(state);
+    const previousEntry = { ...entryStrategy };
+    const previousEntryRatio = entryPaymentIncreaseRatio;
+    const previousRatio = paymentIncreaseRatio;
+    let patch: Partial<MortgageInputs> | null = null;
+    let toastMsg = '';
+
+    if (idea === 'extra') {
+      const nextExtra = round2(state.extraMonthly + IDEA_EXTRA_STEP);
+      patch = { extraMonthly: nextExtra };
+      toastMsg = `Added +${money(IDEA_EXTRA_STEP)}/mo extra (${money(nextExtra)}/mo total)`;
+    } else if (idea === 'biweekly') {
+      if (state.frequency === 'accelerated-bi-weekly') return;
+      patch = { frequency: 'accelerated-bi-weekly' };
+      toastMsg = 'Switched to accelerated bi-weekly payments';
+    } else if (idea === 'lump') {
+      if (state.oneTimeLumpSum <= 0) {
+        patch = { oneTimeLumpSum: IDEA_LUMP_AMOUNT, oneTimeLumpSumDate: state.startDate };
+      } else if (state.additionalLumpSums.length < MAX_ADDITIONAL_LUMP_SUMS) {
+        patch = {
+          additionalLumpSums: [
+            ...state.additionalLumpSums.map((entry) => ({ ...entry })),
+            { amount: IDEA_LUMP_AMOUNT, date: state.startDate }
+          ]
+        };
+      } else {
+        return;
+      }
+      toastMsg = `Applied ${money(IDEA_LUMP_AMOUNT)} lump sum`;
+    } else if (idea === 'rate') {
+      if (state.annualRate <= 0.05) return;
+      const cut = Math.min(IDEA_RATE_CUT, round2(state.annualRate));
+      const nextRate = round2(Math.max(0, state.annualRate - cut));
+      patch = { annualRate: nextRate };
+      toastMsg = `Lowered rate to ${nextRate.toFixed(2)}% (−${cut.toFixed(2)}%)`;
+    }
+
+    if (!patch) return;
+    update(patch, false, undefined, true);
+    syncForm(true);
+    triggerKineticPulse();
+    showToast(toastMsg, {
+      actionLabel: 'Undo',
+      onAction: () => {
+        entryStrategy = previousEntry;
+        entryPaymentIncreaseRatio = previousEntryRatio;
+        update(previousState, true, previousRatio, true);
+        syncForm(true);
+        triggerKineticPulse();
+        showToast('Reverted experiment');
+      }
+    });
+  });
+  $('btn-idea-goal')?.addEventListener('click', () => toggleGoalSeeker(true, true));
+  $('btn-idea-pin')?.addEventListener('click', () => $('btn-pin')?.click());
+
   getGoalPresetPills().forEach((pill) => {
     pill.addEventListener('click', () => {
       const yrs = parseInt(pill.dataset.goalYears || '15', 10);
@@ -2891,6 +3151,11 @@ const bind = () => {
   // Header & schedule actions
   $('btn-share')?.addEventListener('click', sharePlan);
   bindThemePopover();
+  $('btn-layout-wide')?.addEventListener('click', () => {
+    const nextWide = !isWideLayout();
+    applyWideLayout(nextWide, true);
+    showToast(nextWide ? 'Wide studio layout enabled' : 'Standard layout restored');
+  });
   $('btn-print')?.addEventListener('click', triggerPrint);
   $('btn-print-table')?.addEventListener('click', triggerPrint);
   $('btn-csv')?.addEventListener('click', downloadCsv);
@@ -2998,6 +3263,7 @@ const restoreAfterPrint = () => {
 
 window.addEventListener('DOMContentLoaded', () => {
   initTheme();
+  initLayout();
   // Do not clobber the user's locally saved mortgage when opening a shared plan URL
   if (!hydratedFromUrl) saveNow();
   syncForm();

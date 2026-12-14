@@ -52,6 +52,13 @@
         }
         document.documentElement.setAttribute('data-theme-level', lvl);
         document.documentElement.setAttribute('data-theme', Number(lvl) >= 4 ? 'dark' : 'light');
+        var layout = null;
+        try {
+          layout = localStorage.getItem('truemortgage:layout');
+        } catch (e) {}
+        if (layout === 'wide') {
+          document.documentElement.setAttribute('data-layout', 'wide');
+        }
       })();
     </script>
     <link rel="stylesheet" href="./src/styles/main.css" />
@@ -143,6 +150,28 @@
             </div>
           </div>
         </div>
+        <button
+          id="btn-layout-wide"
+          class="btn-header icon-only btn-layout-wide"
+          type="button"
+          title="Switch to wide studio layout"
+          aria-label="Switch to wide studio layout"
+          aria-pressed="false"
+        >
+          <svg class="icon-wide-expand" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <polyline points="9 9 6 12 9 15" />
+            <polyline points="15 9 18 12 15 15" />
+            <line x1="6" y1="12" x2="18" y2="12" />
+          </svg>
+          <svg class="icon-wide-compress" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <polyline points="7 9 10 12 7 15" />
+            <polyline points="17 9 14 12 17 15" />
+            <line x1="5" y1="12" x2="10" y2="12" />
+            <line x1="14" y1="12" x2="19" y2="12" />
+          </svg>
+        </button>
         <button id="btn-print" class="btn-header icon-only" type="button" title="Print executive client statement" aria-label="Print statement">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="6 9 6 2 18 2 18 9" />
@@ -499,6 +528,84 @@
           </div>
         </div>
 
+        <!-- Beginner-Friendly Interactive Guide ("Ideas to Play With") -->
+        <details class="card starter-guide" id="starter-guide">
+          <summary class="starter-guide-summary">
+            <span class="starter-guide-lead">
+              <span class="starter-spark" aria-hidden="true">✦</span>
+              <span class="starter-guide-headline">
+                <span class="starter-guide-title">New to mortgage math? Ideas to play with</span>
+                <span class="starter-guide-sub">See why small tweaks save tens of thousands — try any experiment with 1-click undo.</span>
+              </span>
+            </span>
+            <span class="starter-guide-cta" aria-hidden="true">
+              <span class="starter-cta-open">4 quick ideas</span>
+              <span class="starter-cta-close">Hide ideas</span>
+              <span class="starter-chevron">▾</span>
+            </span>
+          </summary>
+          <div class="starter-guide-body">
+            <p class="starter-intro">
+              <strong>Why it matters:</strong> Early mortgage payments go mostly to bank interest, not your home. Changing your rhythm, rate, or principal early breaks that curve — pick an experiment below to watch your real numbers react.
+            </p>
+            <div class="starter-grid" id="starter-grid">
+              <article class="starter-card" data-idea="extra">
+                <div class="starter-card-top">
+                  <span class="starter-badge">1 · Snowball</span>
+                  <span class="starter-impact" id="idea-impact-extra"></span>
+                </div>
+                <h3 class="starter-card-title">The $5-a-day effect</h3>
+                <p class="starter-card-copy">
+                  Every extra dollar goes 100% straight to principal — shrinking every future month's interest like a snowball.
+                </p>
+                <button type="button" class="starter-try-btn" id="btn-idea-extra" data-idea-apply="extra">Try +$150/mo</button>
+              </article>
+
+              <article class="starter-card" data-idea="biweekly">
+                <div class="starter-card-top">
+                  <span class="starter-badge">2 · Rhythm</span>
+                  <span class="starter-impact" id="idea-impact-biweekly"></span>
+                </div>
+                <h3 class="starter-card-title">The hidden 13th payment</h3>
+                <p class="starter-card-copy">
+                  Paying half your monthly amount every 2 weeks quietly sneaks in one extra payment a year without feeling tight.
+                </p>
+                <button type="button" class="starter-try-btn" id="btn-idea-biweekly" data-idea-apply="biweekly">Try accel. bi-weekly</button>
+              </article>
+
+              <article class="starter-card" data-idea="lump">
+                <div class="starter-card-top">
+                  <span class="starter-badge">3 · Windfall</span>
+                  <span class="starter-impact" id="idea-impact-lump"></span>
+                </div>
+                <h3 class="starter-card-title">Drop a windfall early</h3>
+                <p class="starter-card-copy">
+                  Tax refund or bonus? Putting a lump sum toward principal early stops interest compounding on it for decades.
+                </p>
+                <button type="button" class="starter-try-btn" id="btn-idea-lump" data-idea-apply="lump">Try $10,000 lump sum</button>
+              </article>
+
+              <article class="starter-card" data-idea="rate">
+                <div class="starter-card-top">
+                  <span class="starter-badge">4 · Shopping</span>
+                  <span class="starter-impact" id="idea-impact-rate"></span>
+                </div>
+                <h3 class="starter-card-title">Why 0.5% rate is huge</h3>
+                <p class="starter-card-copy">
+                  Half a percent looks tiny on paper, yet over a full mortgage it often equals the price of a new car.
+                </p>
+                <button type="button" class="starter-try-btn" id="btn-idea-rate" data-idea-apply="rate">Try −0.50% rate</button>
+              </article>
+            </div>
+            <div class="starter-footer">
+              <span class="starter-footer-label">More ways to explore:</span>
+              <button type="button" class="starter-inline-link" id="btn-idea-goal">Pick a mortgage-free year →</button>
+              <span class="starter-footer-sep" aria-hidden="true">·</span>
+              <button type="button" class="starter-inline-link" id="btn-idea-pin">Pin Plan A to compare side-by-side</button>
+            </div>
+          </div>
+        </details>
+
         <!-- Reverse Goal-Seeker ("Mortgage-Free by…") -->
         <div class="card goal-seeker" id="goal-seeker-card" hidden>
           <div class="goal-header">
@@ -730,7 +837,7 @@
           </div>
         </div>
 
-        <div class="card">
+        <div class="card breakdown-card">
           <div class="card-header-row">
             <div class="card-title">Where your money goes</div>
             <span class="repay-ratio" id="out-repay-ratio"></span>
