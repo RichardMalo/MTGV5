@@ -3361,7 +3361,17 @@ td.col-balance {
   color: var(--muted);
   text-align: center;
   margin: 4px 0 0;
-  line-height: 1.4;
+  line-height: 1.45;
+}
+
+.disclaimer p {
+  margin: 0;
+}
+
+.disclaimer .disclaimer-legal {
+  margin-top: 6px;
+  font-size: 0.74rem;
+  color: var(--muted-light);
 }
 
 /* =========================================================================

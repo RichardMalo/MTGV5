@@ -368,6 +368,9 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     // 2. Semantic <h1> brand heading and 5-scale luminance selector with dynamic <meta name="theme-color"> sync
     await expect(page.locator('h1.brand-name')).toBeVisible();
     await expect(page.locator('h1.brand-name')).toHaveText('TRUE MORTGAGE MATH');
+    await expect(page.locator('footer.disclaimer .disclaimer-legal')).toContainText(
+      'independent educational calculator and is not a mortgage lender, broker, or affiliated with any financial institution'
+    );
     await page.click('#btn-theme');
     await expect(page.locator('#theme-popover')).toBeVisible();
     const expectedScales: Array<[string, string, string]> = [
