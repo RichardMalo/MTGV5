@@ -245,8 +245,10 @@ test.describe('TrueWealth Atelier E2E Smoke Suite', () => {
     await expect(wideBtn).toHaveAttribute('aria-pressed', 'true');
     expect(await page.evaluate(() => document.documentElement.getAttribute('data-layout'))).toBe('wide');
 
-    // Wait for smooth max-width transition and confirm expanded studio width & side-by-side cards
-    await page.waitForTimeout(300);
+    // Wait for smooth max-width transition to settle and confirm expanded studio width & side-by-side cards
+    await expect
+      .poll(async () => (await page.locator('main.layout').boundingBox())!.width, { timeout: 3000 })
+      .toBeGreaterThan(1635);
     const wideLayoutWidth = (await page.locator('main.layout').boundingBox())!.width;
     expect(wideLayoutWidth).toBeGreaterThan(1450);
 
@@ -369,13 +371,21 @@ test.describe('TrueWealth Atelier E2E Smoke Suite', () => {
     // 2. Desktop Wide Studio (1920x1080): enable Wide Studio on Wealth, switch back to Mortgage -> stays Wide + Graphite + exact alignment
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.click('#btn-layout-wide');
-    await page.waitForTimeout(300);
+    await expect
+      .poll(async () => (await page.locator('.app-header').boundingBox())!.width, { timeout: 3000 })
+      .toBeGreaterThan(1635);
+    await page.locator('.app-header').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await page.locator('main.layout').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const wltWideHeader = await captureGeometry(headerSelectors);
     const wltWideCols = await captureGeometry(['form.inputs', 'section.results', '.hero', '.stats', '#chart-card', '.breakdown-card']);
 
     await page.click('#btn-suite-menu');
     await Promise.all([page.waitForURL((u) => u.pathname === '/'), page.click('#link-suite-mortgage')]);
-    await page.waitForTimeout(300);
+    await expect
+      .poll(async () => (await page.locator('.app-header').boundingBox())!.width, { timeout: 3000 })
+      .toBeGreaterThan(1635);
+    await page.locator('.app-header').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await page.locator('main.layout').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
 
     const mtgSynced = await page.evaluate(() => ({
       layout: document.documentElement.getAttribute('data-layout'),
