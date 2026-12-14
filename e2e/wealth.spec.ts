@@ -218,10 +218,198 @@ test.describe('TrueWealth Atelier E2E Smoke Suite', () => {
     await expect(page.locator('#in-contribution')).toHaveValue('775');
     await page.click('#btn-suite-menu');
     await expect(page.locator('#suite-popover')).toBeVisible();
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 812 });
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+      );
+      expect(overflow, `wealth mobile overflow at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  });
+
+  test('Desktop Wide Studio toggle widens canvas, composes side-by-side editorial grid, persists across reload, and hides on mobile', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto('/wealth/');
+
+    const wideBtn = page.locator('#btn-layout-wide');
+    await expect(wideBtn).toBeVisible();
+    await expect(wideBtn).toHaveAttribute('aria-pressed', 'false');
+
+    const standardLayoutWidth = (await page.locator('main.layout').boundingBox())!.width;
+    expect(standardLayoutWidth).toBeLessThanOrEqual(1141);
+
+    // Enable Wide Studio layout
+    await wideBtn.click();
+    await expect(wideBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.evaluate(() => document.documentElement.getAttribute('data-layout'))).toBe('wide');
+
+    // Wait for smooth max-width transition and confirm expanded studio width & side-by-side cards
+    await page.waitForTimeout(300);
+    const wideLayoutWidth = (await page.locator('main.layout').boundingBox())!.width;
+    expect(wideLayoutWidth).toBeGreaterThan(1450);
+
+    const heroBox = (await page.locator('.hero').boundingBox())!;
+    const statsBox = (await page.locator('.stats').boundingBox())!;
+    expect(statsBox.x).toBeGreaterThan(heroBox.x + heroBox.width - 2);
+
+    const chartBox = (await page.locator('#chart-card').boundingBox())!;
+    const breakdownBox = (await page.locator('.breakdown-card').boundingBox())!;
+    expect(breakdownBox.x).toBeGreaterThan(chartBox.x + chartBox.width - 2);
+
+    // Enlarging chart (+) spans full panoramic width and drops breakdown below
+    await page.click('#chart-expand-btn');
+    const expandedChartBox = (await page.locator('#chart-card').boundingBox())!;
+    expect(expandedChartBox.width).toBeGreaterThan(chartBox.width + 150);
+    const droppedBreakdownBox = (await page.locator('.breakdown-card').boundingBox())!;
+    expect(droppedBreakdownBox.y).toBeGreaterThan(expandedChartBox.y + expandedChartBox.height - 2);
+    await page.click('#chart-expand-btn');
+
+    // Persists across reload without layout flash
+    await page.reload();
+    expect(await page.evaluate(() => document.documentElement.getAttribute('data-layout'))).toBe('wide');
+    await expect(wideBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Toggle back to standard layout
+    await wideBtn.click();
+    await expect(wideBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(await page.evaluate(() => document.documentElement.getAttribute('data-layout'))).toBeNull();
+
+    // Button hides cleanly on mobile viewports (< 1200px)
     await page.setViewportSize({ width: 375, height: 812 });
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
+    await expect(wideBtn).toBeHidden();
+  });
+
+  test('Mortgage and Wealth share pixel-aligned header, buttons, columns, 5-scale luminance tone, and Wide Studio mode when switching', async ({
+    page
+  }) => {
+    const captureGeometry = async (selectors: string[]) =>
+      page.evaluate((sels) => {
+        const result: Record<string, { x: number; y: number; width: number; height: number } | null> = {};
+        for (const sel of sels) {
+          const el = document.querySelector(sel);
+          if (!el) {
+            result[sel] = null;
+            continue;
+          }
+          const r = el.getBoundingClientRect();
+          result[sel] = { x: r.x, y: r.y, width: r.width, height: r.height };
+        }
+        return result;
+      }, selectors);
+
+    const headerSelectors = [
+      '.app-header',
+      '#btn-suite-menu',
+      '#btn-pin',
+      '#btn-share',
+      '#btn-theme',
+      '#btn-layout-wide',
+      '#btn-print',
+      '#btn-reset'
+    ];
+
+    // 1. Desktop Standard (1440x900): verify header buttons, suite popover order/geometry, and 2-column grid match exactly
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await page.click('#btn-theme');
+    await page.click('[data-theme-opt="3"]'); // Argilla
+    await page.keyboard.press('Escape');
+
+    const mtgStdHeader = await captureGeometry(headerSelectors);
+    const mtgStdCols = await captureGeometry(['main.layout', 'form.inputs', 'section.results']);
+    await page.click('#btn-suite-menu');
+    await page.locator('#suite-popover').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const mtgPopover = (await page.locator('#suite-popover').boundingBox())!;
+    const mtgTitles = await page.locator('#suite-popover .suite-item-title').allTextContents();
+    expect(mtgTitles).toEqual(['True Mortgage Math', 'TrueWealth']);
+
+    // Switch live to Wealth via Suite popover -> luminance tone 3 persists with zero flash
+    await Promise.all([page.waitForURL('**/wealth/**'), page.click('#link-suite-wealth')]);
+    await expect(page.locator('h1.brand-name')).toHaveText('TRUE WEALTH');
+    const wealthTheme = await page.evaluate(() => ({
+      level: document.documentElement.getAttribute('data-theme-level'),
+      theme: document.documentElement.getAttribute('data-theme'),
+      meta: document.querySelector('meta[name="theme-color"]')?.getAttribute('content')
+    }));
+    expect(wealthTheme).toEqual({ level: '3', theme: 'light', meta: '#9ca0a8' });
+
+    const wltStdHeader = await captureGeometry(headerSelectors);
+    const wltStdCols = await captureGeometry(['main.layout', 'form.inputs', 'section.results']);
+    for (const sel of headerSelectors) {
+      expect(Math.abs(wltStdHeader[sel]!.x - mtgStdHeader[sel]!.x), `std ${sel} x`).toBeLessThanOrEqual(1);
+      expect(Math.abs(wltStdHeader[sel]!.y - mtgStdHeader[sel]!.y), `std ${sel} y`).toBeLessThanOrEqual(1);
+      expect(Math.abs(wltStdHeader[sel]!.width - mtgStdHeader[sel]!.width), `std ${sel} width`).toBeLessThanOrEqual(1);
+      expect(Math.abs(wltStdHeader[sel]!.height - mtgStdHeader[sel]!.height), `std ${sel} height`).toBeLessThanOrEqual(1);
+    }
+    for (const sel of ['main.layout', 'form.inputs', 'section.results']) {
+      expect(Math.abs(wltStdCols[sel]!.x - mtgStdCols[sel]!.x), `std ${sel} x`).toBeLessThanOrEqual(1);
+      expect(Math.abs(wltStdCols[sel]!.y - mtgStdCols[sel]!.y), `std ${sel} y`).toBeLessThanOrEqual(1);
+      expect(Math.abs(wltStdCols[sel]!.width - mtgStdCols[sel]!.width), `std ${sel} width`).toBeLessThanOrEqual(1);
+    }
+
+    // Suite popover matches exact position/size and canonical app order; Theme popover closes Suite popover
+    await page.click('#btn-suite-menu');
+    await page.locator('#suite-popover').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const wltPopover = (await page.locator('#suite-popover').boundingBox())!;
+    const wltTitles = await page.locator('#suite-popover .suite-item-title').allTextContents();
+    expect(wltTitles).toEqual(['True Mortgage Math', 'TrueWealth']);
+    expect(Math.abs(wltPopover.x - mtgPopover.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(wltPopover.y - mtgPopover.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(wltPopover.width - mtgPopover.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(wltPopover.height - mtgPopover.height)).toBeLessThanOrEqual(1);
+
+    await page.click('#btn-theme');
+    await expect(page.locator('#theme-popover')).toBeVisible();
+    await expect(page.locator('#suite-popover')).toBeHidden();
+    await page.click('[data-theme-opt="4"]'); // Switch to Graphite from Wealth
+    await page.keyboard.press('Escape');
+
+    // 2. Desktop Wide Studio (1920x1080): enable Wide Studio on Wealth, switch back to Mortgage -> stays Wide + Graphite + exact alignment
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.click('#btn-layout-wide');
+    await page.waitForTimeout(300);
+    const wltWideHeader = await captureGeometry(headerSelectors);
+    const wltWideCols = await captureGeometry(['form.inputs', 'section.results', '.hero', '.stats', '#chart-card', '.breakdown-card']);
+
+    await page.click('#btn-suite-menu');
+    await Promise.all([page.waitForURL((u) => u.pathname === '/'), page.click('#link-suite-mortgage')]);
+    await page.waitForTimeout(300);
+
+    const mtgSynced = await page.evaluate(() => ({
+      layout: document.documentElement.getAttribute('data-layout'),
+      level: document.documentElement.getAttribute('data-theme-level'),
+      theme: document.documentElement.getAttribute('data-theme')
+    }));
+    expect(mtgSynced).toEqual({ layout: 'wide', level: '4', theme: 'dark' });
+
+    const mtgWideHeader = await captureGeometry(headerSelectors);
+    const mtgWideCols = await captureGeometry(['form.inputs', 'section.results', '.hero', '.stats', '#chart-card', '.breakdown-card']);
+    for (const sel of headerSelectors) {
+      expect(Math.abs(wltWideHeader[sel]!.x - mtgWideHeader[sel]!.x), `wide ${sel} x`).toBeLessThanOrEqual(1);
+      expect(Math.abs(wltWideHeader[sel]!.y - mtgWideHeader[sel]!.y), `wide ${sel} y`).toBeLessThanOrEqual(1);
+      expect(Math.abs(wltWideHeader[sel]!.width - mtgWideHeader[sel]!.width), `wide ${sel} width`).toBeLessThanOrEqual(1);
+      expect(Math.abs(wltWideHeader[sel]!.height - mtgWideHeader[sel]!.height), `wide ${sel} height`).toBeLessThanOrEqual(1);
+    }
+    for (const sel of ['form.inputs', 'section.results', '.hero', '.stats', '#chart-card', '.breakdown-card']) {
+      expect(Math.abs(wltWideCols[sel]!.x - mtgWideCols[sel]!.x), `wide ${sel} x`).toBeLessThanOrEqual(1);
+      expect(Math.abs(wltWideCols[sel]!.width - mtgWideCols[sel]!.width), `wide ${sel} width`).toBeLessThanOrEqual(1);
+    }
+
+    // 3. Mobile (375x812): top-row buttons stay locked at exact coordinates when switching live via Suite menu
+    const mobileButtons = ['#btn-suite-menu', '#btn-pin', '#btn-share', '#btn-theme', '#btn-print', '#btn-reset'];
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/');
+    const mtgMobBtns = await captureGeometry(mobileButtons);
+    await page.click('#btn-suite-menu');
+    await Promise.all([page.waitForURL('**/wealth/**'), page.click('#link-suite-wealth')]);
+    const wltMobBtns = await captureGeometry(mobileButtons);
+    for (const sel of mobileButtons) {
+      expect(Math.abs(wltMobBtns[sel]!.x - mtgMobBtns[sel]!.x), `mobile ${sel} x`).toBeLessThanOrEqual(1);
+      expect(Math.abs(wltMobBtns[sel]!.y - mtgMobBtns[sel]!.y), `mobile ${sel} y`).toBeLessThanOrEqual(1);
+      expect(Math.abs(wltMobBtns[sel]!.width - mtgMobBtns[sel]!.width), `mobile ${sel} width`).toBeLessThanOrEqual(1);
+      expect(Math.abs(wltMobBtns[sel]!.height - mtgMobBtns[sel]!.height), `mobile ${sel} height`).toBeLessThanOrEqual(1);
+    }
   });
 });

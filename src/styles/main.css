@@ -449,9 +449,25 @@ html[data-theme='light'],
   display: none !important;
 }
 
+@view-transition {
+  navigation: auto;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 160ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+}
+
+@media screen and (min-width: 891px) {
+  html {
+    scrollbar-gutter: stable;
+  }
 }
 
 html,
@@ -3684,9 +3700,22 @@ select:focus-visible {
   .app-header {
     padding: calc(14px + env(safe-area-inset-top, 0px)) 10px 6px;
     gap: 8px;
+    align-items: flex-start;
   }
   .brand {
     gap: 9px;
+    align-items: flex-start;
+  }
+  .header-actions {
+    margin-top: 1px;
+  }
+  .btn-pin .btn-text {
+    display: none;
+  }
+  .btn-pin {
+    padding: 6px 8px;
+    width: 34px;
+    justify-content: center;
   }
   .brand-name {
     font-size: 0.8rem;
@@ -4031,6 +4060,10 @@ select:focus-visible {
   .brand-emblem {
     width: 28px;
     height: 28px;
+    margin-top: 1px;
+  }
+  .header-actions {
+    margin-top: 0;
   }
   .suite-popover {
     width: min(296px, calc(100vw - 16px));
@@ -5306,17 +5339,7 @@ select:focus-visible {
   display: inline-block;
 }
 
-/* Mobile Header Compaction (Zero horizontal overflow at 375px) */
-@media screen and (max-width: 640px) {
-  .btn-pin .btn-text {
-    display: none;
-  }
-  .btn-pin {
-    padding: 6px 8px;
-    width: 34px;
-    justify-content: center;
-  }
-}
+/* Mobile header pin compaction is defined inside @media (max-width: 640px) above so <=360px overrides cleanly */
 
 /* =========================================================================
    Atelier Wide Studio Mode (Desktop Opt-In Widescreen Layout)
@@ -6002,6 +6025,12 @@ html[data-layout='wide'] .btn-layout-wide {
   }
 
   .kinetic-pulse {
+    animation: none !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
     animation: none !important;
   }
 }

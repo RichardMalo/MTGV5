@@ -13,15 +13,37 @@
     />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#090b10" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#f8f9fa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#ccced2" media="(prefers-color-scheme: light)" />
     <link rel="canonical" href="https://truemortgagemath.com/wealth/" />
     <link rel="icon" type="image/svg+xml" href="/wealth/favicon.svg" />
     <link rel="manifest" href="/wealth/manifest.json" />
     <script>
-      try {
-        var t = localStorage.getItem('truewealth:theme');
-        if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
-      } catch (e) {}
+      (function () {
+        var t = null;
+        try {
+          t = localStorage.getItem('truemortgage:theme') || localStorage.getItem('truewealth:theme');
+        } catch (e) {}
+        var lvl = null;
+        if (t === '1' || t === '2' || t === '3' || t === '4' || t === '5') {
+          lvl = t;
+        } else if (t === 'dark') {
+          lvl = '5';
+        } else if (t === 'light') {
+          lvl = '2';
+        } else {
+          var prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          lvl = prefersDark ? '5' : '2';
+        }
+        document.documentElement.setAttribute('data-theme-level', lvl);
+        document.documentElement.setAttribute('data-theme', Number(lvl) >= 4 ? 'dark' : 'light');
+        var layout = null;
+        try {
+          layout = localStorage.getItem('truemortgage:layout');
+        } catch (e) {}
+        if (layout === 'wide') {
+          document.documentElement.setAttribute('data-layout', 'wide');
+        }
+      })();
     </script>
     <link rel="stylesheet" href="./src/styles/main.css" />
   </head>
@@ -48,7 +70,7 @@
           </button>
           <div class="brand-text">
             <div class="brand-name-row">
-              <span class="brand-name">TRUE WEALTH</span>
+              <h1 class="brand-name">TRUE WEALTH</h1>
               <svg class="brand-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="6 9 12 15 18 9" />
               </svg>
@@ -62,21 +84,6 @@
             <span class="suite-popover-badge">Auto-saved</span>
           </div>
           <div class="suite-list">
-            <button type="button" class="suite-item is-current" role="menuitem" aria-current="page" data-suite-current="wealth">
-              <span class="suite-item-icon suite-icon-wealth" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M3 19h18" opacity="0.45" />
-                  <path d="M4 16.5C8.5 15.8 11.5 13 15 8.8L19.5 4.5" />
-                  <polyline points="14.5 4.5 19.5 4.5 19.5 9.5" />
-                  <circle cx="12.5" cy="11.6" r="1.4" fill="currentColor" stroke="none" />
-                </svg>
-              </span>
-              <span class="suite-item-body">
-                <span class="suite-item-title">TrueWealth</span>
-                <span class="suite-item-desc">Compounding &amp; real wealth</span>
-              </span>
-              <span class="suite-item-pill">Current</span>
-            </button>
             <a
               class="suite-item"
               id="link-suite-mortgage"
@@ -97,6 +104,21 @@
               </span>
               <span class="suite-item-arrow" aria-hidden="true">→</span>
             </a>
+            <button type="button" class="suite-item is-current" role="menuitem" aria-current="page" data-suite-current="wealth">
+              <span class="suite-item-icon suite-icon-wealth" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 19h18" opacity="0.45" />
+                  <path d="M4 16.5C8.5 15.8 11.5 13 15 8.8L19.5 4.5" />
+                  <polyline points="14.5 4.5 19.5 4.5 19.5 9.5" />
+                  <circle cx="12.5" cy="11.6" r="1.4" fill="currentColor" stroke="none" />
+                </svg>
+              </span>
+              <span class="suite-item-body">
+                <span class="suite-item-title">TrueWealth</span>
+                <span class="suite-item-desc">Compounding &amp; real wealth</span>
+              </span>
+              <span class="suite-item-pill">Current</span>
+            </button>
           </div>
           <p class="suite-popover-foot">Your wealth figures stay saved privately on this device when you switch.</p>
         </div>
@@ -118,20 +140,82 @@
           </svg>
           <span class="btn-text">Share</span>
         </button>
-        <button id="btn-theme" class="btn-header icon-only" type="button" title="Toggle color theme" aria-label="Toggle theme">
-          <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="5" />
-            <line x1="12" y1="1" x2="12" y2="3" />
-            <line x1="12" y1="21" x2="12" y2="23" />
-            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-            <line x1="1" y1="12" x2="3" y2="12" />
-            <line x1="21" y1="12" x2="23" y2="12" />
-            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+        <div class="theme-control" id="theme-control">
+          <button
+            id="btn-theme"
+            class="btn-header icon-only"
+            type="button"
+            title="Select luminance tone (1–5)"
+            aria-label="Select luminance tone"
+            aria-haspopup="true"
+            aria-expanded="false"
+            aria-controls="theme-popover"
+          >
+            <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="5" />
+              <line x1="12" y1="1" x2="12" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="23" />
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+              <line x1="1" y1="12" x2="3" y2="12" />
+              <line x1="21" y1="12" x2="23" y2="12" />
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+            </svg>
+            <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+          </button>
+          <div class="theme-popover" id="theme-popover" role="region" aria-label="Luminance tone selector" hidden>
+            <div class="theme-popover-head">
+              <span class="theme-popover-eye">Luminance</span>
+              <span class="theme-popover-active" id="theme-popover-label">2 · Pietra</span>
+            </div>
+            <div class="theme-scale" id="theme-scale" role="radiogroup" aria-label="Light to dark scale (1 to 5)">
+              <span class="theme-scale-rail" aria-hidden="true"></span>
+              <button type="button" class="theme-dot" data-theme-opt="1" data-tone-name="Alabaster" role="radio" aria-checked="false" aria-label="Scale 1: Alabaster" title="1 · Alabaster">
+                <span class="theme-swatch swatch-tone-1" aria-hidden="true"></span>
+                <span class="theme-num">1</span>
+              </button>
+              <button type="button" class="theme-dot" data-theme-opt="2" data-tone-name="Pietra" role="radio" aria-checked="false" aria-label="Scale 2: Pietra" title="2 · Pietra">
+                <span class="theme-swatch swatch-tone-2" aria-hidden="true"></span>
+                <span class="theme-num">2</span>
+              </button>
+              <button type="button" class="theme-dot" data-theme-opt="3" data-tone-name="Argilla" role="radio" aria-checked="false" aria-label="Scale 3: Argilla" title="3 · Argilla">
+                <span class="theme-swatch swatch-tone-3" aria-hidden="true"></span>
+                <span class="theme-num">3</span>
+              </button>
+              <button type="button" class="theme-dot" data-theme-opt="4" data-tone-name="Graphite" role="radio" aria-checked="false" aria-label="Scale 4: Graphite" title="4 · Graphite">
+                <span class="theme-swatch swatch-tone-4" aria-hidden="true"></span>
+                <span class="theme-num">4</span>
+              </button>
+              <button type="button" class="theme-dot" data-theme-opt="5" data-tone-name="Obsidian" role="radio" aria-checked="false" aria-label="Scale 5: Obsidian" title="5 · Obsidian">
+                <span class="theme-swatch swatch-tone-5" aria-hidden="true"></span>
+                <span class="theme-num">5</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <button
+          id="btn-layout-wide"
+          class="btn-header icon-only btn-layout-wide"
+          type="button"
+          title="Switch to wide studio layout"
+          aria-label="Switch to wide studio layout"
+          aria-pressed="false"
+        >
+          <svg class="icon-wide-expand" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <polyline points="9 9 6 12 9 15" />
+            <polyline points="15 9 18 12 15 15" />
+            <line x1="6" y1="12" x2="18" y2="12" />
           </svg>
-          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          <svg class="icon-wide-compress" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <polyline points="7 9 10 12 7 15" />
+            <polyline points="17 9 14 12 17 15" />
+            <line x1="5" y1="12" x2="10" y2="12" />
+            <line x1="14" y1="12" x2="19" y2="12" />
           </svg>
         </button>
         <button id="btn-print" class="btn-header icon-only" type="button" title="Print executive wealth statement" aria-label="Print statement">
@@ -774,7 +858,7 @@
         </div>
 
         <!-- Wealth Composition & Purchasing Power Lens -->
-        <div class="card">
+        <div class="card breakdown-card">
           <div class="card-header-row">
             <div class="card-title">Where your wealth comes from</div>
             <span class="repay-ratio" id="out-wealth-ratio"></span>
@@ -874,10 +958,12 @@
           </div>
         </details>
 
-        <p class="disclaimer">
-          Illustrative projections only. Stock market returns fluctuate annually and past S&amp;P 500 performance does not guarantee future results.
-          Taxes depend on account type (Roth IRA, 401(k), TFSA, RRSP, taxable). Everything runs 100% locally in your browser — zero tracking or cloud storage.
-        </p>
+        <footer class="disclaimer">
+          <p>
+            Illustrative projections only. Stock market returns fluctuate annually and past S&amp;P 500 performance does not guarantee future results.
+            Taxes depend on account type (Roth IRA, 401(k), TFSA, RRSP, taxable). Everything runs 100% locally in your browser — zero tracking or cloud storage.
+          </p>
+        </footer>
       </section>
     </main>
 

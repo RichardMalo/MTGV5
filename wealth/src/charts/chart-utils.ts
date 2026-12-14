@@ -12,7 +12,10 @@ export const font = (size: number, weight: number | string = 400) => `${weight} 
 export const prefersReducedMotion = (): boolean =>
   typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
 
+export type ThemeLevel = 1 | 2 | 3 | 4 | 5;
+
 export interface ChartThemeColors {
+  level: ThemeLevel;
   isDark: boolean;
   textColor: string;
   mutedColor: string;
@@ -97,68 +100,205 @@ export const setPrintLightMode = (active: boolean) => {
   forcePrintLightMode = active;
 };
 
-const DARK_THEME_COLORS: ChartThemeColors = {
-  isDark: true,
-  textColor: '#f1f5f9',
-  mutedColor: '#94a3b8',
-  gridColor: 'rgba(255, 255, 255, 0.07)',
-  cardBg: '#11141c',
-  growthColor: '#34d399',
-  growthHover: '#6ee7b7',
-  growthSoft: 'rgba(52, 211, 153, 0.22)',
-  growthTop: 'rgba(52, 211, 153, 0.34)',
-  growthBottom: 'rgba(52, 211, 153, 0.03)',
-  contribColor: '#60a5fa',
-  contribHover: '#93c5fd',
-  contribSoft: 'rgba(96, 165, 250, 0.22)',
-  contribTop: 'rgba(96, 165, 250, 0.32)',
-  contribBottom: 'rgba(96, 165, 250, 0.04)',
-  principalColor: '#818cf8',
-  principalHover: '#a5b4fc',
-  principalSoft: 'rgba(129, 140, 248, 0.24)',
-  lossColor: '#fb7185',
-  lossHover: '#fda4af',
-  lossSoft: 'rgba(251, 113, 133, 0.18)',
-  accentColor: '#38bdf8',
-  baselineColor: '#94a3b8',
-  pinnedColor: '#a78bfa',
-  cyanColor: '#22d3ee',
-  warnColor: '#fbbf24',
-  warnSoft: 'rgba(251, 191, 36, 0.14)',
-  histBandFill: 'rgba(52, 211, 153, 0.11)',
-  histBandStroke: 'rgba(52, 211, 153, 0.32)'
+const THEME_PALETTES: Record<ThemeLevel, ChartThemeColors> = {
+  // Scale 1 · Alabaster (Original Crisp Porcelain Light)
+  1: {
+    level: 1,
+    isDark: false,
+    textColor: '#0f172a',
+    mutedColor: '#64748b',
+    gridColor: 'rgba(15, 23, 42, 0.065)',
+    cardBg: '#ffffff',
+    growthColor: '#059669',
+    growthHover: '#10b981',
+    growthSoft: 'rgba(5, 150, 105, 0.16)',
+    growthTop: 'rgba(5, 150, 105, 0.26)',
+    growthBottom: 'rgba(5, 150, 105, 0.02)',
+    contribColor: '#2563eb',
+    contribHover: '#3b82f6',
+    contribSoft: 'rgba(37, 99, 235, 0.14)',
+    contribTop: 'rgba(37, 99, 235, 0.22)',
+    contribBottom: 'rgba(37, 99, 235, 0.03)',
+    principalColor: '#4f46e5',
+    principalHover: '#6366f1',
+    principalSoft: 'rgba(79, 70, 229, 0.16)',
+    lossColor: '#e11d48',
+    lossHover: '#be123c',
+    lossSoft: 'rgba(225, 29, 72, 0.12)',
+    accentColor: '#2563eb',
+    baselineColor: '#64748b',
+    pinnedColor: '#7c3aed',
+    cyanColor: '#0891b2',
+    warnColor: '#d97706',
+    warnSoft: 'rgba(217, 119, 6, 0.1)',
+    histBandFill: 'rgba(5, 150, 105, 0.09)',
+    histBandStroke: 'rgba(5, 150, 105, 0.28)'
+  },
+  // Scale 2 · Pietra (Prada 2/10 Architectural Mineral Gray)
+  2: {
+    level: 2,
+    isDark: false,
+    textColor: '#0f172a',
+    mutedColor: '#47505e',
+    gridColor: 'rgba(15, 23, 42, 0.1)',
+    cardBg: '#dfe1e4',
+    growthColor: '#046c4e',
+    growthHover: '#059669',
+    growthSoft: 'rgba(4, 108, 78, 0.18)',
+    growthTop: 'rgba(4, 108, 78, 0.28)',
+    growthBottom: 'rgba(4, 108, 78, 0.03)',
+    contribColor: '#1d4ed8',
+    contribHover: '#2563eb',
+    contribSoft: 'rgba(29, 78, 216, 0.16)',
+    contribTop: 'rgba(29, 78, 216, 0.24)',
+    contribBottom: 'rgba(29, 78, 216, 0.03)',
+    principalColor: '#4338ca',
+    principalHover: '#4f46e5',
+    principalSoft: 'rgba(67, 56, 202, 0.17)',
+    lossColor: '#be123c',
+    lossHover: '#9f1239',
+    lossSoft: 'rgba(190, 18, 60, 0.14)',
+    accentColor: '#1d4ed8',
+    baselineColor: '#525b68',
+    pinnedColor: '#6d28d9',
+    cyanColor: '#0e7490',
+    warnColor: '#a84908',
+    warnSoft: 'rgba(168, 73, 8, 0.11)',
+    histBandFill: 'rgba(4, 108, 78, 0.11)',
+    histBandStroke: 'rgba(4, 108, 78, 0.32)'
+  },
+  // Scale 3 · Argilla (Architectural Smoked Pewter / Mid-Tone Stone)
+  3: {
+    level: 3,
+    isDark: false,
+    textColor: '#080c14',
+    mutedColor: '#263040',
+    gridColor: 'rgba(8, 12, 20, 0.14)',
+    cardBg: '#b4b8c0',
+    growthColor: '#024c36',
+    growthHover: '#046c4e',
+    growthSoft: 'rgba(2, 76, 54, 0.22)',
+    growthTop: 'rgba(2, 76, 54, 0.32)',
+    growthBottom: 'rgba(2, 76, 54, 0.04)',
+    contribColor: '#133499',
+    contribHover: '#1d4ed8',
+    contribSoft: 'rgba(19, 52, 153, 0.2)',
+    contribTop: 'rgba(19, 52, 153, 0.28)',
+    contribBottom: 'rgba(19, 52, 153, 0.04)',
+    principalColor: '#312e81',
+    principalHover: '#4338ca',
+    principalSoft: 'rgba(49, 46, 129, 0.22)',
+    lossColor: '#8e0c2d',
+    lossHover: '#be123c',
+    lossSoft: 'rgba(142, 12, 45, 0.18)',
+    accentColor: '#133499',
+    baselineColor: '#2f3949',
+    pinnedColor: '#4c1d95',
+    cyanColor: '#094e61',
+    warnColor: '#7c3405',
+    warnSoft: 'rgba(124, 52, 5, 0.15)',
+    histBandFill: 'rgba(2, 76, 54, 0.14)',
+    histBandStroke: 'rgba(2, 76, 54, 0.38)'
+  },
+  // Scale 4 · Graphite (Tailored Anthracite Charcoal)
+  4: {
+    level: 4,
+    isDark: true,
+    textColor: '#f3f5f9',
+    mutedColor: '#adb8c9',
+    gridColor: 'rgba(255, 255, 255, 0.11)',
+    cardBg: '#3c4252',
+    growthColor: '#45dfa8',
+    growthHover: '#6ee7b7',
+    growthSoft: 'rgba(69, 223, 168, 0.24)',
+    growthTop: 'rgba(69, 223, 168, 0.36)',
+    growthBottom: 'rgba(69, 223, 168, 0.04)',
+    contribColor: '#7cb5ff',
+    contribHover: '#a5cdff',
+    contribSoft: 'rgba(124, 181, 255, 0.24)',
+    contribTop: 'rgba(124, 181, 255, 0.34)',
+    contribBottom: 'rgba(124, 181, 255, 0.04)',
+    principalColor: '#a5b4fc',
+    principalHover: '#c7d2fe',
+    principalSoft: 'rgba(165, 180, 252, 0.25)',
+    lossColor: '#ff8ea3',
+    lossHover: '#ffb3c1',
+    lossSoft: 'rgba(255, 142, 163, 0.2)',
+    accentColor: '#7dd3fc',
+    baselineColor: '#adb8c9',
+    pinnedColor: '#c4b5fd',
+    cyanColor: '#67e8f9',
+    warnColor: '#fcd34d',
+    warnSoft: 'rgba(252, 211, 77, 0.15)',
+    histBandFill: 'rgba(69, 223, 168, 0.13)',
+    histBandStroke: 'rgba(69, 223, 168, 0.36)'
+  },
+  // Scale 5 · Obsidian (Original Midnight Dark)
+  5: {
+    level: 5,
+    isDark: true,
+    textColor: '#f1f5f9',
+    mutedColor: '#94a3b8',
+    gridColor: 'rgba(255, 255, 255, 0.07)',
+    cardBg: '#11141c',
+    growthColor: '#34d399',
+    growthHover: '#6ee7b7',
+    growthSoft: 'rgba(52, 211, 153, 0.22)',
+    growthTop: 'rgba(52, 211, 153, 0.34)',
+    growthBottom: 'rgba(52, 211, 153, 0.03)',
+    contribColor: '#60a5fa',
+    contribHover: '#93c5fd',
+    contribSoft: 'rgba(96, 165, 250, 0.22)',
+    contribTop: 'rgba(96, 165, 250, 0.32)',
+    contribBottom: 'rgba(96, 165, 250, 0.04)',
+    principalColor: '#818cf8',
+    principalHover: '#a5b4fc',
+    principalSoft: 'rgba(129, 140, 248, 0.24)',
+    lossColor: '#fb7185',
+    lossHover: '#fda4af',
+    lossSoft: 'rgba(251, 113, 133, 0.18)',
+    accentColor: '#38bdf8',
+    baselineColor: '#94a3b8',
+    pinnedColor: '#a78bfa',
+    cyanColor: '#22d3ee',
+    warnColor: '#fbbf24',
+    warnSoft: 'rgba(251, 191, 36, 0.14)',
+    histBandFill: 'rgba(52, 211, 153, 0.11)',
+    histBandStroke: 'rgba(52, 211, 153, 0.32)'
+  }
 };
 
-const LIGHT_THEME_COLORS: ChartThemeColors = {
+const PRINT_THEME_COLORS: ChartThemeColors = {
+  level: 1,
   isDark: false,
   textColor: '#0f172a',
-  mutedColor: '#64748b',
-  gridColor: 'rgba(15, 23, 42, 0.065)',
+  mutedColor: '#525252',
+  gridColor: 'rgba(15, 23, 42, 0.08)',
   cardBg: '#ffffff',
-  growthColor: '#059669',
-  growthHover: '#10b981',
-  growthSoft: 'rgba(5, 150, 105, 0.16)',
-  growthTop: 'rgba(5, 150, 105, 0.26)',
-  growthBottom: 'rgba(5, 150, 105, 0.02)',
-  contribColor: '#2563eb',
-  contribHover: '#3b82f6',
-  contribSoft: 'rgba(37, 99, 235, 0.14)',
-  contribTop: 'rgba(37, 99, 235, 0.22)',
-  contribBottom: 'rgba(37, 99, 235, 0.03)',
-  principalColor: '#4f46e5',
-  principalHover: '#6366f1',
-  principalSoft: 'rgba(79, 70, 229, 0.16)',
-  lossColor: '#e11d48',
-  lossHover: '#be123c',
-  lossSoft: 'rgba(225, 29, 72, 0.12)',
-  accentColor: '#2563eb',
+  growthColor: '#047857',
+  growthHover: '#059669',
+  growthSoft: 'rgba(4, 120, 87, 0.16)',
+  growthTop: 'rgba(4, 120, 87, 0.24)',
+  growthBottom: 'rgba(4, 120, 87, 0.02)',
+  contribColor: '#1d4ed8',
+  contribHover: '#2563eb',
+  contribSoft: 'rgba(29, 78, 216, 0.14)',
+  contribTop: 'rgba(29, 78, 216, 0.22)',
+  contribBottom: 'rgba(29, 78, 216, 0.03)',
+  principalColor: '#4338ca',
+  principalHover: '#4f46e5',
+  principalSoft: 'rgba(67, 56, 202, 0.16)',
+  lossColor: '#be123c',
+  lossHover: '#9f1239',
+  lossSoft: 'rgba(190, 18, 60, 0.12)',
+  accentColor: '#1d4ed8',
   baselineColor: '#64748b',
-  pinnedColor: '#7c3aed',
-  cyanColor: '#0891b2',
-  warnColor: '#d97706',
-  warnSoft: 'rgba(217, 119, 6, 0.1)',
-  histBandFill: 'rgba(5, 150, 105, 0.09)',
-  histBandStroke: 'rgba(5, 150, 105, 0.28)'
+  pinnedColor: '#6d28d9',
+  cyanColor: '#0e7490',
+  warnColor: '#b45309',
+  warnSoft: 'rgba(180, 83, 9, 0.09)',
+  histBandFill: 'rgba(4, 120, 87, 0.09)',
+  histBandStroke: 'rgba(4, 120, 87, 0.28)'
 };
 
 export const getMilestoneColor = (key: MilestoneKey, colors: ChartThemeColors): string => {
@@ -177,24 +317,23 @@ export const getMilestoneColor = (key: MilestoneKey, colors: ChartThemeColors): 
 };
 
 export const getThemeColors = (): ChartThemeColors => {
-  let isDark = false;
-  if (typeof window !== 'undefined') {
-    if (forcePrintLightMode || window.matchMedia?.('print')?.matches) {
-      isDark = false;
-    } else {
-      const attr = document.documentElement.getAttribute('data-theme');
-      if (attr === 'dark') {
-        isDark = true;
-      } else if (attr === 'light') {
-        isDark = false;
-      } else {
-        isDark =
-          window.matchMedia('(prefers-color-scheme: dark)').matches ||
-          document.documentElement.classList.contains('dark');
-      }
-    }
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return THEME_PALETTES[2];
   }
-  return isDark ? DARK_THEME_COLORS : LIGHT_THEME_COLORS;
+  if (forcePrintLightMode || window.matchMedia?.('print')?.matches) {
+    return PRINT_THEME_COLORS;
+  }
+  const levelAttr = document.documentElement.getAttribute('data-theme-level');
+  if (levelAttr === '1' || levelAttr === '2' || levelAttr === '3' || levelAttr === '4' || levelAttr === '5') {
+    return THEME_PALETTES[Number(levelAttr) as ThemeLevel];
+  }
+  const attr = document.documentElement.getAttribute('data-theme');
+  if (attr === 'dark') return THEME_PALETTES[5];
+  if (attr === 'light') return THEME_PALETTES[2];
+  const isDark =
+    window.matchMedia('(prefers-color-scheme: dark)').matches ||
+    document.documentElement.classList.contains('dark');
+  return isDark ? THEME_PALETTES[5] : THEME_PALETTES[2];
 };
 
 /** Computes clean round axis ticks (supports $100 to $100M+). */
