@@ -5208,6 +5208,20 @@ html[data-layout='wide'] .btn-layout-wide {
     html[data-layout='wide'] .stats .stat-target-hint {
       font-size: 0.64rem;
     }
+
+    html[data-layout='wide'] .starter-card {
+      padding: 13px;
+    }
+
+    html[data-layout='wide'] .starter-try-btn {
+      font-size: 0.72rem;
+      padding: 5px 9px;
+    }
+
+    html[data-layout='wide'] .starter-undo-btn {
+      font-size: 0.71rem;
+      padding: 5px 8px;
+    }
   }
 
   html[data-layout='wide'] #starter-guide {
@@ -5479,6 +5493,7 @@ html[data-layout='wide'] .btn-layout-wide {
   background: var(--card);
   border: 1px solid var(--border);
   min-width: 0;
+  cursor: pointer;
   transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
 }
 
@@ -5486,6 +5501,35 @@ html[data-layout='wide'] .btn-layout-wide {
   border-color: var(--border-hover);
   transform: translateY(-1px);
   box-shadow: var(--shadow-sm);
+}
+
+.starter-card.is-complete {
+  cursor: default;
+}
+
+.starter-card.is-complete:hover {
+  transform: none;
+}
+
+.starter-card.is-activated {
+  border-color: rgba(4, 108, 78, 0.36);
+  border-color: color-mix(in srgb, var(--good) 40%, var(--border));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--good) 12%, transparent);
+}
+
+.starter-card:hover:not(.is-complete):not(:has(.starter-undo-btn:hover)) .starter-try-btn:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.starter-card-actions {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .starter-card-top {
@@ -5532,17 +5576,16 @@ html[data-layout='wide'] .btn-layout-wide {
 }
 
 .starter-try-btn {
-  margin-top: 4px;
-  align-self: flex-start;
   font: inherit;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 600;
-  padding: 6px 12px;
+  padding: 6px 11px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-hover);
   background: var(--input);
   color: var(--text);
   cursor: pointer;
+  white-space: nowrap;
   transition: all 0.15s ease;
 }
 
@@ -5571,6 +5614,55 @@ html[data-layout='wide'] .btn-layout-wide {
 .starter-try-btn:disabled:not(.is-active) {
   opacity: 0.48;
   cursor: not-allowed;
+}
+
+.starter-undo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  font-size: 0.73rem;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-hover);
+  background: var(--card-subtle);
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums lining-nums;
+  animation: starterUndoIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+
+.starter-undo-btn[hidden] {
+  display: none;
+}
+
+.starter-undo-btn:hover {
+  color: var(--text);
+  border-color: var(--text);
+  background: var(--input);
+}
+
+.starter-undo-btn:active {
+  transform: scale(0.96);
+}
+
+.starter-undo-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+@keyframes starterUndoIn {
+  from {
+    opacity: 0;
+    transform: translateX(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 .starter-footer {

@@ -734,28 +734,79 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await expect(page.locator('#idea-impact-lump')).toContainText('Saves $');
     await expect(page.locator('#idea-impact-rate')).toContainText('Saves $');
 
-    // 1. Try +$150/mo -> updates extra monthly & Undo cleanly reverts it
-    await page.click('#btn-idea-extra');
+    // All 4 inline Undo buttons stay hidden until their own box is clicked/activated
+    for (const id of ['extra', 'biweekly', 'lump', 'rate']) {
+      await expect(page.locator(`#btn-idea-undo-${id}`)).toBeHidden();
+      await expect(page.locator(`.starter-card[data-idea="${id}"]`)).not.toHaveClass(/is-activated/);
+    }
+
+    // 1. Clicking the suggestion box itself activates +$150/mo, reveals only its Undo button, and Toast Undo hides it again
+    await page.click('.starter-card[data-idea="extra"] .starter-card-title');
     await expect(page.locator('#in-extra')).toHaveValue('150');
+    await expect(page.locator('#btn-idea-undo-extra')).toBeVisible();
+    await expect(page.locator('#btn-idea-undo-extra')).toHaveText('↺ Undo');
+    await expect(page.locator('.starter-card[data-idea="extra"]')).toHaveClass(/is-activated/);
+    await expect(page.locator('#btn-idea-undo-biweekly')).toBeHidden();
     await expect(page.locator('#toast')).toBeVisible();
     await page.click('.toast-action');
     await expect(page.locator('#in-extra')).toHaveValue('');
+    await expect(page.locator('#btn-idea-undo-extra')).toBeHidden();
 
-    // 2. Try accelerated bi-weekly -> marks button Active
+    // 2. Activate both Extra AND Bi-weekly, then undo Extra independently without touching Bi-weekly
+    await page.click('#btn-idea-extra');
     await page.click('#btn-idea-biweekly');
+    await expect(page.locator('#in-extra')).toHaveValue('150');
     await expect(page.locator('#in-frequency')).toHaveValue('accelerated-bi-weekly');
     await expect(page.locator('#btn-idea-biweekly')).toHaveText('✓ Active');
     await expect(page.locator('#btn-idea-biweekly')).toBeDisabled();
+    await expect(page.locator('#btn-idea-undo-extra')).toBeVisible();
+    await expect(page.locator('#btn-idea-undo-biweekly')).toBeVisible();
 
-    // 3. Try $10,000 lump sum -> populates primary lump sum, then 2nd click appends additional lump sum
+    await page.click('#btn-idea-undo-extra');
+    await expect(page.locator('#in-extra')).toHaveValue('');
+    await expect(page.locator('#btn-idea-undo-extra')).toBeHidden();
+    await expect(page.locator('#in-frequency')).toHaveValue('accelerated-bi-weekly');
+    await expect(page.locator('#btn-idea-undo-biweekly')).toBeVisible();
+
+    await page.click('#btn-idea-undo-biweekly');
+    await expect(page.locator('#in-frequency')).toHaveValue('monthly');
+    await expect(page.locator('#btn-idea-biweekly')).toBeEnabled();
+    await expect(page.locator('#btn-idea-undo-biweekly')).toBeHidden();
+
+    // 3. Lump sum clicked twice -> Undo (2) steps back cleanly one click at a time
     await page.click('#btn-idea-lump');
     await expect(page.locator('#in-onetime-lump')).toHaveValue('10,000');
+    await expect(page.locator('#btn-idea-undo-lump')).toHaveText('↺ Undo');
     await page.click('#btn-idea-lump');
     await expect(page.locator('#in-onetime-lump-2')).toHaveValue('10,000');
+    await expect(page.locator('#btn-idea-undo-lump')).toHaveText('↺ Undo (2)');
+    await page.click('#btn-idea-undo-lump');
+    await expect(page.locator('#in-onetime-lump-2')).toHaveCount(0);
+    await expect(page.locator('#in-onetime-lump')).toHaveValue('10,000');
+    await expect(page.locator('#btn-idea-undo-lump')).toHaveText('↺ Undo');
+    await page.click('#btn-idea-undo-lump');
+    await expect(page.locator('#in-onetime-lump')).toHaveValue('');
+    await expect(page.locator('#btn-idea-undo-lump')).toBeHidden();
 
-    // 4. Try -0.50% rate -> drops rate from 5% to 4.5%
-    await page.click('#btn-idea-rate');
+    // 4. Rate box click -> drops rate from 5% to 4.5%, inline Undo restores 5% and hides Undo
+    await page.click('.starter-card[data-idea="rate"] .starter-card-title');
     await expect(page.locator('#in-rate')).toHaveValue('4.5');
+    await expect(page.locator('#btn-idea-undo-rate')).toBeVisible();
+    await page.click('#btn-idea-undo-rate');
+    await expect(page.locator('#in-rate')).toHaveValue('5');
+    await expect(page.locator('#btn-idea-undo-rate')).toBeHidden();
+
+    // 5. Manual form edit clears stale inline Undo on that box
+    await page.click('#btn-idea-extra');
+    await expect(page.locator('#btn-idea-undo-extra')).toBeVisible();
+    await page.fill('#in-extra', '400');
+    await expect(page.locator('#btn-idea-undo-extra')).toBeHidden();
+
+    // Re-activate two boxes so mobile overflow check also verifies inline Undo layout
+    await page.click('#btn-idea-biweekly');
+    await page.click('#btn-idea-lump');
+    await expect(page.locator('#btn-idea-undo-biweekly')).toBeVisible();
+    await expect(page.locator('#btn-idea-undo-lump')).toBeVisible();
 
     // Footer link opens Reverse Goal-Seeker
     await page.click('#btn-idea-goal');

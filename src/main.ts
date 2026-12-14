@@ -49,6 +49,7 @@ import {
   Analysis,
   Country,
   ExtraMonthlyTiming,
+  Frequency,
   LumpSumEntry,
   LumpSumTiming,
   MortgageInputs,
@@ -1482,7 +1483,92 @@ const IDEA_EXTRA_STEP = 150;
 const IDEA_LUMP_AMOUNT = 10_000;
 const IDEA_RATE_CUT = 0.5;
 
+type StarterIdeaId = 'extra' | 'biweekly' | 'lump' | 'rate';
+
+type ExtraUndoEntry = { delta: number; resultExtra: number };
+type BiweeklyUndoEntry = { prevFrequency: Frequency };
+type LumpUndoEntry =
+  | { kind: 'primary'; prevAmount: number; prevDate: string; appliedAmount: number; appliedDate: string }
+  | { kind: 'additional'; amount: number; date: string; expectedAdditionalLen: number };
+type RateUndoEntry = { cut: number; resultRate: number };
+
+const ideaUndo: {
+  extra: ExtraUndoEntry[];
+  biweekly: BiweeklyUndoEntry[];
+  lump: LumpUndoEntry[];
+  rate: RateUndoEntry[];
+} = {
+  extra: [],
+  biweekly: [],
+  lump: [],
+  rate: []
+};
+
+const clearIdeaUndoStacks = () => {
+  ideaUndo.extra.length = 0;
+  ideaUndo.biweekly.length = 0;
+  ideaUndo.lump.length = 0;
+  ideaUndo.rate.length = 0;
+};
+
+const pruneIdeaUndoStacks = (inp: MortgageInputs) => {
+  const extraTop = ideaUndo.extra[ideaUndo.extra.length - 1];
+  if (extraTop && (inp.extraMonthly <= 0 || Math.abs(inp.extraMonthly - extraTop.resultExtra) > 0.01)) {
+    ideaUndo.extra.length = 0;
+  }
+
+  if (ideaUndo.biweekly.length > 0 && inp.frequency !== 'accelerated-bi-weekly') {
+    ideaUndo.biweekly.length = 0;
+  }
+
+  while (ideaUndo.lump.length > 0) {
+    const top = ideaUndo.lump[ideaUndo.lump.length - 1]!;
+    if (top.kind === 'additional') {
+      const hasMatch =
+        inp.additionalLumpSums.length === top.expectedAdditionalLen &&
+        inp.additionalLumpSums.some(
+          (entry) => Math.abs(entry.amount - top.amount) < 0.01 && entry.date === top.date
+        );
+      if (hasMatch) break;
+      ideaUndo.lump.pop();
+    } else {
+      const primaryMatches =
+        Math.abs(inp.oneTimeLumpSum - top.appliedAmount) < 0.01 && inp.oneTimeLumpSumDate === top.appliedDate;
+      if (primaryMatches) break;
+      ideaUndo.lump.pop();
+    }
+  }
+
+  const rateTop = ideaUndo.rate[ideaUndo.rate.length - 1];
+  if (rateTop && Math.abs(inp.annualRate - rateTop.resultRate) > 0.001) {
+    ideaUndo.rate.length = 0;
+  }
+};
+
+const syncStarterCardUndoState = (guide: HTMLElement, id: StarterIdeaId, count: number, isComplete: boolean) => {
+  const card = guide.querySelector<HTMLElement>(`.starter-card[data-idea="${id}"]`);
+  const undoBtn = $<HTMLButtonElement>(`btn-idea-undo-${id}`);
+  if (card) {
+    card.classList.toggle('is-activated', count > 0);
+    card.classList.toggle('is-complete', isComplete);
+  }
+  if (undoBtn) {
+    undoBtn.hidden = count === 0;
+    undoBtn.textContent = count > 1 ? `↺ Undo (${count})` : '↺ Undo';
+    const labelMap: Record<StarterIdeaId, string> = {
+      extra: 'extra monthly experiment',
+      biweekly: 'accelerated bi-weekly experiment',
+      lump: 'lump sum experiment',
+      rate: 'rate reduction experiment'
+    };
+    const stepSuffix = count > 1 ? ` (${count} steps applied)` : '';
+    undoBtn.setAttribute('aria-label', `Undo ${labelMap[id]}${stepSuffix}`);
+    undoBtn.title = count > 1 ? `Undo last step (${count} applied)` : 'Undo this suggestion';
+  }
+};
+
 const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
+  pruneIdeaUndoStacks(a.inputs);
   const guide = $<HTMLDetailsElement>('starter-guide');
   if (!guide || !guide.open) return;
 
@@ -1516,6 +1602,9 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
         btn.disabled = true;
         btn.classList.remove('is-active');
       }
+    }
+    for (const id of ['extra', 'biweekly', 'lump', 'rate'] as StarterIdeaId[]) {
+      syncStarterCardUndoState(guide, id, 0, true);
     }
     return;
   }
@@ -1555,6 +1644,7 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
     btnExtra.textContent = `Try +${money(IDEA_EXTRA_STEP)}/mo`;
     btnExtra.disabled = false;
     btnExtra.classList.remove('is-active');
+    syncStarterCardUndoState(guide, 'extra', ideaUndo.extra.length, false);
   }
 
   // 2. Accelerated bi-weekly
@@ -1564,12 +1654,14 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
       btnBiweekly.textContent = '✓ Active';
       btnBiweekly.disabled = true;
       btnBiweekly.classList.add('is-active');
+      syncStarterCardUndoState(guide, 'biweekly', ideaUndo.biweekly.length, true);
     } else {
       const sim = simulateScheduleSummary({ ...baseSim, frequency: 'accelerated-bi-weekly' });
       impBiweekly.textContent = formatImpact(sim);
       btnBiweekly.textContent = 'Try accel. bi-weekly';
       btnBiweekly.disabled = false;
       btnBiweekly.classList.remove('is-active');
+      syncStarterCardUndoState(guide, 'biweekly', ideaUndo.biweekly.length, false);
     }
   }
 
@@ -1581,6 +1673,7 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
       btnLump.textContent = 'Lump sum list full';
       btnLump.disabled = true;
       btnLump.classList.remove('is-active');
+      syncStarterCardUndoState(guide, 'lump', ideaUndo.lump.length, true);
     } else {
       const sim =
         inp.oneTimeLumpSum <= 0
@@ -1591,9 +1684,14 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
             });
       impLump.textContent = formatImpact(sim);
       btnLump.textContent =
-        inp.oneTimeLumpSum <= 0 ? `Try ${money(IDEA_LUMP_AMOUNT)} lump sum` : `Add ${money(IDEA_LUMP_AMOUNT)} lump sum`;
+        inp.oneTimeLumpSum <= 0
+          ? `Try ${money(IDEA_LUMP_AMOUNT)} lump sum`
+          : ideaUndo.lump.length > 0
+            ? `+${money(IDEA_LUMP_AMOUNT)} more`
+            : `Add ${money(IDEA_LUMP_AMOUNT)} lump sum`;
       btnLump.disabled = false;
       btnLump.classList.remove('is-active');
+      syncStarterCardUndoState(guide, 'lump', ideaUndo.lump.length, false);
     }
   }
 
@@ -1604,6 +1702,7 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
       btnRate.textContent = 'Rate at minimum';
       btnRate.disabled = true;
       btnRate.classList.remove('is-active');
+      syncStarterCardUndoState(guide, 'rate', ideaUndo.rate.length, true);
     } else {
       const cut = Math.min(IDEA_RATE_CUT, round2(inp.annualRate));
       const nextRate = round2(Math.max(0, inp.annualRate - cut));
@@ -1612,6 +1711,7 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
       btnRate.textContent = `Try −${cut.toFixed(2)}% rate`;
       btnRate.disabled = false;
       btnRate.classList.remove('is-active');
+      syncStarterCardUndoState(guide, 'rate', ideaUndo.rate.length, false);
     }
   }
 };
@@ -1893,6 +1993,7 @@ const render = (forceInputs = false) => {
         const previousEntryRatio = entryPaymentIncreaseRatio;
         const previousRatio = paymentIncreaseRatio;
         const fromStrategies = chartId === 'strategies';
+        clearIdeaUndoStacks();
         update(action.patch, fromStrategies, undefined, true);
         syncForm(true);
         triggerKineticPulse();
@@ -2644,6 +2745,7 @@ const bind = () => {
     paymentIncreaseRatio = computeRatioFromState(nextCurrent);
     entryStrategy = extractStrategyInputs(nextCurrent);
     entryPaymentIncreaseRatio = paymentIncreaseRatio;
+    clearIdeaUndoStacks();
     update(nextCurrent, true, paymentIncreaseRatio, true);
     syncForm(true);
     syncCostsSectionOpen();
@@ -2661,6 +2763,7 @@ const bind = () => {
     paymentIncreaseRatio = computeRatioFromState(nextCurrent);
     entryStrategy = extractStrategyInputs(nextCurrent);
     entryPaymentIncreaseRatio = paymentIncreaseRatio;
+    clearIdeaUndoStacks();
     update(nextCurrent, true, paymentIncreaseRatio, true);
     syncForm(true);
     syncCostsSectionOpen();
@@ -2760,38 +2863,111 @@ const bind = () => {
       renderStarterGuide(lastAnalysis, lastAnalysis.loanAmount > 0 && lastAnalysis.plan.numPayments > 0);
     }
   });
-  $('starter-grid')?.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-idea-apply]');
-    if (!btn || btn.disabled || !lastAnalysis) return;
-    const idea = btn.dataset.ideaApply;
+
+  const undoStarterIdea = (idea: StarterIdeaId, restoreFocus = false) => {
+    if (!lastAnalysis) return;
+    const c = lastAnalysis.inputs.country;
+    const money = (x: number) => formatMoney(x, c);
+    let patch: Partial<MortgageInputs> | null = null;
+    let toastMsg = 'Reverted experiment';
+
+    if (idea === 'extra') {
+      const entry = ideaUndo.extra.pop();
+      if (!entry) return;
+      const nextExtra = round2(Math.max(0, state.extraMonthly - entry.delta));
+      patch = { extraMonthly: nextExtra };
+      toastMsg =
+        nextExtra > 0
+          ? `Removed +${money(entry.delta)}/mo extra (${money(nextExtra)}/mo left)`
+          : 'Reverted extra monthly experiment';
+    } else if (idea === 'biweekly') {
+      const entry = ideaUndo.biweekly.pop();
+      if (!entry) return;
+      patch = { frequency: entry.prevFrequency };
+      toastMsg = `Restored ${FREQUENCIES[entry.prevFrequency].label.toLowerCase()} payments`;
+    } else if (idea === 'lump') {
+      const entry = ideaUndo.lump.pop();
+      if (!entry) return;
+      if (entry.kind === 'additional') {
+        const curExtras = state.additionalLumpSums ?? [];
+        let matchIdx = -1;
+        for (let i = curExtras.length - 1; i >= 0; i--) {
+          if (Math.abs(curExtras[i]!.amount - entry.amount) < 0.01 && curExtras[i]!.date === entry.date) {
+            matchIdx = i;
+            break;
+          }
+        }
+        const nextExtras =
+          matchIdx >= 0
+            ? curExtras.filter((_, i) => i !== matchIdx).map((item) => ({ ...item }))
+            : curExtras.slice(0, -1).map((item) => ({ ...item }));
+        patch = { additionalLumpSums: nextExtras };
+        toastMsg = `Removed ${money(entry.amount)} lump sum`;
+      } else {
+        patch = { oneTimeLumpSum: entry.prevAmount, oneTimeLumpSumDate: entry.prevDate };
+        toastMsg = 'Reverted lump sum experiment';
+      }
+    } else if (idea === 'rate') {
+      const entry = ideaUndo.rate.pop();
+      if (!entry) return;
+      const nextRate = round2(clamp(state.annualRate + entry.cut, 0, 30));
+      patch = { annualRate: nextRate };
+      toastMsg = `Restored rate to ${nextRate.toFixed(2)}%`;
+    }
+
+    if (!patch) return;
+    update(patch, false, undefined, true);
+    syncForm(true);
+    triggerKineticPulse();
+    if (restoreFocus && ideaUndo[idea].length === 0) {
+      const applyBtn = $<HTMLButtonElement>(`btn-idea-${idea}`);
+      if (applyBtn && !applyBtn.disabled) applyBtn.focus();
+    }
+    showToast(toastMsg);
+  };
+
+  const applyStarterIdea = (idea: StarterIdeaId) => {
+    if (!lastAnalysis) return;
+    const applyBtn = $<HTMLButtonElement>(`btn-idea-${idea}`);
+    if (applyBtn?.disabled) return;
     const c = lastAnalysis.inputs.country;
     const money = (x: number) => formatMoney(x, c);
 
-    const previousState = cloneState(state);
-    const previousEntry = { ...entryStrategy };
-    const previousEntryRatio = entryPaymentIncreaseRatio;
-    const previousRatio = paymentIncreaseRatio;
     let patch: Partial<MortgageInputs> | null = null;
     let toastMsg = '';
 
     if (idea === 'extra') {
       const nextExtra = round2(state.extraMonthly + IDEA_EXTRA_STEP);
+      ideaUndo.extra.push({ delta: IDEA_EXTRA_STEP, resultExtra: nextExtra });
       patch = { extraMonthly: nextExtra };
       toastMsg = `Added +${money(IDEA_EXTRA_STEP)}/mo extra (${money(nextExtra)}/mo total)`;
     } else if (idea === 'biweekly') {
       if (state.frequency === 'accelerated-bi-weekly') return;
+      ideaUndo.biweekly.push({ prevFrequency: state.frequency });
       patch = { frequency: 'accelerated-bi-weekly' };
       toastMsg = 'Switched to accelerated bi-weekly payments';
     } else if (idea === 'lump') {
       if (state.oneTimeLumpSum <= 0) {
+        ideaUndo.lump.push({
+          kind: 'primary',
+          prevAmount: state.oneTimeLumpSum,
+          prevDate: state.oneTimeLumpSumDate,
+          appliedAmount: IDEA_LUMP_AMOUNT,
+          appliedDate: state.startDate
+        });
         patch = { oneTimeLumpSum: IDEA_LUMP_AMOUNT, oneTimeLumpSumDate: state.startDate };
       } else if (state.additionalLumpSums.length < MAX_ADDITIONAL_LUMP_SUMS) {
-        patch = {
-          additionalLumpSums: [
-            ...state.additionalLumpSums.map((entry) => ({ ...entry })),
-            { amount: IDEA_LUMP_AMOUNT, date: state.startDate }
-          ]
-        };
+        const nextExtras = [
+          ...state.additionalLumpSums.map((entry) => ({ ...entry })),
+          { amount: IDEA_LUMP_AMOUNT, date: state.startDate }
+        ];
+        ideaUndo.lump.push({
+          kind: 'additional',
+          amount: IDEA_LUMP_AMOUNT,
+          date: state.startDate,
+          expectedAdditionalLen: nextExtras.length
+        });
+        patch = { additionalLumpSums: nextExtras };
       } else {
         return;
       }
@@ -2800,6 +2976,7 @@ const bind = () => {
       if (state.annualRate <= 0.05) return;
       const cut = Math.min(IDEA_RATE_CUT, round2(state.annualRate));
       const nextRate = round2(Math.max(0, state.annualRate - cut));
+      ideaUndo.rate.push({ cut, resultRate: nextRate });
       patch = { annualRate: nextRate };
       toastMsg = `Lowered rate to ${nextRate.toFixed(2)}% (−${cut.toFixed(2)}%)`;
     }
@@ -2810,15 +2987,32 @@ const bind = () => {
     triggerKineticPulse();
     showToast(toastMsg, {
       actionLabel: 'Undo',
-      onAction: () => {
-        entryStrategy = previousEntry;
-        entryPaymentIncreaseRatio = previousEntryRatio;
-        update(previousState, true, previousRatio, true);
-        syncForm(true);
-        triggerKineticPulse();
-        showToast('Reverted experiment');
-      }
+      onAction: () => undoStarterIdea(idea)
     });
+  };
+
+  $('starter-grid')?.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    const undoBtn = target.closest<HTMLButtonElement>('[data-idea-undo]');
+    if (undoBtn) {
+      const undoIdea = undoBtn.dataset.ideaUndo as StarterIdeaId | undefined;
+      if (undoIdea) undoStarterIdea(undoIdea, e.detail === 0);
+      return;
+    }
+
+    const applyBtn = target.closest<HTMLButtonElement>('[data-idea-apply]');
+    if (applyBtn) {
+      const applyIdea = applyBtn.dataset.ideaApply as StarterIdeaId | undefined;
+      if (applyIdea && !applyBtn.disabled) applyStarterIdea(applyIdea);
+      return;
+    }
+
+    const sel = window.getSelection();
+    if (sel && sel.toString().trim().length > 0) return;
+
+    const card = target.closest<HTMLElement>('.starter-card[data-idea]');
+    const cardIdea = card?.dataset.idea as StarterIdeaId | undefined;
+    if (cardIdea) applyStarterIdea(cardIdea);
   });
   $('btn-idea-goal')?.addEventListener('click', () => toggleGoalSeeker(true, true));
   $('btn-idea-pin')?.addEventListener('click', () => $('btn-pin')?.click());
@@ -3121,6 +3315,7 @@ const bind = () => {
     entryStrategy = extractStrategyInputs(state);
     renewalShockOffset = 1;
     customRenewalRate = null;
+    clearIdeaUndoStacks();
     clearUrlQueryIfPresent();
     saveNow();
     syncForm(true);
