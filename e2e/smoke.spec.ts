@@ -868,6 +868,9 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await trigger.click();
     await expect(popover).toBeVisible();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const homeBtnColor = await trigger.evaluate((el) => getComputedStyle(el).color);
+    const menuHouseColor = await page.locator('.suite-icon-mortgage').evaluate((el) => getComputedStyle(el).color);
+    expect(homeBtnColor).toBe(menuHouseColor);
     await expect(wealthLink).toHaveAttribute('href', '/wealth/');
     await expect(wealthLink).not.toHaveAttribute('target', '_blank');
 
