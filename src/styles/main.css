@@ -47,6 +47,8 @@
   --error-soft: rgba(185, 28, 28, 0.1);
   --pinned: #6d28d9;
   --pinned-soft: rgba(109, 40, 217, 0.11);
+  --stocks: #6d28d9;
+  --stocks-soft: rgba(109, 40, 217, 0.11);
   --carrying: #6b7280;
 
   /* Elevated Callout Surfaces */
@@ -113,6 +115,8 @@ html[data-theme='dark'] {
   --error-soft: rgba(248, 113, 113, 0.12);
   --pinned: #a78bfa;
   --pinned-soft: rgba(167, 139, 250, 0.14);
+  --stocks: #a78bfa;
+  --stocks-soft: rgba(167, 139, 250, 0.14);
   --carrying: #64748b;
 
   --savings-bg: var(--good-soft);
@@ -168,6 +172,8 @@ html[data-theme='dark'] {
     --error-soft: rgba(248, 113, 113, 0.12);
     --pinned: #a78bfa;
     --pinned-soft: rgba(167, 139, 250, 0.14);
+    --stocks: #a78bfa;
+    --stocks-soft: rgba(167, 139, 250, 0.14);
     --carrying: #64748b;
 
     --savings-bg: var(--good-soft);
@@ -221,6 +227,8 @@ html[data-theme='light'],
   --error-soft: rgba(185, 28, 28, 0.1);
   --pinned: #6d28d9;
   --pinned-soft: rgba(109, 40, 217, 0.11);
+  --stocks: #6d28d9;
+  --stocks-soft: rgba(109, 40, 217, 0.11);
   --carrying: #6b7280;
   --savings-bg: linear-gradient(rgba(4, 108, 78, 0.1), rgba(4, 108, 78, 0.1)), var(--card);
   --note-bg: linear-gradient(rgba(29, 78, 216, 0.09), rgba(29, 78, 216, 0.09)), var(--card);
@@ -270,6 +278,8 @@ html[data-theme='light'],
   --error-soft: rgba(220, 38, 38, 0.08);
   --pinned: #7c3aed;
   --pinned-soft: rgba(124, 58, 237, 0.09);
+  --stocks: #7c3aed;
+  --stocks-soft: rgba(124, 58, 237, 0.09);
   --carrying: #94a3b8;
   --savings-bg: var(--good-soft);
   --note-bg: var(--primary-soft);
@@ -319,6 +329,8 @@ html[data-theme='light'],
   --error-soft: rgba(138, 18, 18, 0.14);
   --pinned: #4c1d95;
   --pinned-soft: rgba(76, 29, 149, 0.15);
+  --stocks: #4c1d95;
+  --stocks-soft: rgba(76, 29, 149, 0.15);
   --carrying: #3f4857;
   --savings-bg: linear-gradient(rgba(2, 76, 54, 0.14), rgba(2, 76, 54, 0.14)), var(--card);
   --note-bg: linear-gradient(rgba(19, 52, 153, 0.13), rgba(19, 52, 153, 0.13)), var(--card);
@@ -368,6 +380,8 @@ html[data-theme='light'],
   --error-soft: rgba(252, 165, 165, 0.15);
   --pinned: #c4b5fd;
   --pinned-soft: rgba(196, 181, 253, 0.17);
+  --stocks: #c4b5fd;
+  --stocks-soft: rgba(196, 181, 253, 0.17);
   --carrying: #8b97ab;
   --savings-bg: linear-gradient(rgba(69, 223, 168, 0.14), rgba(69, 223, 168, 0.14)), var(--card);
   --note-bg: linear-gradient(rgba(124, 181, 255, 0.14), rgba(124, 181, 255, 0.14)), var(--card);
@@ -417,6 +431,8 @@ html[data-theme='light'],
   --error-soft: rgba(248, 113, 113, 0.12);
   --pinned: #a78bfa;
   --pinned-soft: rgba(167, 139, 250, 0.14);
+  --stocks: #a78bfa;
+  --stocks-soft: rgba(167, 139, 250, 0.14);
   --carrying: #64748b;
   --savings-bg: var(--good-soft);
   --note-bg: var(--primary-soft);
@@ -720,6 +736,12 @@ body {
   color: var(--good);
   background: var(--good-soft);
   border-color: color-mix(in srgb, var(--good) 26%, transparent);
+}
+
+.suite-icon-stocks {
+  color: var(--stocks);
+  background: var(--stocks-soft);
+  border-color: color-mix(in srgb, var(--stocks) 26%, transparent);
 }
 
 .suite-item-body {

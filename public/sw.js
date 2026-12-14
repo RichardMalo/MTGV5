@@ -3,7 +3,7 @@
  * Caches app shell & built assets so the calculator opens reliably anywhere, even with zero signal.
  */
 
-const CACHE_NAME = 'truemortgagemath-v5.10';
+const CACHE_NAME = 'truemortgagemath-v5.11';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -14,7 +14,11 @@ const PRECACHE_URLS = [
   '/wealth/',
   '/wealth/index.html',
   '/wealth/manifest.json',
-  '/wealth/favicon.svg'
+  '/wealth/favicon.svg',
+  '/stocks/',
+  '/stocks/index.html',
+  '/stocks/manifest.json',
+  '/stocks/favicon.svg'
 ];
 
 self.addEventListener('install', (event) => {
@@ -41,12 +45,14 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   // Navigation requests: network-first so new deployments appear immediately, offline fallback to matching app shell
   if (request.mode === 'navigate') {
     const isWealth = url.pathname === '/wealth' || url.pathname.startsWith('/wealth/');
-    const shellKey = isWealth ? '/wealth/index.html' : '/index.html';
-    const fallbackUrl = isWealth ? '/wealth/' : '/';
+    const isStocks = url.pathname === '/stocks' || url.pathname.startsWith('/stocks/');
+    const shellKey = isStocks ? '/stocks/index.html' : isWealth ? '/wealth/index.html' : '/index.html';
+    const fallbackUrl = isStocks ? '/stocks/' : isWealth ? '/wealth/' : '/';
     event.respondWith(
       fetch(request)
         .then((response) => {

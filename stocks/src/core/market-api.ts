@@ -1,0 +1,1255 @@
+/**
+ * True Stock Tracker — Resilient Dual-Tier Market Data Transport
+ *
+ * Tier 1 (Local Vite dev/preview or custom Cloudflare Worker proxy):
+ *   Yahoo Finance via `/api/market/*` (v7 quotes, v8 charts, v10 quoteSummary, v1 search).
+ *
+ * Tier 2 (Static GitHub Pages / zero-backend direct browser CORS — zero API keys required!):
+ *   • TradingView Scanner (`america/scan` & `canada/scan`) via CORS simple POST (`text/plain`)
+ *     for real-time US & Canadian TSX/TSXV quotes, P/E, fundamentals, Wall Street analyst
+ *     ratings & price targets, and live ticker search.
+ *   • CNBC Harmony Charts (`ts-api.cnbc.com/harmony/app/charts/*`) with `ACAO: *` for full
+ *     US & Canadian OHLCV + Volume historical charts (`1D` through `MAX`).
+ *   • Frankfurter FX (`api.frankfurter.app`) with `ACAO: *` for live USD/CAD exchange rates.
+ */
+
+import type {
+  AnalystConsensus,
+  ChartPoint,
+  ChartRange,
+  SearchSuggestion,
+  StockChartSeries,
+  StockDetail,
+  StockQuote
+} from './types.js';
+import { CATALOG_BY_SYMBOL } from '../data/stock-catalog.js';
+
+const QUOTE_CACHE_KEY = 'truestock:quoteCache:v1';
+const FX_CACHE_KEY = 'truestock:fxUsdCad:v1';
+const API_BASE_KEY = 'truestock:apiBase';
+
+export const DEFAULT_USD_CAD_RATE = 1.4;
+export const FX_SYMBOL_USDCAD = 'USDCAD=X';
+
+interface CacheEntry<T> {
+  data: T;
+  expiresAt: number;
+}
+
+const chartCache = new Map<string, CacheEntry<StockChartSeries>>();
+const detailCache = new Map<string, CacheEntry<StockDetail>>();
+
+export function getApiBase(): string {
+  try {
+    const override = localStorage.getItem(API_BASE_KEY);
+    if (override && override.trim()) {
+      return override.trim().replace(/\/+$/, '');
+    }
+  } catch {
+    // ignore storage errors
+  }
+  const envBase = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_MARKET_API_BASE;
+  return envBase ? envBase.trim().replace(/\/+$/, '') : '';
+}
+
+export function setApiBaseOverride(url: string): void {
+  try {
+    const clean = url.trim().replace(/\/+$/, '');
+    if (clean) {
+      localStorage.setItem(API_BASE_KEY, clean);
+    } else {
+      localStorage.removeItem(API_BASE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Only hit `/api/market/*` when an explicit proxy URL is configured or when running
+ * on local Vite dev/preview (`localhost` / `127.0.0.1`). Static hosts like GitHub Pages
+ * go directly to native browser CORS feeds with zero 404 requests.
+ */
+export function shouldTryProxyEndpoint(): boolean {
+  if (getApiBase()) return true;
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname;
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+}
+
+export function loadCachedUsdCadRate(): number {
+  try {
+    const raw = localStorage.getItem(FX_CACHE_KEY);
+    if (!raw) return DEFAULT_USD_CAD_RATE;
+    const val = Number(raw);
+    return Number.isFinite(val) && val > 0.8 && val < 2.2 ? val : DEFAULT_USD_CAD_RATE;
+  } catch {
+    return DEFAULT_USD_CAD_RATE;
+  }
+}
+
+export function saveCachedUsdCadRate(rate: number): void {
+  if (!Number.isFinite(rate) || rate <= 0.8 || rate >= 2.2) return;
+  try {
+    localStorage.setItem(FX_CACHE_KEY, rate.toFixed(5));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadCachedQuotes(): Map<string, StockQuote> {
+  const map = new Map<string, StockQuote>();
+  try {
+    const raw = localStorage.getItem(QUOTE_CACHE_KEY);
+    if (!raw) return map;
+    const parsed = JSON.parse(raw) as Record<string, StockQuote>;
+    for (const [sym, q] of Object.entries(parsed)) {
+      if (q && typeof q.price === 'number' && Number.isFinite(q.price) && q.price > 0) {
+        map.set(sym.toUpperCase(), q);
+      }
+    }
+  } catch {
+    // ignore malformed cache
+  }
+  return map;
+}
+
+export function saveCachedQuotes(quotes: Map<string, StockQuote>): void {
+  try {
+    const obj: Record<string, StockQuote> = {};
+    for (const [sym, q] of quotes.entries()) {
+      obj[sym] = q;
+    }
+    localStorage.setItem(QUOTE_CACHE_KEY, JSON.stringify(obj));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function numOrNull(v: unknown): number | null {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const n = Number(v.replace(/,/g, ''));
+    if (Number.isFinite(n)) return n;
+  }
+  if (v && typeof v === 'object' && 'raw' in v) {
+    const raw = (v as { raw?: unknown }).raw;
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  }
+  return null;
+}
+
+/* =========================================================================
+   Direct Browser Native-CORS Engine (TradingView + CNBC Charts + Frankfurter)
+   ========================================================================= */
+
+const TV_QUOTE_COLUMNS = [
+  'name', // 0
+  'description', // 1
+  'exchange', // 2
+  'type', // 3
+  'close', // 4
+  'change', // 5 (%)
+  'change_abs', // 6 ($)
+  'open', // 7
+  'high', // 8
+  'low', // 9
+  'volume', // 10
+  'average_volume_30d_calc', // 11
+  'market_cap_basic', // 12
+  'price_earnings_ttm', // 13
+  'earnings_per_share_basic_ttm', // 14
+  'price_book_fq', // 15
+  'price_revenue_ttm', // 16
+  'dividends_yield_current', // 17 (%)
+  'price_52_week_high', // 18
+  'price_52_week_low', // 19
+  'beta_1_year', // 20
+  'net_margin_ttm', // 21 (%)
+  'operating_margin_ttm', // 22 (%)
+  'return_on_equity_fq', // 23 (%)
+  'total_revenue_yoy_growth_ttm', // 24 (%)
+  'total_revenue_ttm', // 25
+  'enterprise_value_fq', // 26
+  'price_earnings_growth_ttm', // 27
+  'recommendation_buy', // 28
+  'recommendation_over', // 29
+  'recommendation_hold', // 30
+  'recommendation_under', // 31
+  'recommendation_sell', // 32
+  'price_target_average', // 33
+  'price_target_high', // 34
+  'price_target_low', // 35
+  'sector', // 36
+  'industry', // 37
+  'currency' // 38
+] as const;
+
+export function toTradingViewName(symbol: string): { market: 'canada' | 'america'; tvName: string; preferredExchanges: string[] } {
+  const sym = symbol.trim().toUpperCase();
+  if (sym.endsWith('.TO')) {
+    return {
+      market: 'canada',
+      tvName: sym.slice(0, -3).replace(/-/g, '.'),
+      preferredExchanges: ['TSX', 'NEO', 'TSXV']
+    };
+  }
+  if (sym.endsWith('.V')) {
+    return {
+      market: 'canada',
+      tvName: sym.slice(0, -2).replace(/-/g, '.'),
+      preferredExchanges: ['TSXV', 'TSX', 'NEO']
+    };
+  }
+  if (sym.endsWith('.NE')) {
+    return {
+      market: 'canada',
+      tvName: sym.slice(0, -3).replace(/-/g, '.'),
+      preferredExchanges: ['NEO', 'TSX', 'TSXV']
+    };
+  }
+  return {
+    market: 'america',
+    tvName: sym.replace(/-/g, '.'),
+    preferredExchanges: ['NASDAQ', 'NYSE', 'AMEX', 'CBOE', 'OTC']
+  };
+}
+
+export function toCnbcChartSymbol(symbol: string): string {
+  const sym = symbol.trim().toUpperCase();
+  if (sym.endsWith('.TO')) {
+    return `${sym.slice(0, -3).replace(/-/g, '.')}-CA`;
+  }
+  if (sym.endsWith('.V')) {
+    return `${sym.slice(0, -2).replace(/-/g, '.')}-CA`;
+  }
+  if (sym.endsWith('.NE')) {
+    return `${sym.slice(0, -3).replace(/-/g, '.')}-CA`;
+  }
+  return sym.replace(/-/g, '.');
+}
+
+interface TvScanRow {
+  s: string;
+  d: unknown[];
+}
+
+async function queryTradingViewScanner(
+  market: 'america' | 'canada',
+  payload: Record<string, unknown>
+): Promise<TvScanRow[]> {
+  // CRITICAL: Use `text/plain;charset=UTF-8` so browsers treat this as a CORS Simple Request
+  // (no OPTIONS preflight), which TradingView serves with `Access-Control-Allow-Origin: <origin>`.
+  const res = await fetch(`https://scanner.tradingview.com/${market}/scan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!res.ok) {
+    throw new Error(`TradingView ${market} feed returned HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as { data?: TvScanRow[] };
+  return data.data ?? [];
+}
+
+function buildTvAnalystConsensus(d: unknown[]): AnalystConsensus | null {
+  const strongBuy = numOrNull(d[28]) ?? 0;
+  const buy = numOrNull(d[29]) ?? 0;
+  const hold = numOrNull(d[30]) ?? 0;
+  const sell = numOrNull(d[31]) ?? 0;
+  const strongSell = numOrNull(d[32]) ?? 0;
+  const total = strongBuy + buy + hold + sell + strongSell;
+
+  const targetMeanPrice = numOrNull(d[33]);
+  const targetHighPrice = numOrNull(d[34]);
+  const targetLowPrice = numOrNull(d[35]);
+
+  if (total === 0 && targetMeanPrice === null) return null;
+
+  const weighted = strongBuy * 1.0 + buy * 0.78 + hold * 0.5 + sell * 0.22 + strongSell * 0.0;
+  const score = total > 0 ? weighted / total : 0.5;
+  let overallLabel = 'Hold';
+  if (score >= 0.8) overallLabel = 'Strong Buy';
+  else if (score >= 0.62) overallLabel = 'Buy';
+  else if (score >= 0.38) overallLabel = 'Hold';
+  else if (score >= 0.2) overallLabel = 'Underperform';
+  else overallLabel = 'Sell';
+
+  return {
+    strongBuy,
+    buy,
+    hold,
+    sell,
+    strongSell,
+    total,
+    overallLabel,
+    score,
+    targetMeanPrice,
+    targetHighPrice,
+    targetLowPrice
+  };
+}
+
+function parseTvRowToQuoteAndDetail(
+  requestedSymbol: string,
+  row: TvScanRow,
+  now: number
+): { quote: StockQuote; detail: StockDetail } | null {
+  const d = row.d;
+  const price = numOrNull(d[4]);
+  if (price === null || price <= 0) return null;
+
+  const sym = requestedSymbol.toUpperCase();
+  const cat = CATALOG_BY_SYMBOL.get(sym);
+  const exchange = String(d[2] || cat?.exchange || (sym.endsWith('.TO') ? 'TSX' : 'US'));
+  const currency = String(d[38] || cat?.currency || (sym.endsWith('.TO') || sym.endsWith('.V') ? 'CAD' : 'USD'));
+  const name = String(cat?.name || d[1] || sym);
+  const changePct = numOrNull(d[5]) ?? 0;
+  const changeAbs = numOrNull(d[6]) ?? 0;
+  const prevClose = price - changeAbs > 0 ? price - changeAbs : null;
+  const trailingPE = numOrNull(d[13]);
+  const divYield = numOrNull(d[17]);
+
+  const quote: StockQuote = {
+    symbol: sym,
+    name,
+    exchange,
+    currency,
+    price,
+    previousClose: prevClose,
+    open: numOrNull(d[7]),
+    dayChange: changeAbs,
+    dayChangePercent: changePct,
+    dayHigh: numOrNull(d[8]),
+    dayLow: numOrNull(d[9]),
+    fiftyTwoWeekHigh: numOrNull(d[18]),
+    fiftyTwoWeekLow: numOrNull(d[19]),
+    volume: numOrNull(d[10]),
+    averageVolume: numOrNull(d[11]),
+    marketCap: numOrNull(d[12]),
+    trailingPE: trailingPE !== null && trailingPE > 0 ? trailingPE : null,
+    forwardPE: null,
+    epsTTM: numOrNull(d[14]),
+    dividendYield: divYield !== null && divYield > 0 ? divYield : null,
+    priceToBook: numOrNull(d[15]),
+    bid: null,
+    bidSize: null,
+    ask: null,
+    askSize: null,
+    marketTime: Math.floor(now / 1000),
+    fetchedAt: now
+  };
+
+  const detail: StockDetail = {
+    symbol: sym,
+    longName: String(d[1] || cat?.name || sym),
+    exchange,
+    currency,
+    sector: cat?.sector || String(d[36] || 'Other'),
+    industry: cat?.industry || String(d[37] || 'General'),
+    website: null,
+    summary: null,
+    trailingPE: quote.trailingPE,
+    forwardPE: null,
+    pegRatio: numOrNull(d[27]),
+    epsTTM: quote.epsTTM,
+    priceToBook: quote.priceToBook,
+    priceToSales: numOrNull(d[16]),
+    marketCap: quote.marketCap,
+    enterpriseValue: numOrNull(d[26]),
+    dividendYield: quote.dividendYield,
+    dividendRate: null,
+    beta: numOrNull(d[20]),
+    profitMargins: numOrNull(d[21]),
+    operatingMargins: numOrNull(d[22]),
+    returnOnEquity: numOrNull(d[23]),
+    revenueGrowth: numOrNull(d[24]),
+    totalRevenue: numOrNull(d[25]),
+    fiftyTwoWeekHigh: quote.fiftyTwoWeekHigh,
+    fiftyTwoWeekLow: quote.fiftyTwoWeekLow,
+    open: quote.open,
+    previousClose: quote.previousClose,
+    dayHigh: quote.dayHigh,
+    dayLow: quote.dayLow,
+    volume: quote.volume,
+    averageVolume: quote.averageVolume,
+    bid: null,
+    bidSize: null,
+    ask: null,
+    askSize: null,
+    analyst: buildTvAnalystConsensus(d),
+    fetchedAt: now
+  };
+
+  return { quote, detail };
+}
+
+async function fetchDirectFxUsdCad(now: number): Promise<StockQuote | null> {
+  let rate: number | null = null;
+
+  // Primary: real-time FX_IDC:USDCAD via TradingView forex scanner (CORS simple POST, zero redirects)
+  try {
+    const r = await fetch('https://scanner.tradingview.com/forex/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({
+        symbols: { tickers: ['FX_IDC:USDCAD'] },
+        columns: ['close']
+      }),
+      signal: AbortSignal.timeout(6000)
+    });
+    if (r.ok) {
+      const j = (await r.json()) as { data?: Array<{ d?: unknown[] }> };
+      rate = numOrNull(j.data?.[0]?.d?.[0]);
+    }
+  } catch {
+    // Fall through to secondary FX provider
+  }
+
+  // Secondary fallback: open.er-api.com (direct 200, ACAO: *)
+  if (!rate || rate <= 0.8 || rate >= 2.2) {
+    try {
+      const r = await fetch('https://open.er-api.com/v6/latest/USD', {
+        signal: AbortSignal.timeout(6000)
+      });
+      if (r.ok) {
+        const j = (await r.json()) as { rates?: { CAD?: number } };
+        rate = numOrNull(j.rates?.CAD);
+      }
+    } catch {
+      rate = null;
+    }
+  }
+
+  if (!rate || !Number.isFinite(rate) || rate <= 0.8 || rate >= 2.2) return null;
+  return {
+    symbol: FX_SYMBOL_USDCAD,
+    name: 'USD/CAD',
+    exchange: 'FX',
+    currency: 'CAD',
+    price: rate,
+    previousClose: rate,
+    open: rate,
+    dayChange: 0,
+    dayChangePercent: 0,
+    dayHigh: null,
+    dayLow: null,
+    fiftyTwoWeekHigh: null,
+    fiftyTwoWeekLow: null,
+    volume: null,
+    averageVolume: null,
+    marketCap: null,
+    trailingPE: null,
+    forwardPE: null,
+    epsTTM: null,
+    dividendYield: null,
+    priceToBook: null,
+    bid: null,
+    bidSize: null,
+    ask: null,
+    askSize: null,
+    marketTime: Math.floor(now / 1000),
+    fetchedAt: now
+  };
+}
+
+async function fetchDirectQuotes(symbols: string[]): Promise<QuotesFetchResult> {
+  const now = Date.now();
+  const wantFx = symbols.includes(FX_SYMBOL_USDCAD);
+  const stockSyms = symbols.filter((s) => s !== FX_SYMBOL_USDCAD);
+
+  const usMap = new Map<string, { sym: string; prefs: string[] }>();
+  const caMap = new Map<string, { sym: string; prefs: string[] }>();
+
+  for (const sym of stockSyms) {
+    const mapped = toTradingViewName(sym);
+    if (mapped.market === 'canada') {
+      caMap.set(mapped.tvName, { sym, prefs: mapped.preferredExchanges });
+    } else {
+      usMap.set(mapped.tvName, { sym, prefs: mapped.preferredExchanges });
+    }
+  }
+
+  const tasks: Array<Promise<StockQuote[]>> = [];
+
+  if (wantFx) {
+    tasks.push(fetchDirectFxUsdCad(now).then((q) => (q ? [q] : [])));
+  }
+
+  const runMarketBatch = async (
+    market: 'america' | 'canada',
+    targetMap: Map<string, { sym: string; prefs: string[] }>
+  ): Promise<StockQuote[]> => {
+    const tvNames = Array.from(targetMap.keys());
+    if (tvNames.length === 0) return [];
+    const rows = await queryTradingViewScanner(market, {
+      filter: [{ left: 'name', operation: 'in_range', right: tvNames }],
+      columns: [...TV_QUOTE_COLUMNS],
+      range: [0, Math.max(50, tvNames.length * 4)]
+    });
+
+    // Pick the highest-priority exchange per symbol (e.g. TSX over NEO; NASDAQ/NYSE over OTC)
+    const bestRow = new Map<string, { rank: number; row: TvScanRow }>();
+    for (const row of rows) {
+      const name = String(row.d[0] || '').toUpperCase();
+      const exch = String(row.d[2] || '').toUpperCase();
+      const target = targetMap.get(name);
+      if (!target) continue;
+      const idx = target.prefs.indexOf(exch);
+      const rank = idx >= 0 ? idx : 99;
+      const prev = bestRow.get(target.sym);
+      if (!prev || rank < prev.rank) {
+        bestRow.set(target.sym, { rank, row });
+      }
+    }
+
+    const out: StockQuote[] = [];
+    for (const [origSym, { row }] of bestRow.entries()) {
+      const parsed = parseTvRowToQuoteAndDetail(origSym, row, now);
+      if (parsed) {
+        out.push(parsed.quote);
+        // Pre-populate fundamental + analyst detail cache so row expansion is instant!
+        detailCache.set(origSym.toUpperCase(), {
+          data: parsed.detail,
+          expiresAt: now + 5 * 60_000
+        });
+      }
+    }
+    return out;
+  };
+
+  if (usMap.size > 0) tasks.push(runMarketBatch('america', usMap));
+  if (caMap.size > 0) tasks.push(runMarketBatch('canada', caMap));
+
+  const results = await Promise.all(tasks);
+  const quotes = results.flat();
+  return {
+    quotes,
+    source: 'direct-live',
+    timestamp: now
+  };
+}
+
+function mapRangeToCnbcPeriod(range: ChartRange): { period: string; cutoffDays: number | null; ytd?: boolean } {
+  // Note: CNBC `1D`, `5D`, `1M` (250 daily bars), `1Y` (499 daily bars), `5Y` (522 weekly bars), and `ALL`
+  // all return `Access-Control-Allow-Origin: *`. We fetch the cleanest CORS-enabled series and trim exact dates.
+  switch (range) {
+    case '1d':
+      return { period: '1D', cutoffDays: null };
+    case '5d':
+      return { period: '5D', cutoffDays: 7 };
+    case '1mo':
+      return { period: '1M', cutoffDays: 32 };
+    case '3mo':
+      return { period: '1M', cutoffDays: 94 };
+    case '6mo':
+      return { period: '1Y', cutoffDays: 186 };
+    case 'ytd':
+      return { period: '1M', cutoffDays: null, ytd: true };
+    case '1y':
+      return { period: '1Y', cutoffDays: 368 };
+    case '3y':
+      return { period: '5Y', cutoffDays: 365.25 * 3 };
+    case '5y':
+      return { period: '5Y', cutoffDays: 365.25 * 5 };
+    case 'max':
+      return { period: 'ALL', cutoffDays: null };
+  }
+}
+
+async function fetchDirectChart(symbol: string, range: ChartRange): Promise<StockChartSeries> {
+  const sym = symbol.trim().toUpperCase();
+  const cnbcSym = toCnbcChartSymbol(sym);
+  const { period, cutoffDays, ytd } = mapRangeToCnbcPeriod(range);
+  const url = `https://ts-api.cnbc.com/harmony/app/charts/${period}.json?symbol=${encodeURIComponent(cnbcSym)}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+  if (!res.ok) {
+    throw new Error(`Chart feed returned HTTP ${res.status}`);
+  }
+  const body = (await res.json()) as {
+    barData?: {
+      priceBars?: Array<{
+        open?: string | number;
+        high?: string | number;
+        low?: string | number;
+        close?: string | number;
+        volume?: string | number;
+        tradeTimeinMills?: string | number;
+      }>;
+    };
+  };
+
+  const bars = body.barData?.priceBars ?? [];
+  let points: ChartPoint[] = [];
+  for (const b of bars) {
+    const close = numOrNull(b.close);
+    const tsMs = numOrNull(b.tradeTimeinMills);
+    if (close === null || close <= 0 || tsMs === null) continue;
+    const open = numOrNull(b.open) ?? close;
+    const high = numOrNull(b.high) ?? Math.max(open, close);
+    const low = numOrNull(b.low) ?? Math.min(open, close);
+    const volume = Math.max(0, numOrNull(b.volume) ?? 0);
+    points.push({
+      time: Math.floor(tsMs / 1000),
+      open,
+      high,
+      low,
+      close,
+      volume
+    });
+  }
+
+  if (points.length === 0) {
+    throw new Error(`No historical bars returned for ${sym}`);
+  }
+
+  // Trim exact requested window relative to the latest bar timestamp
+  const latestSec = points[points.length - 1].time;
+  if (ytd) {
+    const yearStartSec = Math.floor(new Date(new Date(latestSec * 1000).getFullYear(), 0, 1).getTime() / 1000);
+    const trimmed = points.filter((p) => p.time >= yearStartSec);
+    if (trimmed.length >= 2) points = trimmed;
+  } else if (cutoffDays !== null) {
+    const cutoffSec = latestSec - cutoffDays * 86400;
+    const trimmed = points.filter((p) => p.time >= cutoffSec);
+    if (trimmed.length >= 2) points = trimmed;
+  }
+
+  const cat = CATALOG_BY_SYMBOL.get(sym);
+  const currency = cat?.currency ?? (sym.endsWith('.TO') || sym.endsWith('.V') ? 'CAD' : 'USD');
+
+  return {
+    symbol: sym,
+    range,
+    interval: period,
+    currency,
+    previousClose: points[0]?.open ?? null,
+    points,
+    fetchedAt: Date.now()
+  };
+}
+
+async function fetchDirectDetail(symbol: string): Promise<StockDetail> {
+  const sym = symbol.trim().toUpperCase();
+  const cached = detailCache.get(sym);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  const res = await fetchDirectQuotes([sym]);
+  const updated = detailCache.get(sym);
+  if (updated) return updated.data;
+  if (res.quotes.length === 0) {
+    throw new Error(`No fundamental profile found for ${sym}`);
+  }
+  const q = res.quotes[0];
+  const cat = CATALOG_BY_SYMBOL.get(sym);
+  return {
+    symbol: sym,
+    longName: q.name,
+    exchange: q.exchange,
+    currency: q.currency,
+    sector: cat?.sector || 'Other',
+    industry: cat?.industry || 'General',
+    website: null,
+    summary: null,
+    trailingPE: q.trailingPE,
+    forwardPE: q.forwardPE,
+    pegRatio: null,
+    epsTTM: q.epsTTM,
+    priceToBook: q.priceToBook,
+    priceToSales: null,
+    marketCap: q.marketCap,
+    enterpriseValue: null,
+    dividendYield: q.dividendYield,
+    dividendRate: null,
+    beta: null,
+    profitMargins: null,
+    operatingMargins: null,
+    returnOnEquity: null,
+    revenueGrowth: null,
+    totalRevenue: null,
+    fiftyTwoWeekHigh: q.fiftyTwoWeekHigh,
+    fiftyTwoWeekLow: q.fiftyTwoWeekLow,
+    open: q.open,
+    previousClose: q.previousClose,
+    dayHigh: q.dayHigh,
+    dayLow: q.dayLow,
+    volume: q.volume,
+    averageVolume: q.averageVolume,
+    bid: null,
+    bidSize: null,
+    ask: null,
+    askSize: null,
+    analyst: null,
+    fetchedAt: Date.now()
+  };
+}
+
+async function searchDirectSymbols(
+  query: string,
+  heldSymbols: ReadonlySet<string>
+): Promise<SearchSuggestion[]> {
+  const q = query.trim();
+  if (q.length < 2) return [];
+
+  const cleanQ = q.replace(/\.(TO|V|NE)$/i, '');
+  const payload = {
+    filter2: {
+      operator: 'and',
+      operands: [
+        {
+          operation: {
+            operator: 'or',
+            operands: [
+              { expression: { left: 'name', operation: 'match', right: cleanQ } },
+              { expression: { left: 'description', operation: 'match', right: cleanQ } }
+            ]
+          }
+        }
+      ]
+    },
+    columns: ['name', 'description', 'exchange', 'type', 'sector', 'industry', 'currency', 'market_cap_basic'],
+    sort: { sortBy: 'market_cap_basic', sortOrder: 'desc' },
+    range: [0, 8]
+  };
+
+  const [usRows, caRows] = await Promise.all([
+    queryTradingViewScanner('america', payload).catch(() => []),
+    queryTradingViewScanner('canada', payload).catch(() => [])
+  ]);
+
+  const out: SearchSuggestion[] = [];
+  const seen = new Set<string>();
+
+  const pushRows = (rows: TvScanRow[], isCanada: boolean) => {
+    for (const row of rows) {
+      const rawName = String(row.d[0] || '').toUpperCase();
+      const desc = String(row.d[1] || rawName);
+      const exch = String(row.d[2] || '').toUpperCase();
+      const type = String(row.d[3] || '').toLowerCase();
+      if (!rawName || (isCanada && exch === 'NEO')) continue;
+      if (!isCanada && exch === 'OTC') continue;
+
+      let symbol = rawName.replace(/\./g, '-');
+      if (isCanada) {
+        if (exch === 'TSXV') symbol = `${symbol}.V`;
+        else symbol = `${symbol}.TO`;
+      }
+      if (seen.has(symbol)) continue;
+      seen.add(symbol);
+
+      const cat = CATALOG_BY_SYMBOL.get(symbol);
+      out.push({
+        symbol,
+        name: cat?.name || desc,
+        sector: cat?.sector || (type === 'fund' ? 'ETF' : String(row.d[4] || 'Equity')),
+        industry: cat?.industry || String(row.d[5] || (type === 'fund' ? 'ETF' : 'General')),
+        country: cat?.country || (isCanada ? 'CA' : 'US'),
+        exchange: exch || (isCanada ? 'TSX' : 'US'),
+        currency: String(row.d[6] || (isCanada ? 'CAD' : 'USD')),
+        isSp500: Boolean(cat?.isSp500),
+        isTsx: isCanada,
+        isEtf: type === 'fund' || Boolean(cat?.isEtf),
+        dualSymbol: cat?.dualSymbol,
+        source: 'yahoo',
+        inPortfolio: heldSymbols.has(symbol)
+      });
+    }
+  };
+
+  pushRows(usRows, false);
+  pushRows(caRows, true);
+  return out.slice(0, 10);
+}
+
+/* =========================================================================
+   Tier 1: Yahoo Finance Proxy Parsers (Local Vite / Cloudflare Worker)
+   ========================================================================= */
+
+function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | null {
+  const symbol = String(raw.symbol || '').toUpperCase();
+  const price = numOrNull(raw.regularMarketPrice);
+  if (!symbol || price === null || price <= 0) return null;
+
+  const catalog = CATALOG_BY_SYMBOL.get(symbol);
+  const prevClose = numOrNull(raw.regularMarketPreviousClose);
+  const change =
+    numOrNull(raw.regularMarketChange) ??
+    (prevClose !== null ? price - prevClose : 0);
+  const changePct =
+    numOrNull(raw.regularMarketChangePercent) ??
+    (prevClose && prevClose > 0 ? ((price - prevClose) / prevClose) * 100 : 0);
+
+  let divYieldPct: number | null = null;
+  const trailingDivDec = numOrNull(raw.trailingAnnualDividendYield);
+  const divYieldField = numOrNull(raw.dividendYield);
+  if (trailingDivDec !== null && trailingDivDec > 0 && trailingDivDec < 0.35) {
+    divYieldPct = trailingDivDec * 100;
+  } else if (divYieldField !== null && divYieldField > 0) {
+    divYieldPct = divYieldField < 0.25 ? divYieldField * 100 : divYieldField;
+  }
+
+  return {
+    symbol,
+    name: String(raw.longName || raw.shortName || catalog?.name || symbol),
+    exchange: String(raw.fullExchangeName || raw.exchange || catalog?.exchange || 'US'),
+    currency: String(raw.currency || catalog?.currency || 'USD'),
+    price,
+    previousClose: prevClose,
+    open: numOrNull(raw.regularMarketOpen),
+    dayChange: change,
+    dayChangePercent: changePct,
+    dayHigh: numOrNull(raw.regularMarketDayHigh),
+    dayLow: numOrNull(raw.regularMarketDayLow),
+    fiftyTwoWeekHigh: numOrNull(raw.fiftyTwoWeekHigh),
+    fiftyTwoWeekLow: numOrNull(raw.fiftyTwoWeekLow),
+    volume: numOrNull(raw.regularMarketVolume),
+    averageVolume: numOrNull(raw.averageDailyVolume3Month) ?? numOrNull(raw.averageDailyVolume10Day),
+    marketCap: numOrNull(raw.marketCap),
+    trailingPE: numOrNull(raw.trailingPE),
+    forwardPE: numOrNull(raw.forwardPE),
+    epsTTM: numOrNull(raw.epsTrailingTwelveMonths),
+    dividendYield: divYieldPct,
+    priceToBook: numOrNull(raw.priceToBook),
+    bid: numOrNull(raw.bid),
+    bidSize: numOrNull(raw.bidSize),
+    ask: numOrNull(raw.ask),
+    askSize: numOrNull(raw.askSize),
+    marketTime: numOrNull(raw.regularMarketTime),
+    fetchedAt: now
+  };
+}
+
+export interface QuotesFetchResult {
+  quotes: StockQuote[];
+  source: string;
+  timestamp: number;
+}
+
+export async function fetchLiveQuotes(symbols: string[]): Promise<QuotesFetchResult> {
+  const clean = Array.from(new Set(symbols.map((s) => s.trim().toUpperCase()).filter(Boolean)));
+  if (clean.length === 0) {
+    return { quotes: [], source: 'empty', timestamp: Date.now() };
+  }
+
+  if (shouldTryProxyEndpoint()) {
+    try {
+      const base = getApiBase();
+      const url = `${base}/api/market/quotes?symbols=${encodeURIComponent(clean.join(','))}`;
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000)
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        const data = (await res.json()) as {
+          quotes?: Array<Record<string, unknown>>;
+          source?: string;
+          timestamp?: number;
+        };
+        const now = data.timestamp ?? Date.now();
+        const quotes = (data.quotes ?? [])
+          .map((q) => parseV7Quote(q, now))
+          .filter((q): q is StockQuote => q !== null);
+        if (quotes.length > 0) {
+          return {
+            quotes,
+            source: data.source ?? 'yahoo',
+            timestamp: now
+          };
+        }
+      }
+    } catch {
+      // Automatically fall through to native browser CORS feeds
+    }
+  }
+
+  return fetchDirectQuotes(clean);
+}
+
+export function getDefaultIntervalForRange(range: ChartRange): string {
+  switch (range) {
+    case '1d':
+      return '5m';
+    case '5d':
+      return '15m';
+    case '1mo':
+    case '3mo':
+    case '6mo':
+    case 'ytd':
+    case '1y':
+      return '1d';
+    case '3y':
+    case '5y':
+      return '1wk';
+    case 'max':
+      return '1mo';
+  }
+}
+
+export async function fetchStockChart(
+  symbol: string,
+  range: ChartRange,
+  intervalOverride?: string
+): Promise<StockChartSeries> {
+  const sym = symbol.trim().toUpperCase();
+  const interval = intervalOverride || getDefaultIntervalForRange(range);
+  const cacheKey = `${sym}|${range}|${interval}`;
+  const cached = chartCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  if (shouldTryProxyEndpoint()) {
+    try {
+      const base = getApiBase();
+      const url = `${base}/api/market/chart?symbol=${encodeURIComponent(sym)}&range=${encodeURIComponent(range)}&interval=${encodeURIComponent(interval)}`;
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000)
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        const body = (await res.json()) as {
+          chart?: {
+            chart?: {
+              result?: Array<{
+                meta?: Record<string, unknown>;
+                timestamp?: number[];
+                indicators?: {
+                  quote?: Array<{
+                    open?: Array<number | null>;
+                    high?: Array<number | null>;
+                    low?: Array<number | null>;
+                    close?: Array<number | null>;
+                    volume?: Array<number | null>;
+                  }>;
+                };
+              }>;
+            };
+          };
+        };
+
+        const result = body.chart?.chart?.result?.[0];
+        if (result && result.timestamp && result.indicators?.quote?.[0]) {
+          const timestamps = result.timestamp;
+          const q = result.indicators.quote[0];
+          const opens = q.open ?? [];
+          const highs = q.high ?? [];
+          const lows = q.low ?? [];
+          const closes = q.close ?? [];
+          const volumes = q.volume ?? [];
+
+          let points: ChartPoint[] = [];
+          for (let i = 0; i < timestamps.length; i++) {
+            const close = closes[i];
+            if (close === null || close === undefined || !Number.isFinite(close) || close <= 0) continue;
+            const open = opens[i] !== null && opens[i] !== undefined && Number.isFinite(opens[i]!) ? opens[i]! : close;
+            const high = highs[i] !== null && highs[i] !== undefined && Number.isFinite(highs[i]!) ? highs[i]! : Math.max(open, close);
+            const low = lows[i] !== null && lows[i] !== undefined && Number.isFinite(lows[i]!) ? lows[i]! : Math.min(open, close);
+            const vol = volumes[i] !== null && volumes[i] !== undefined && Number.isFinite(volumes[i]!) ? Math.max(0, volumes[i]!) : 0;
+            points.push({ time: timestamps[i], open, high, low, close, volume: vol });
+          }
+
+          if (range === '3y' && points.length > 10) {
+            const cutoff = Math.floor(Date.now() / 1000) - 3 * 365.25 * 86400;
+            const trimmed = points.filter((p) => p.time >= cutoff);
+            if (trimmed.length >= 10) points = trimmed;
+          }
+
+          if (points.length >= 2) {
+            const meta = result.meta ?? {};
+            const series: StockChartSeries = {
+              symbol: sym,
+              range,
+              interval,
+              currency: String(meta.currency || 'USD'),
+              previousClose: numOrNull(meta.chartPreviousClose) ?? numOrNull(meta.previousClose),
+              points,
+              fetchedAt: Date.now()
+            };
+            const ttlMs = range === '1d' ? 45_000 : 4 * 60_000;
+            chartCache.set(cacheKey, { data: series, expiresAt: Date.now() + ttlMs });
+            return series;
+          }
+        }
+      }
+    } catch {
+      // Automatically fall through to CNBC Harmony CORS chart feed
+    }
+  }
+
+  const directSeries = await fetchDirectChart(sym, range);
+  const ttlMs = range === '1d' ? 45_000 : 4 * 60_000;
+  chartCache.set(cacheKey, { data: directSeries, expiresAt: Date.now() + ttlMs });
+  return directSeries;
+}
+
+function buildAnalystConsensus(
+  recTrendRaw: Record<string, unknown> | undefined,
+  finDataRaw: Record<string, unknown> | undefined
+): AnalystConsensus | null {
+  const trends = (recTrendRaw?.trend as Array<Record<string, unknown>> | undefined) ?? [];
+  const current = trends[0];
+  const strongBuy = Number(current?.strongBuy ?? 0) || 0;
+  const buy = Number(current?.buy ?? 0) || 0;
+  const hold = Number(current?.hold ?? 0) || 0;
+  const sell = Number(current?.sell ?? 0) || 0;
+  const strongSell = Number(current?.strongSell ?? 0) || 0;
+  const total = strongBuy + buy + hold + sell + strongSell;
+
+  const targetMeanPrice = numOrNull(finDataRaw?.targetMeanPrice);
+  const targetHighPrice = numOrNull(finDataRaw?.targetHighPrice);
+  const targetLowPrice = numOrNull(finDataRaw?.targetLowPrice);
+
+  if (total === 0 && targetMeanPrice === null) return null;
+
+  const weightedSum = strongBuy * 1.0 + buy * 0.78 + hold * 0.5 + sell * 0.22 + strongSell * 0.0;
+  const score = total > 0 ? weightedSum / total : 0.5;
+
+  const rawKey = String(finDataRaw?.recommendationKey || '').toLowerCase();
+  const labelMap: Record<string, string> = {
+    strong_buy: 'Strong Buy',
+    buy: 'Buy',
+    outperform: 'Outperform',
+    hold: 'Hold',
+    underperform: 'Underperform',
+    sell: 'Sell',
+    strong_sell: 'Strong Sell'
+  };
+  let overallLabel = labelMap[rawKey];
+  if (!overallLabel) {
+    if (score >= 0.8) overallLabel = 'Strong Buy';
+    else if (score >= 0.62) overallLabel = 'Buy';
+    else if (score >= 0.38) overallLabel = 'Hold';
+    else if (score >= 0.2) overallLabel = 'Underperform';
+    else overallLabel = 'Sell';
+  }
+
+  return {
+    strongBuy,
+    buy,
+    hold,
+    sell,
+    strongSell,
+    total,
+    overallLabel,
+    score,
+    targetMeanPrice,
+    targetHighPrice,
+    targetLowPrice
+  };
+}
+
+export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
+  const sym = symbol.trim().toUpperCase();
+  const cached = detailCache.get(sym);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  if (shouldTryProxyEndpoint()) {
+    try {
+      const base = getApiBase();
+      const url = `${base}/api/market/detail?symbol=${encodeURIComponent(sym)}`;
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000)
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        const body = (await res.json()) as {
+          detail?: {
+            quoteSummary?: {
+              result?: Array<Record<string, Record<string, unknown>>>;
+            };
+          };
+        };
+
+        const r = body.detail?.quoteSummary?.result?.[0];
+        if (r) {
+          const priceObj = r.price ?? {};
+          const sd = r.summaryDetail ?? {};
+          const ks = r.defaultKeyStatistics ?? {};
+          const fd = r.financialData ?? {};
+          const ap = r.assetProfile ?? {};
+          const rt = r.recommendationTrend;
+          const catalog = CATALOG_BY_SYMBOL.get(sym);
+
+          const divDec = numOrNull(sd.dividendYield) ?? numOrNull(sd.trailingAnnualDividendYield);
+          const divYieldPct = divDec !== null && divDec > 0 ? divDec * 100 : null;
+
+          const detail: StockDetail = {
+            symbol: sym,
+            longName: String(priceObj.longName || priceObj.shortName || catalog?.name || sym),
+            exchange: String(priceObj.exchangeName || catalog?.exchange || 'US'),
+            currency: String(priceObj.currency || catalog?.currency || 'USD'),
+            sector: String(ap.sector || catalog?.sector || 'Other'),
+            industry: String(ap.industry || catalog?.industry || 'General'),
+            website: typeof ap.website === 'string' ? ap.website : null,
+            summary: typeof ap.longBusinessSummary === 'string' ? ap.longBusinessSummary : null,
+            trailingPE: numOrNull(sd.trailingPE),
+            forwardPE: numOrNull(sd.forwardPE) ?? numOrNull(ks.forwardPE),
+            pegRatio: numOrNull(ks.pegRatio),
+            epsTTM: numOrNull(ks.trailingEps),
+            priceToBook: numOrNull(ks.priceToBook),
+            priceToSales: numOrNull(sd.priceToSalesTrailing12Months),
+            marketCap: numOrNull(sd.marketCap) ?? numOrNull(priceObj.marketCap),
+            enterpriseValue: numOrNull(ks.enterpriseValue),
+            dividendYield: divYieldPct,
+            dividendRate: numOrNull(sd.dividendRate),
+            beta: numOrNull(sd.beta) ?? numOrNull(ks.beta),
+            profitMargins: numOrNull(fd.profitMargins) !== null ? numOrNull(fd.profitMargins)! * 100 : null,
+            operatingMargins: numOrNull(fd.operatingMargins) !== null ? numOrNull(fd.operatingMargins)! * 100 : null,
+            returnOnEquity: numOrNull(fd.returnOnEquity) !== null ? numOrNull(fd.returnOnEquity)! * 100 : null,
+            revenueGrowth: numOrNull(fd.revenueGrowth) !== null ? numOrNull(fd.revenueGrowth)! * 100 : null,
+            totalRevenue: numOrNull(fd.totalRevenue),
+            fiftyTwoWeekHigh: numOrNull(sd.fiftyTwoWeekHigh),
+            fiftyTwoWeekLow: numOrNull(sd.fiftyTwoWeekLow),
+            open: numOrNull(sd.open) ?? numOrNull(priceObj.regularMarketOpen),
+            previousClose: numOrNull(sd.previousClose) ?? numOrNull(priceObj.regularMarketPreviousClose),
+            dayHigh: numOrNull(sd.dayHigh) ?? numOrNull(priceObj.regularMarketDayHigh),
+            dayLow: numOrNull(sd.dayLow) ?? numOrNull(priceObj.regularMarketDayLow),
+            volume: numOrNull(sd.volume) ?? numOrNull(priceObj.regularMarketVolume),
+            averageVolume: numOrNull(sd.averageVolume) ?? numOrNull(sd.averageDailyVolume10Day),
+            bid: numOrNull(sd.bid),
+            bidSize: numOrNull(sd.bidSize),
+            ask: numOrNull(sd.ask),
+            askSize: numOrNull(sd.askSize),
+            analyst: buildAnalystConsensus(rt, fd),
+            fetchedAt: Date.now()
+          };
+
+          detailCache.set(sym, { data: detail, expiresAt: Date.now() + 8 * 60_000 });
+          return detail;
+        }
+      }
+    } catch {
+      // Automatically fall through to TradingView native CORS detail
+    }
+  }
+
+  return fetchDirectDetail(sym);
+}
+
+export async function searchRemoteSymbols(
+  query: string,
+  heldSymbols: ReadonlySet<string>
+): Promise<SearchSuggestion[]> {
+  const q = query.trim();
+  if (q.length < 1) return [];
+
+  if (shouldTryProxyEndpoint()) {
+    try {
+      const base = getApiBase();
+      const res = await fetch(`${base}/api/market/search?q=${encodeURIComponent(q)}`, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(5000)
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        const data = (await res.json()) as { quotes?: Array<Record<string, unknown>> };
+        const out: SearchSuggestion[] = [];
+        for (const item of data.quotes ?? []) {
+          const symbol = String(item.symbol || '').toUpperCase();
+          const qType = String(item.quoteType || '').toUpperCase();
+          if (!symbol || !['EQUITY', 'ETF', 'MUTUALFUND', 'ADR'].includes(qType)) continue;
+          const cat = CATALOG_BY_SYMBOL.get(symbol);
+          const exchange = String(item.exchDisp || item.exchange || cat?.exchange || '');
+          const country =
+            cat?.country ??
+            (symbol.endsWith('.TO') || symbol.endsWith('.V')
+              ? 'CA'
+              : symbol.endsWith('.L')
+              ? 'GB'
+              : symbol.endsWith('.AX')
+              ? 'AU'
+              : 'US');
+          const isTsx = symbol.endsWith('.TO') || symbol.endsWith('.V') || symbol.endsWith('.NE');
+          const currency = cat?.currency ?? (isTsx ? 'CAD' : 'USD');
+          out.push({
+            symbol,
+            name: String(item.longname || item.shortname || cat?.name || symbol),
+            sector: String(item.sectorDisp || item.sector || cat?.sector || (qType === 'ETF' ? 'ETF' : 'Equity')),
+            industry: String(item.industryDisp || item.industry || cat?.industry || qType),
+            country,
+            exchange,
+            currency,
+            isSp500: Boolean(cat?.isSp500),
+            isTsx: Boolean(cat?.isTsx) || isTsx,
+            isEtf: qType === 'ETF' || Boolean(cat?.isEtf),
+            dualSymbol: cat?.dualSymbol,
+            source: 'yahoo',
+            inPortfolio: heldSymbols.has(symbol)
+          });
+        }
+        return out;
+      }
+    } catch {
+      // Fall through to TradingView CORS search
+    }
+  }
+
+  return searchDirectSymbols(q, heldSymbols);
+}
+
+export interface LogoCandidate {
+  url: string;
+  fit: 'cover' | 'contain';
+  cors?: boolean;
+}
+
+/**
+ * Returns ordered high-coverage micro-logo CDN candidates for a stock ticker.
+ * Canadian TSX tickers (.TO, .V, .NE) never strip their suffix into colliding US tickers
+ * (e.g. T.TO resolves via TU / T.TO, never AT&T "T").
+ */
+export function getLogoCandidates(symbol: string): LogoCandidate[] {
+  const sym = symbol.trim().toUpperCase();
+  const cat = CATALOG_BY_SYMBOL.get(sym);
+  const hasExchangeSuffix = /\.(TO|V|NE|L|AX|PA|DE|HK|T)$/.test(sym);
+
+  if (hasExchangeSuffix) {
+    const out: LogoCandidate[] = [];
+    if (cat?.dualSymbol && !cat.dualSymbol.includes('.')) {
+      const dualDot = cat.dualSymbol.replace(/-/g, '.');
+      out.push({
+        url: `https://raw.githubusercontent.com/nvstly/icons/main/ticker_icons/${encodeURIComponent(dualDot)}.png`,
+        fit: 'contain',
+        cors: true
+      });
+    }
+    out.push({
+      url: `https://assets.parqet.com/logos/symbol/${encodeURIComponent(sym)}?format=png`,
+      fit: 'contain',
+      cors: false
+    });
+    out.push({
+      url: `https://financialmodelingprep.com/image-stock/${encodeURIComponent(sym)}.png`,
+      fit: 'contain',
+      cors: true
+    });
+    return out;
+  }
+
+  const dotSym = sym.replace(/-/g, '.');
+  return [
+    {
+      url: `https://raw.githubusercontent.com/nvstly/icons/main/ticker_icons/${encodeURIComponent(dotSym)}.png`,
+      fit: 'contain',
+      cors: true
+    },
+    {
+      url: `https://assets.parqet.com/logos/symbol/${encodeURIComponent(sym)}?format=png`,
+      fit: 'contain',
+      cors: false
+    },
+    {
+      url: `https://financialmodelingprep.com/image-stock/${encodeURIComponent(dotSym)}.png`,
+      fit: 'contain',
+      cors: true
+    }
+  ];
+}

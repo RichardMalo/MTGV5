@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>True Stock Tracker — Atelier Portfolio &amp; Market Valuation Tracker</title>
+    <meta
+      name="description"
+      content="An atelier-grade, private stock portfolio tracker. 500+ S&amp;P 500 stocks and Canadian TSX tickers with micro logos, industry-relative P/E valuation bubbles, live quotes, and interactive charts. 100% client-side."
+    />
+    <link rel="canonical" href="https://truemortgagemath.com/stocks/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="True Stock Tracker — Atelier Portfolio &amp; Market Valuation Tracker" />
+    <meta
+      property="og:description"
+      content="An atelier-grade, private stock portfolio tracker. 500+ S&amp;P 500 stocks and Canadian TSX tickers with micro logos, industry-relative P/E valuation bubbles, live quotes, and interactive charts. 100% client-side."
+    />
+    <meta property="og:url" content="https://truemortgagemath.com/stocks/" />
+    <meta property="og:image" content="https://truemortgagemath.com/assets/og-image.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="True Stock Tracker — Atelier Portfolio &amp; Market Valuation Tracker" />
+    <meta
+      name="twitter:description"
+      content="An atelier-grade, private stock portfolio tracker. 500+ S&amp;P 500 stocks and Canadian TSX tickers with micro logos, industry-relative P/E valuation bubbles, live quotes, and interactive charts. 100% client-side."
+    />
+    <meta name="twitter:image" content="https://truemortgagemath.com/assets/og-image.png" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#090b10" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ccced2" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/svg+xml" href="/stocks/favicon.svg" />
+    <link rel="manifest" href="/stocks/manifest.json" />
+    <script>
+      (function () {
+        var t = null;
+        try {
+          t =
+            localStorage.getItem('truemortgage:theme') ||
+            localStorage.getItem('truestock:theme') ||
+            localStorage.getItem('truewealth:theme');
+        } catch (e) {}
+        var lvl = null;
+        if (t === '1' || t === '2' || t === '3' || t === '4' || t === '5') {
+          lvl = t;
+        } else if (t === 'dark') {
+          lvl = '5';
+        } else if (t === 'light') {
+          lvl = '2';
+        } else {
+          var prefersDark = Boolean(
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+          );
+          lvl = prefersDark ? '5' : '2';
+        }
+        document.documentElement.setAttribute('data-theme-level', lvl);
+        document.documentElement.setAttribute('data-theme', Number(lvl) >= 4 ? 'dark' : 'light');
+        var layout = null;
+        try {
+          layout = localStorage.getItem('truemortgage:layout') || localStorage.getItem('truestock:layout');
+        } catch (e) {}
+        if (layout === 'wide') {
+          document.documentElement.setAttribute('data-layout', 'wide');
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="./src/styles/main.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="brand-switcher" id="brand-switcher">
+        <div class="brand" id="brand-trigger">
+          <button
+            id="btn-suite-menu"
+            class="brand-emblem brand-home-btn"
+            type="button"
+            title="Atelier Financial Suite — switch calculators"
+            aria-label="Open Atelier Financial Suite menu"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="suite-popover"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 19.5h18" opacity="0.4" />
+              <path d="M6.5 11v6" opacity="0.6" />
+              <rect x="4.75" y="12.5" width="3.5" height="3.2" rx="0.8" fill="currentColor" stroke="none" opacity="0.6" />
+              <path d="M12 7.5v8.2" opacity="0.8" />
+              <rect x="10.25" y="9.2" width="3.5" height="4.8" rx="0.8" fill="currentColor" stroke="none" opacity="0.8" />
+              <path d="M17.5 4.2v9.6" />
+              <rect x="15.75" y="5.8" width="3.5" height="6.2" rx="0.8" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+          <div class="brand-text">
+            <div class="brand-name-row">
+              <h1 class="brand-name">TRUE STOCK TRACKER</h1>
+              <svg class="brand-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </div>
+            <span class="brand-tag">ATELIER · ED. 1.0</span>
+          </div>
+        </div>
+
+        <div class="suite-popover" id="suite-popover" role="menu" aria-label="Atelier Financial Suite" hidden>
+          <div class="suite-popover-head">
+            <span class="suite-popover-eye">Atelier Suite</span>
+            <span class="suite-popover-badge">Auto-saved</span>
+          </div>
+          <div class="suite-list">
+            <a
+              class="suite-item"
+              id="link-suite-mortgage"
+              href="/"
+              role="menuitem"
+              data-suite-link="mortgage"
+            >
+              <span class="suite-item-icon suite-icon-mortgage" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 10.5L12 3l9 7.5" />
+                  <path d="M5 9.5V20a1 1 0 001 1h12a1 1 0 001-1V9.5" />
+                  <path d="M9 21V12h6v9" />
+                </svg>
+              </span>
+              <span class="suite-item-body">
+                <span class="suite-item-title">True Mortgage Math</span>
+                <span class="suite-item-desc">Payoff, renewal &amp; amortization</span>
+              </span>
+              <span class="suite-item-arrow" aria-hidden="true">→</span>
+            </a>
+
+            <a
+              class="suite-item"
+              id="link-suite-wealth"
+              href="/wealth/"
+              role="menuitem"
+              data-suite-link="wealth"
+            >
+              <span class="suite-item-icon suite-icon-wealth" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 19h18" opacity="0.45" />
+                  <path d="M4 16.5C8.5 15.8 11.5 13 15 8.8L19.5 4.5" />
+                  <polyline points="14.5 4.5 19.5 4.5 19.5 9.5" />
+                  <circle cx="12.5" cy="11.6" r="1.4" fill="currentColor" stroke="none" />
+                </svg>
+              </span>
+              <span class="suite-item-body">
+                <span class="suite-item-title">TrueWealth</span>
+                <span class="suite-item-desc">Compounding &amp; real wealth</span>
+              </span>
+              <span class="suite-item-arrow" aria-hidden="true">→</span>
+            </a>
+
+            <button type="button" class="suite-item is-current" role="menuitem" aria-current="page" data-suite-current="stocks">
+              <span class="suite-item-icon suite-icon-stocks" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 19.5h18" opacity="0.4" />
+                  <path d="M6.5 11v6" opacity="0.6" />
+                  <rect x="4.75" y="12.5" width="3.5" height="3.2" rx="0.8" fill="currentColor" stroke="none" opacity="0.6" />
+                  <path d="M12 7.5v8.2" opacity="0.8" />
+                  <rect x="10.25" y="9.2" width="3.5" height="4.8" rx="0.8" fill="currentColor" stroke="none" opacity="0.8" />
+                  <path d="M17.5 4.2v9.6" />
+                  <rect x="15.75" y="5.8" width="3.5" height="6.2" rx="0.8" fill="currentColor" stroke="none" />
+                </svg>
+              </span>
+              <span class="suite-item-body">
+                <span class="suite-item-title">True Stock Tracker</span>
+                <span class="suite-item-desc">Live holdings, P/E &amp; charts</span>
+              </span>
+              <span class="suite-item-pill">Current</span>
+            </button>
+          </div>
+          <p class="suite-popover-foot">Your stock holdings stay saved privately on this device when you switch.</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-refresh-header" class="btn-header btn-refresh" type="button" title="Refresh live stock prices now" aria-label="Refresh prices">
+          <svg class="icon-refresh" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10" />
+            <polyline points="1 20 1 14 7 14" />
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+          </svg>
+          <span class="btn-text">Refresh</span>
+        </button>
+
+        <button id="btn-share" class="btn-header" type="button" title="Share portfolio link or summary" aria-label="Share portfolio">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+            <polyline points="16 6 12 2 8 6" />
+            <line x1="12" y1="2" x2="12" y2="15" />
+          </svg>
+          <span class="btn-text">Share</span>
+        </button>
+
+        <div class="theme-control" id="theme-control">
+          <button
+            id="btn-theme"
+            class="btn-header icon-only"
+            type="button"
+            title="Select luminance tone (1–5)"
+            aria-label="Select luminance tone"
+            aria-haspopup="true"
+            aria-expanded="false"
+            aria-controls="theme-popover"
+          >
+            <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="5" />
+              <line x1="12" y1="1" x2="12" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="23" />
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+              <line x1="1" y1="12" x2="3" y2="12" />
+              <line x1="21" y1="12" x2="23" y2="12" />
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+            </svg>
+            <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+          </button>
+          <div class="theme-popover" id="theme-popover" role="region" aria-label="Luminance tone selector" hidden>
+            <div class="theme-popover-head">
+              <span class="theme-popover-eye">Luminance</span>
+              <span class="theme-popover-active" id="theme-popover-label">2 · Pietra</span>
+            </div>
+            <div class="theme-scale" id="theme-scale" role="radiogroup" aria-label="Light to dark scale (1 to 5)">
+              <span class="theme-scale-rail" aria-hidden="true"></span>
+              <button type="button" class="theme-dot" data-theme-opt="1" data-tone-name="Alabaster" role="radio" aria-checked="false" aria-label="Scale 1: Alabaster" title="1 · Alabaster">
+                <span class="theme-swatch swatch-tone-1" aria-hidden="true"></span>
+                <span class="theme-num">1</span>
+              </button>
+              <button type="button" class="theme-dot" data-theme-opt="2" data-tone-name="Pietra" role="radio" aria-checked="false" aria-label="Scale 2: Pietra" title="2 · Pietra">
+                <span class="theme-swatch swatch-tone-2" aria-hidden="true"></span>
+                <span class="theme-num">2</span>
+              </button>
+              <button type="button" class="theme-dot" data-theme-opt="3" data-tone-name="Argilla" role="radio" aria-checked="false" aria-label="Scale 3: Argilla" title="3 · Argilla">
+                <span class="theme-swatch swatch-tone-3" aria-hidden="true"></span>
+                <span class="theme-num">3</span>
+              </button>
+              <button type="button" class="theme-dot" data-theme-opt="4" data-tone-name="Graphite" role="radio" aria-checked="false" aria-label="Scale 4: Graphite" title="4 · Graphite">
+                <span class="theme-swatch swatch-tone-4" aria-hidden="true"></span>
+                <span class="theme-num">4</span>
+              </button>
+              <button type="button" class="theme-dot" data-theme-opt="5" data-tone-name="Obsidian" role="radio" aria-checked="false" aria-label="Scale 5: Obsidian" title="5 · Obsidian">
+                <span class="theme-swatch swatch-tone-5" aria-hidden="true"></span>
+                <span class="theme-num">5</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <button
+          id="btn-layout-wide"
+          class="btn-header icon-only btn-layout-wide"
+          type="button"
+          title="Switch to wide studio layout"
+          aria-label="Switch to wide studio layout"
+          aria-pressed="false"
+        >
+          <svg class="icon-wide-expand" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <polyline points="9 9 6 12 9 15" />
+            <polyline points="15 9 18 12 15 15" />
+            <line x1="6" y1="12" x2="18" y2="12" />
+          </svg>
+          <svg class="icon-wide-compress" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <polyline points="7 9 10 12 7 15" />
+            <polyline points="17 9 14 12 17 15" />
+            <line x1="5" y1="12" x2="10" y2="12" />
+            <line x1="14" y1="12" x2="19" y2="12" />
+          </svg>
+        </button>
+
+        <button id="btn-print" class="btn-header icon-only" type="button" title="Print executive portfolio statement" aria-label="Print statement">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 6 2 18 2 18 9" />
+            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+            <rect x="6" y="14" width="12" height="8" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ================= ATELIER SCREEN NAV & LIVE FEED BAR ================= -->
+    <div class="workspace-bar">
+      <nav class="screen-tabs" role="tablist" aria-label="True Stock Tracker screens">
+        <button
+          type="button"
+          class="screen-tab active"
+          id="tab-screen-portfolio"
+          role="tab"
+          aria-selected="true"
+          aria-controls="screen-portfolio"
+          data-screen="portfolio"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+          <span>Portfolio</span>
+          <span class="screen-tab-badge" id="tab-count-badge">0</span>
+        </button>
+
+        <button
+          type="button"
+          class="screen-tab"
+          id="tab-screen-manage"
+          role="tab"
+          aria-selected="false"
+          aria-controls="screen-manage"
+          data-screen="manage"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <line x1="12" y1="8" x2="12" y2="16" />
+            <line x1="8" y1="12" x2="16" y2="12" />
+          </svg>
+          <span>Add / Subtract Stocks</span>
+        </button>
+      </nav>
+
+      <div class="feed-bar" id="feed-bar">
+        <div class="feed-status" id="feed-status" title="Live market quote status">
+          <span class="feed-dot" id="feed-dot" aria-hidden="true"></span>
+          <span class="feed-text" id="feed-text">Connecting to Yahoo Finance…</span>
+        </div>
+
+        <label class="auto-refresh-toggle" for="toggle-auto-refresh" title="Automatically refresh stock prices every 30 seconds">
+          <span class="auto-refresh-label">Auto 30s</span>
+          <span class="auto-refresh-countdown" id="auto-refresh-countdown" aria-hidden="true">30s</span>
+          <input type="checkbox" id="toggle-auto-refresh" role="switch" aria-label="Auto-refresh prices every 30 seconds" checked />
+          <span class="atelier-switch-track atelier-switch-sm" aria-hidden="true">
+            <span class="atelier-switch-thumb"></span>
+          </span>
+        </label>
+      </div>
+    </div>
+
+    <main class="shell">
+      <div id="sr-summary" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+      <!-- ================= CONTINUOUSLY SAVABLE PORTFOLIO TABS BAR ================= -->
+      <section class="portfolio-tabs-bar" id="portfolio-tabs-bar" aria-label="Saved stock portfolios">
+        <div class="portfolio-tabs-main">
+          <div class="portfolio-tabs-head">
+            <span class="portfolio-tabs-eye">Portfolios</span>
+            <span class="autosave-pill" id="tab-save-indicator" title="All portfolio tabs auto-save continuously in this browser">
+              <span class="autosave-dot" aria-hidden="true"></span>
+              <span class="autosave-text" id="tab-save-text">Auto-saved</span>
+            </span>
+          </div>
+
+          <div class="portfolio-tabs-strip" id="portfolio-tabs-list" role="tablist" aria-label="Portfolio tabs"></div>
+
+          <div class="portfolio-tab-actions">
+            <button
+              type="button"
+              class="ptab-action-btn"
+              id="btn-tab-rename"
+              title="Rename active portfolio tab"
+              aria-label="Rename active portfolio tab"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="ptab-action-btn"
+              id="btn-tab-duplicate"
+              title="Duplicate active portfolio to a new tab"
+              aria-label="Duplicate active portfolio to a new tab"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="ptab-action-btn is-danger"
+              id="btn-tab-delete"
+              title="Delete active portfolio tab"
+              aria-label="Delete active portfolio tab"
+              hidden
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="3 6 5 6 21 6" />
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                <path d="M10 11v6" />
+                <path d="M14 11v6" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="ptab-share-btn"
+              id="btn-tab-share"
+              title="Share this portfolio via link or text summary"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                <polyline points="16 6 12 2 8 6" />
+                <line x1="12" y1="2" x2="12" y2="15" />
+              </svg>
+              <span>Share</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Inline Rename Bar -->
+        <form class="ptab-inline-bar" id="tab-rename-row" hidden>
+          <label class="ptab-inline-label" for="in-tab-rename" id="label-tab-rename">Rename Tab 1</label>
+          <div class="input-wrap compact-wrap grow">
+            <input
+              id="in-tab-rename"
+              type="text"
+              maxlength="32"
+              placeholder="Optional name (leave blank for 1, 2, 3…)"
+              autocomplete="off"
+            />
+          </div>
+          <div class="ptab-inline-actions">
+            <button type="submit" class="btn-accent-sm">Save</button>
+            <button type="button" class="btn-subtle" id="btn-tab-rename-cancel">Cancel</button>
+          </div>
+        </form>
+
+        <!-- Inline Delete Confirm Bar -->
+        <div class="ptab-inline-bar is-danger" id="tab-delete-row" hidden>
+          <span class="ptab-inline-label" id="tab-delete-prompt">Delete Portfolio 2?</span>
+          <div class="ptab-inline-actions">
+            <button type="button" class="btn-danger-sm" id="btn-tab-delete-confirm">Delete Tab</button>
+            <button type="button" class="btn-subtle" id="btn-tab-delete-cancel">Cancel</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= SHARED PORTFOLIO PREVIEW BANNER ================= -->
+      <section class="shared-banner" id="shared-preview-banner" aria-label="Shared portfolio preview" hidden>
+        <div class="shared-banner-top">
+          <div class="shared-banner-copy">
+            <div class="shared-banner-badges">
+              <span class="shared-badge">Shared Link</span>
+              <span class="shared-privacy-badge" id="shared-privacy-badge" hidden>Cost Basis Hidden</span>
+            </div>
+            <div class="shared-banner-title" id="shared-banner-title">Shared Portfolio</div>
+            <div class="shared-banner-sub" id="shared-banner-sub">
+              Previewing a shared portfolio. Your saved tabs remain untouched until you save it.
+            </div>
+          </div>
+          <div class="shared-banner-actions">
+            <button type="button" class="btn-accent-sm" id="btn-shared-save">+ Save to New Tab</button>
+            <button type="button" class="btn-subtle" id="btn-shared-dismiss">Exit Preview</button>
+          </div>
+        </div>
+        <div class="shared-preview-tabs" id="shared-preview-tabs" hidden></div>
+      </section>
+
+      <!-- =================================================================
+           SCREEN 1: PORTFOLIO TRACKER & EXPANDABLE STOCK INTELLIGENCE
+           ================================================================= -->
+      <section class="screen-view" id="screen-portfolio" role="tabpanel" aria-labelledby="tab-screen-portfolio">
+        <!-- Executive Summary Band: Obsidian Hero + 3 Couture Metric Cards -->
+        <div class="summary-band">
+          <div class="card hero">
+            <div class="hero-top">
+              <div class="hero-label">MARKET VALUE OF INVESTMENTS</div>
+              <div class="hero-top-actions">
+                <div class="hero-currency-switch" role="radiogroup" aria-label="Portfolio total display currency">
+                  <button type="button" class="hero-cur-btn active" data-display-cur="USD" role="radio" aria-checked="true">USD</button>
+                  <button type="button" class="hero-cur-btn" data-display-cur="CAD" role="radio" aria-checked="false">CAD</button>
+                </div>
+                <button type="button" class="hero-cta-pill" id="btn-hero-manage">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                  <span>Add / Subtract</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="hero-amount">
+              <span id="out-market-value">$0.00</span>
+              <span class="hero-freq" id="out-currency-tag">USD</span>
+            </div>
+
+            <div class="hero-sub" id="out-hero-sub">Add stocks from the S&amp;P 500, TSX (Canada), or any North American exchange to track live value.</div>
+
+            <div class="hero-meta-bar" id="hero-meta-bar">
+              <span class="hero-pill" id="out-day-pill">Today $0.00 (0.00%)</span>
+              <span class="hero-pill hero-pill-subtle" id="out-holdings-pill">0 Holdings</span>
+              <span class="hero-pill hero-pill-subtle" id="out-fx-pill" hidden>FX 1 USD = 1.40 CAD</span>
+            </div>
+            <div class="hero-print-meta" id="out-print-meta"></div>
+          </div>
+
+          <div class="stats">
+            <div class="card stat">
+              <div class="stat-label">Book Cost of Investments</div>
+              <div class="stat-value" id="out-book-cost">$0.00</div>
+              <div class="stat-foot" id="out-book-cost-sub">Total capital invested</div>
+            </div>
+
+            <div class="card stat">
+              <div class="stat-label">Gain / Loss Unrealized</div>
+              <div class="stat-value" id="out-unrealized-gl">$0.00</div>
+              <div class="stat-foot" id="out-unrealized-pct">0.00% total return</div>
+            </div>
+
+            <div class="card stat">
+              <div class="stat-label-row">
+                <span class="stat-label">Portfolio P/E</span>
+                <span class="stat-pe-slot" id="out-portfolio-pe-bubble"></span>
+              </div>
+              <div class="stat-value" id="out-div-yield">—</div>
+              <div class="stat-foot" id="out-portfolio-pe-sub">Earnings-weighted vs S&amp;P 500</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sector Allocation Ribbon -->
+        <div class="card allocation-card" id="allocation-card" hidden>
+          <div class="allocation-head">
+            <div class="allocation-title-group">
+              <span class="allocation-eye">Portfolio Architecture</span>
+              <span class="allocation-sub" id="allocation-sub">Click any sector to filter</span>
+            </div>
+            <button type="button" class="btn-clear-filter" id="btn-clear-sector" hidden>Show all sectors</button>
+          </div>
+          <div class="allocation-bar" id="allocation-bar" role="img" aria-label="Sector allocation breakdown"></div>
+          <div class="allocation-legend" id="allocation-legend"></div>
+        </div>
+
+        <!-- Holdings Ledger & Expandable Chart Rows -->
+        <div class="card holdings-card" id="holdings-card">
+          <div class="holdings-toolbar">
+            <div class="holdings-toolbar-left">
+              <div class="holdings-search-wrap">
+                <svg class="search-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input
+                  id="in-portfolio-filter"
+                  type="search"
+                  placeholder="Filter holdings by ticker, company, or sector…"
+                  aria-label="Filter holdings"
+                  autocomplete="off"
+                />
+              </div>
+
+              <div class="pe-legend" title="P/E bubbles are colored dynamically relative to each stock's industry average P/E">
+                <span class="pe-legend-label">P/E<span class="pe-legend-ext"> vs Industry</span>:</span>
+                <span class="pe-swatch pe-swatch-low">Low</span>
+                <span class="pe-swatch pe-swatch-avg">Avg</span>
+                <span class="pe-swatch pe-swatch-high">High</span>
+              </div>
+            </div>
+
+            <div class="holdings-toolbar-right">
+              <button type="button" class="btn-subtle" id="btn-csv" title="Export portfolio ledger as CSV">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span>CSV</span>
+              </button>
+              <button type="button" class="btn-accent-sm" id="btn-table-add">
+                <span>+ Add / Edit</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="holdings-table-wrap" id="holdings-table-wrap">
+            <div class="mobile-sort-bar" id="mobile-sort-bar" aria-label="Sort holdings">
+              <span class="mobile-sort-count" id="mobile-sort-count">0 Holdings</span>
+              <div class="mobile-sort-controls">
+                <span class="mobile-sort-label" id="mobile-sort-label">Sort</span>
+                <div class="mobile-sort-menu-wrap" id="mobile-sort-menu-wrap">
+                  <button
+                    type="button"
+                    id="btn-mobile-sort"
+                    class="mobile-sort-trigger"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    aria-controls="mobile-sort-popover"
+                    aria-labelledby="mobile-sort-label mobile-sort-current"
+                  >
+                    <span id="mobile-sort-current">Mkt Value</span>
+                    <svg class="mobile-sort-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  </button>
+                  <div class="mobile-sort-popover" id="mobile-sort-popover" role="menu" aria-label="Sort holdings by" hidden>
+                    <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="true" data-mobile-sort="marketValue"><span>Mkt Value</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
+                    <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="gainLoss"><span>Gain / Loss</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
+                    <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="gainLossPct"><span>Return %</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
+                    <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="price"><span>Price</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
+                    <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="pe"><span>P/E Ratio</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
+                    <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="weight"><span>% Portfolio</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
+                    <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="shares"><span>Quantity</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
+                    <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="avgCost"><span>Avg Cost</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
+                    <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="bookCost"><span>Book Cost</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
+                    <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="symbol"><span>Name (A–Z)</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  id="btn-mobile-sort-dir"
+                  class="mobile-sort-dir-btn"
+                  aria-label="Toggle sort direction"
+                  title="Toggle ascending or descending sort"
+                >
+                  <span id="mobile-sort-dir-icon" aria-hidden="true">▼</span>
+                </button>
+              </div>
+            </div>
+            <table class="holdings-table" id="holdings-table">
+              <thead>
+                <tr>
+                  <th class="col-name">
+                    <button type="button" class="sort-btn" data-sort="symbol">Name <span class="sort-arrow" aria-hidden="true"></span></button>
+                  </th>
+                  <th class="col-pe">
+                    <button type="button" class="sort-btn" data-sort="pe">P/E Ratio <span class="sort-arrow" aria-hidden="true"></span></button>
+                  </th>
+                  <th class="col-qty num">
+                    <button type="button" class="sort-btn" data-sort="shares">Quantity <span class="sort-arrow" aria-hidden="true"></span></button>
+                  </th>
+                  <th class="col-price num">
+                    <button type="button" class="sort-btn" data-sort="price">Price <span class="sort-arrow" aria-hidden="true"></span></button>
+                  </th>
+                  <th class="col-avg num hide-sm">
+                    <button type="button" class="sort-btn" data-sort="avgCost">Avg Cost <span class="sort-arrow" aria-hidden="true"></span></button>
+                  </th>
+                  <th class="col-mkt num">
+                    <button type="button" class="sort-btn" data-sort="marketValue">Mkt Value <span class="sort-arrow" aria-hidden="true"></span></button>
+                  </th>
+                  <th class="col-book num hide-md">
+                    <button type="button" class="sort-btn" data-sort="bookCost">Book Cost <span class="sort-arrow" aria-hidden="true"></span></button>
+                  </th>
+                  <th class="col-gl num">
+                    <button type="button" class="sort-btn" data-sort="gainLoss">Gain/Loss <span class="sort-arrow" aria-hidden="true"></span></button>
+                  </th>
+                  <th class="col-weight num hide-sm">
+                    <button type="button" class="sort-btn" data-sort="weight">% Portfolio <span class="sort-arrow" aria-hidden="true"></span></button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="holdings-tbody"></tbody>
+            </table>
+          </div>
+
+          <!-- Empty State -->
+          <div class="empty-atelier" id="empty-state" hidden>
+            <div class="empty-emblem" aria-hidden="true">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 19.5h18" opacity="0.4" />
+                <polyline points="4 14 9.5 9.5 13.5 12 20 5.5" />
+                <polyline points="15.5 5.5 20 5.5 20 10" />
+              </svg>
+            </div>
+            <h2 class="empty-title">Your Portfolio Atelier is Ready</h2>
+            <p class="empty-desc">
+              Start by adding any US (S&amp;P 500, NASDAQ, NYSE) or Canadian (S&amp;P/TSX 60, .TO, dual-listed) stock or ETF. Every stock name, asset type, share count, and average cost you enter is automatically remembered privately on this device.
+            </p>
+            <div class="empty-actions">
+              <button type="button" class="btn-primary" id="btn-empty-add">+ Add Your First Stock</button>
+              <button type="button" class="btn-secondary" id="btn-empty-sample">Load Sample Portfolio</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           SCREEN 2: ADD / SUBTRACT STOCKS — DEDICATED POSITION COMPOSER
+           ================================================================= -->
+      <section class="screen-view" id="screen-manage" role="tabpanel" aria-labelledby="tab-screen-manage" hidden>
+        <div class="manage-grid">
+          <!-- Left: Autocomplete Search & Add/Subtract Composer -->
+          <div class="card composer-card">
+            <div class="composer-head">
+              <div>
+                <div class="composer-eye">Position Composer</div>
+                <h2 class="composer-title">Add or Subtract Stocks</h2>
+              </div>
+              <span class="catalog-pill" id="catalog-count-pill">503+ S&amp;P 500 · Global</span>
+            </div>
+
+            <!-- Instant Pre-Fill Autocomplete Search -->
+            <div class="field autocomplete-field">
+              <label for="in-stock-search">Stock Ticker or Company Name</label>
+              <div class="autocomplete-shell" id="autocomplete-shell">
+                <div class="input-wrap search-input-wrap">
+                  <span class="prefix" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="11" cy="11" r="8" />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                  </span>
+                  <input
+                    id="in-stock-search"
+                    type="text"
+                    placeholder="Type US or Canadian ticker/name (e.g. AAPL, TU, T.TO, Telus, RY.TO, VFV.TO)…"
+                    autocomplete="off"
+                    spellcheck="false"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded="false"
+                    aria-controls="autocomplete-list"
+                    aria-activedescendant=""
+                  />
+                  <button type="button" class="input-clear-btn" id="btn-search-clear" title="Clear search" aria-label="Clear search" hidden>×</button>
+                </div>
+                <div class="prefill-hint" id="prefill-hint" hidden>
+                  <span>Pre-fill: <strong id="prefill-hint-text"></strong></span>
+                  <kbd>Tab</kbd>
+                </div>
+                <div class="autocomplete-dropdown" id="autocomplete-list" role="listbox" aria-label="Matching stocks" hidden></div>
+              </div>
+
+              <div class="quick-pills" role="group" aria-label="Popular North American quick picks">
+                <span class="quick-pill-label">US &amp; CA</span>
+                <button type="button" class="micro-pill" data-quick-sym="AAPL">AAPL</button>
+                <button type="button" class="micro-pill" data-quick-sym="NVDA">NVDA</button>
+                <button type="button" class="micro-pill" data-quick-sym="GOOGL">GOOGL</button>
+                <button type="button" class="micro-pill" data-quick-sym="VOO">VOO</button>
+                <button type="button" class="micro-pill" data-quick-sym="RY.TO">RY.TO</button>
+                <button type="button" class="micro-pill" data-quick-sym="T.TO">T.TO</button>
+                <button type="button" class="micro-pill" data-quick-sym="TU">TU</button>
+                <button type="button" class="micro-pill" data-quick-sym="SHOP.TO">SHOP.TO</button>
+                <button type="button" class="micro-pill" data-quick-sym="VFV.TO">VFV.TO</button>
+                <button type="button" class="micro-pill" data-quick-sym="XEQT.TO">XEQT.TO</button>
+              </div>
+            </div>
+
+            <!-- Selected Stock Live Preview Card -->
+            <div class="selected-stock-banner" id="selected-stock-banner" hidden>
+              <div class="selected-stock-left">
+                <div class="selected-logo-slot" id="selected-logo-slot"></div>
+                <div class="selected-stock-meta">
+                  <div class="selected-stock-sym-row">
+                    <span class="selected-flag" id="selected-flag"></span>
+                    <strong class="selected-symbol" id="selected-symbol">AAPL</strong>
+                    <span class="selected-pe-slot" id="selected-pe-slot"></span>
+                  </div>
+                  <div class="selected-name" id="selected-name">Apple Inc.</div>
+                  <div class="selected-sector" id="selected-sector">Information Technology · Technology Hardware</div>
+                </div>
+              </div>
+              <div class="selected-stock-right">
+                <div class="selected-price" id="selected-price">—</div>
+                <div class="selected-change" id="selected-change">Fetching live quote…</div>
+              </div>
+            </div>
+
+            <div class="existing-holding-note" id="existing-holding-note" hidden></div>
+
+            <!-- Mode Switch: Add / Subtract / Set -->
+            <form id="position-form" class="composer-form" autocomplete="off" novalidate>
+              <div class="field">
+                <label>Position Adjustment</label>
+                <div class="segmented segmented-3" role="radiogroup" aria-label="Position adjustment mode">
+                  <button type="button" class="seg-btn active" data-pos-mode="add" role="radio" aria-checked="true">+ Add Shares</button>
+                  <button type="button" class="seg-btn" data-pos-mode="subtract" role="radio" aria-checked="false">− Subtract</button>
+                  <button type="button" class="seg-btn" data-pos-mode="set" role="radio" aria-checked="false">Set Exact</button>
+                </div>
+              </div>
+
+              <!-- Shares Quantity -->
+              <div class="field">
+                <div class="field-header">
+                  <label for="in-shares" id="label-shares">Shares to add</label>
+                  <span class="horizon-tag" id="shares-hint">Fractional shares supported</span>
+                </div>
+                <div class="input-wrap">
+                  <input id="in-shares" type="text" inputmode="decimal" placeholder="e.g. 25" />
+                  <span class="suffix">shares</span>
+                </div>
+                <div class="quick-pills" id="shares-quick-pills" role="group" aria-label="Quick share quantities"></div>
+              </div>
+
+              <!-- Cost Basis Entry (hidden when subtracting) -->
+              <div class="field" id="cost-field-group">
+                <div class="field-header">
+                  <label for="in-cost" id="label-cost">Average cost per share <span class="opt-tag">(optional)</span></label>
+                  <div class="cost-header-actions">
+                    <button type="button" class="inline-text-btn" id="btn-cost-mode-toggle" title="Switch between Avg Cost per Share and Total Book Cost">Enter total $</button>
+                    <span class="dot-sep" aria-hidden="true">·</span>
+                    <button type="button" class="inline-text-btn" id="btn-fill-live-price" title="Fill with current live market price">Use live price</button>
+                  </div>
+                </div>
+                <div class="input-wrap">
+                  <span class="prefix">$</span>
+                  <input id="in-cost" type="text" inputmode="decimal" placeholder="e.g. 220.50 (or leave blank)" />
+                </div>
+              </div>
+
+              <!-- Resulting Position Preview -->
+              <div class="composer-preview" id="composer-preview" hidden>
+                <div class="preview-item">
+                  <span class="preview-label">Resulting Qty</span>
+                  <strong class="preview-val" id="prev-qty">—</strong>
+                </div>
+                <div class="preview-item">
+                  <span class="preview-label">Avg Cost</span>
+                  <strong class="preview-val" id="prev-avg">—</strong>
+                </div>
+                <div class="preview-item">
+                  <span class="preview-label">Est. Market Value</span>
+                  <strong class="preview-val" id="prev-val">—</strong>
+                </div>
+              </div>
+
+              <div class="composer-submit-row">
+                <button type="submit" class="btn-primary composer-submit" id="btn-submit-position" disabled>
+                  Select a Stock Above
+                </button>
+                <button type="button" class="btn-secondary" id="btn-back-portfolio">
+                  View Portfolio →
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Right: Active Holdings Quick-Adjust Desk -->
+          <div class="card desk-card">
+            <div class="desk-head">
+              <div>
+                <div class="composer-eye">Active Holdings Desk</div>
+                <h2 class="composer-title">
+                  Your Tracked Positions
+                  <span class="desk-count" id="desk-count">0</span>
+                </h2>
+              </div>
+              <div class="desk-total-pill" id="desk-total-pill">$0.00</div>
+            </div>
+
+            <div class="desk-list" id="desk-list"></div>
+
+            <div class="desk-footer">
+              <div class="desk-footer-left">
+                <button type="button" class="btn-subtle" id="btn-load-sample">Load Sample Portfolio</button>
+                <button type="button" class="btn-subtle btn-danger-subtle" id="btn-clear-all">Clear All</button>
+              </div>
+              <button type="button" class="btn-subtle" id="btn-open-settings" title="Configure optional market proxy URL for static deployments">
+                Data Source
+              </button>
+            </div>
+
+            <!-- Collapsible Data Source Config (for static GitHub Pages / Cloudflare Worker integration) -->
+            <div class="datasource-drawer" id="datasource-drawer" hidden>
+              <div class="datasource-head">
+                <span class="datasource-title">Market Data Endpoint (Optional)</span>
+                <button type="button" class="inline-text-btn" id="btn-close-settings">Close</button>
+              </div>
+              <p class="datasource-desc">
+                In local development, Yahoo Finance is proxied automatically at <code>/api/market</code>.
+                On static hosting, direct browser feeds work automatically — or paste your own custom proxy URL below.
+              </p>
+              <div class="datasource-row">
+                <div class="input-wrap compact-wrap grow">
+                  <input id="in-api-base" type="url" placeholder="https://your-yahoo-proxy.workers.dev (blank = local proxy)" />
+                </div>
+                <button type="button" class="btn-accent-sm" id="btn-save-api-base">Save</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="disclaimer">
+        <p>
+          For informational &amp; personal portfolio tracking only — no order execution or brokerage functionality.
+          Live quotes, fundamentals, and historical prices are retrieved from Yahoo Finance; industry P/E bubbles reflect rough GICS sector/sub-industry averages.
+          All holdings are stored 100% locally in your browser with zero accounts, tracking, or cloud storage.
+        </p>
+      </footer>
+    </main>
+
+    <!-- ================= ATELIER SHARE PORTFOLIO MODAL ================= -->
+    <div class="share-modal-backdrop" id="share-modal-backdrop" hidden>
+      <div
+        class="share-modal"
+        id="share-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="share-modal-title"
+      >
+        <div class="share-modal-head">
+          <div>
+            <div class="composer-eye">Share Portfolio</div>
+            <h2 class="share-modal-title" id="share-modal-title">Portfolio 1</h2>
+          </div>
+          <button
+            type="button"
+            class="desk-icon-btn"
+            id="btn-share-close"
+            aria-label="Close share dialog"
+            title="Close"
+          >
+            ×
+          </button>
+        </div>
+
+        <div class="share-modal-body">
+          <!-- Scope Switcher (only visible when >1 non-empty tab exists) -->
+          <div class="field" id="share-scope-field" hidden>
+            <label>What to share</label>
+            <div class="segmented segmented-2" role="radiogroup" aria-label="Share scope">
+              <button type="button" class="seg-btn active" data-share-scope="current" role="radio" aria-checked="true" id="btn-share-scope-current">
+                Active Tab
+              </button>
+              <button type="button" class="seg-btn" data-share-scope="all" role="radio" aria-checked="false" id="btn-share-scope-all">
+                All Saved Tabs
+              </button>
+            </div>
+          </div>
+
+          <!-- Privacy Controls -->
+          <div class="field">
+            <label>Privacy level</label>
+            <div class="segmented segmented-3" role="radiogroup" aria-label="Share privacy mode">
+              <button type="button" class="seg-btn active" data-share-privacy="full" role="radio" aria-checked="true">
+                Full Details
+              </button>
+              <button type="button" class="seg-btn" data-share-privacy="noCost" role="radio" aria-checked="false">
+                Hide Cost
+              </button>
+              <button type="button" class="seg-btn" data-share-privacy="tickersOnly" role="radio" aria-checked="false">
+                Tickers Only
+              </button>
+            </div>
+            <div class="share-privacy-desc" id="share-privacy-desc">
+              Shares tickers, share counts, and average cost basis so recipients see live value and returns.
+            </div>
+          </div>
+
+          <!-- Shareable URL Field -->
+          <div class="field">
+            <label for="in-share-url">Private shareable link</label>
+            <div class="share-url-row">
+              <div class="input-wrap compact-wrap grow">
+                <input id="in-share-url" type="text" readonly aria-label="Shareable portfolio URL" />
+              </div>
+              <button type="button" class="btn-accent-sm share-copy-btn" id="btn-share-copy-link">
+                Copy Link
+              </button>
+            </div>
+            <div class="share-url-meta" id="share-url-meta">
+              100% client-side link — opens with live quotes and never overwrites the recipient's saved tabs.
+            </div>
+          </div>
+
+          <!-- Quick Share Actions -->
+          <div class="share-actions-row">
+            <button type="button" class="btn-primary share-action-grow" id="btn-share-native" hidden>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                <polyline points="16 6 12 2 8 6" />
+                <line x1="12" y1="2" x2="12" y2="15" />
+              </svg>
+              <span>Share via Device…</span>
+            </button>
+            <button type="button" class="btn-secondary share-action-grow" id="btn-share-copy-text">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              <span>Copy Summary Text</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Toast Notification -->
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

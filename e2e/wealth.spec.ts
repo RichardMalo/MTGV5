@@ -325,7 +325,7 @@ test.describe('TrueWealth Atelier E2E Smoke Suite', () => {
     await page.locator('#suite-popover').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const mtgPopover = (await page.locator('#suite-popover').boundingBox())!;
     const mtgTitles = await page.locator('#suite-popover .suite-item-title').allTextContents();
-    expect(mtgTitles).toEqual(['True Mortgage Math', 'TrueWealth']);
+    expect(mtgTitles).toEqual(['True Mortgage Math', 'TrueWealth', 'True Stock Tracker']);
 
     // Switch live to Wealth via Suite popover -> luminance tone 3 persists with zero flash
     await Promise.all([page.waitForURL('**/wealth/**'), page.click('#link-suite-wealth')]);
@@ -356,7 +356,7 @@ test.describe('TrueWealth Atelier E2E Smoke Suite', () => {
     await page.locator('#suite-popover').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const wltPopover = (await page.locator('#suite-popover').boundingBox())!;
     const wltTitles = await page.locator('#suite-popover .suite-item-title').allTextContents();
-    expect(wltTitles).toEqual(['True Mortgage Math', 'TrueWealth']);
+    expect(wltTitles).toEqual(['True Mortgage Math', 'TrueWealth', 'True Stock Tracker']);
     expect(Math.abs(wltPopover.x - mtgPopover.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(wltPopover.y - mtgPopover.y)).toBeLessThanOrEqual(1);
     expect(Math.abs(wltPopover.width - mtgPopover.width)).toBeLessThanOrEqual(1);

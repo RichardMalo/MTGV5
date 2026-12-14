@@ -1,0 +1,19 @@
+{
+  "name": "True Stock Tracker — Atelier Portfolio & Market Valuation Tracker",
+  "short_name": "TrueStock",
+  "description": "An atelier-grade, private stock portfolio tracker with S&P 500 & TSX coverage, live quotes, industry-relative P/E valuation, and interactive charts. 100% client-side.",
+  "id": "/stocks/",
+  "start_url": "/stocks/",
+  "scope": "/stocks/",
+  "display": "standalone",
+  "background_color": "#090b10",
+  "theme_color": "#090b10",
+  "icons": [
+    {
+      "src": "/stocks/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

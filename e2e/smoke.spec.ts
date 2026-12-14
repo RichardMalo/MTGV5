@@ -873,6 +873,9 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     expect(homeBtnColor).toBe(menuHouseColor);
     await expect(wealthLink).toHaveAttribute('href', '/wealth/');
     await expect(wealthLink).not.toHaveAttribute('target', '_blank');
+    const stocksLink = page.locator('#link-suite-stocks');
+    await expect(stocksLink).toHaveAttribute('href', '/stocks/');
+    await expect(stocksLink).not.toHaveAttribute('target', '_blank');
 
     // Opening Theme popover cleanly closes Suite popover
     await page.click('#btn-theme');

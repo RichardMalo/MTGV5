@@ -1,0 +1,382 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computePortfolioSummary,
+  createPortfolioTab,
+  decodePortfolioHash,
+  decodeSharedHash,
+  deserializeHoldings,
+  deserializeWorkspace,
+  encodePortfolioHash,
+  encodeWorkspaceHash,
+  exportPortfolioCsv,
+  formatPortfolioShareText,
+  mutateHoldings,
+  serializeHoldings,
+  serializeWorkspace
+} from '../../stocks/src/core/portfolio.js';
+import type { PortfolioHolding, PortfolioWorkspace, StockQuote } from '../../stocks/src/core/types.js';
+
+function makeQuote(
+  symbol: string,
+  price: number,
+  trailingPE: number | null,
+  dayChange = 1,
+  currency = 'USD'
+): StockQuote {
+  return {
+    symbol,
+    name: symbol,
+    exchange: currency === 'CAD' ? 'Toronto' : 'NASDAQ',
+    currency,
+    price,
+    previousClose: price - dayChange,
+    open: price - dayChange,
+    dayChange,
+    dayChangePercent: ((dayChange / (price - dayChange)) * 100),
+    dayHigh: price + 1,
+    dayLow: price - 1,
+    fiftyTwoWeekHigh: price * 1.2,
+    fiftyTwoWeekLow: price * 0.8,
+    volume: 10_000_000,
+    averageVolume: 9_000_000,
+    marketCap: 100_000_000_000,
+    trailingPE,
+    forwardPE: trailingPE ? trailingPE * 0.9 : null,
+    epsTTM: trailingPE ? price / trailingPE : null,
+    dividendYield: 1.5,
+    priceToBook: 4,
+    bid: price - 0.01,
+    bidSize: 100,
+    ask: price + 0.01,
+    askSize: 100,
+    marketTime: Math.floor(Date.now() / 1000),
+    fetchedAt: Date.now()
+  };
+}
+
+describe('Portfolio Position Math & Valuation', () => {
+  it('adds shares with accurate weighted-average cost basis', () => {
+    let holdings: PortfolioHolding[] = [];
+    const r1 = mutateHoldings(holdings, {
+      symbol: 'AAPL',
+      shares: 10,
+      avgCost: 200,
+      mode: 'add'
+    });
+    expect(r1.action).toBe('added');
+    holdings = r1.holdings;
+
+    const r2 = mutateHoldings(holdings, {
+      symbol: 'AAPL',
+      shares: 30,
+      avgCost: 240,
+      mode: 'add'
+    });
+    expect(r2.action).toBe('increased');
+    expect(r2.resultingShares).toBe(40);
+    // (10*200 + 30*240) / 40 = 9200 / 40 = 230
+    expect(r2.holdings[0].avgCost).toBeCloseTo(230, 4);
+  });
+
+  it('subtracts shares while preserving average cost, and removes at zero', () => {
+    const initial: PortfolioHolding[] = [
+      {
+        symbol: 'GOOGL',
+        name: 'Alphabet Inc.',
+        assetType: 'Stock',
+        currency: 'USD',
+        shares: 50,
+        avgCost: 180,
+        sector: 'Communication Services',
+        industry: 'Interactive Media & Services',
+        country: 'US',
+        addedAt: Date.now()
+      }
+    ];
+
+    const sub1 = mutateHoldings(initial, {
+      symbol: 'GOOGL',
+      shares: 20,
+      avgCost: null,
+      mode: 'subtract'
+    });
+    expect(sub1.action).toBe('decreased');
+    expect(sub1.holdings[0].shares).toBe(30);
+    expect(sub1.holdings[0].avgCost).toBe(180);
+
+    const sub2 = mutateHoldings(sub1.holdings, {
+      symbol: 'GOOGL',
+      shares: 30,
+      avgCost: null,
+      mode: 'subtract'
+    });
+    expect(sub2.action).toBe('removed');
+    expect(sub2.holdings).toHaveLength(0);
+  });
+
+  it('computes accurate market value, unrealized P&L, weights, and harmonic portfolio P/E', () => {
+    const holdings: PortfolioHolding[] = [
+      {
+        symbol: 'AAPL',
+        name: 'Apple Inc.',
+        assetType: 'Stock',
+        currency: 'USD',
+        shares: 10,
+        avgCost: 200,
+        sector: 'Information Technology',
+        industry: 'Technology Hardware, Storage & Peripherals',
+        country: 'US',
+        addedAt: 1
+      },
+      {
+        symbol: 'OXY',
+        name: 'Occidental Petroleum',
+        assetType: 'Stock',
+        currency: 'USD',
+        shares: 40,
+        avgCost: 60,
+        sector: 'Energy',
+        industry: 'Oil & Gas Exploration & Production',
+        country: 'US',
+        addedAt: 2
+      }
+    ];
+    const quotes = new Map<string, StockQuote>([
+      ['AAPL', makeQuote('AAPL', 250, 25)], // Mkt = 2500, E = 100
+      ['OXY', makeQuote('OXY', 50, 10)] // Mkt = 2000, E = 200
+    ]);
+
+    const summary = computePortfolioSummary(holdings, quotes, {
+      isDark: false,
+      sortBy: 'marketValue',
+      sortDir: 'desc'
+    });
+
+    expect(summary.totalMarketValue).toBeCloseTo(4500, 2);
+    expect(summary.totalBookCost).toBeCloseTo(4400, 2);
+    expect(summary.totalUnrealizedGainLoss).toBeCloseTo(100, 2);
+    expect(summary.totalUnrealizedGainLossPct).toBeCloseTo((100 / 4400) * 100, 2);
+    // Harmonic P/E = 4500 / (2500/25 + 2000/10) = 4500 / 300 = 15.0
+    expect(summary.weightedPE).toBeCloseTo(15.0, 2);
+    expect(summary.rows[0].holding.symbol).toBe('AAPL');
+    expect(summary.rows[0].weightPct).toBeCloseTo((2500 / 4500) * 100, 2);
+
+    const csv = exportPortfolioCsv(summary);
+    expect(csv).toContain('AAPL');
+    expect(csv).toContain('OXY');
+    expect(csv).toContain('Trailing P/E');
+  });
+
+  it('round-trips portfolio cleanly via private URL hash', () => {
+    const holdings = mutateHoldings([], { symbol: 'COST', shares: 12.5, avgCost: 901.25, mode: 'add' }).holdings;
+    const hash = encodePortfolioHash(holdings);
+    const decoded = decodePortfolioHash(hash);
+    expect(decoded).not.toBeNull();
+    expect(decoded![0].symbol).toBe('COST');
+    expect(decoded![0].shares).toBe(12.5);
+    expect(decoded![0].avgCost).toBe(901.25);
+  });
+
+  it('persists stock symbol, name, asset type, quantity, and cost basis cleanly client-side', () => {
+    let holdings: PortfolioHolding[] = [];
+    holdings = mutateHoldings(holdings, {
+      symbol: 'VOO',
+      name: 'Vanguard S&P 500 ETF',
+      assetType: 'ETF',
+      shares: 14.25,
+      avgCost: 512.4,
+      mode: 'add',
+      sector: 'ETF',
+      industry: 'Broad Market Index ETF',
+      country: 'US',
+      exchange: 'NYSE Arca'
+    }).holdings;
+    holdings = mutateHoldings(holdings, {
+      symbol: 'AZN',
+      name: 'AstraZeneca PLC ADR',
+      shares: 40,
+      avgCost: 74.1,
+      mode: 'add'
+    }).holdings;
+
+    const raw = serializeHoldings(holdings);
+    const restored = deserializeHoldings(raw);
+    expect(restored).not.toBeNull();
+    expect(restored).toHaveLength(2);
+    expect(restored![0]).toMatchObject({
+      symbol: 'VOO',
+      name: 'Vanguard S&P 500 ETF',
+      assetType: 'ETF',
+      shares: 14.25,
+      avgCost: 512.4,
+      exchange: 'NYSE Arca'
+    });
+    expect(restored![1]).toMatchObject({
+      symbol: 'AZN',
+      name: 'AstraZeneca PLC ADR',
+      assetType: 'ADR',
+      shares: 40,
+      avgCost: 74.1
+    });
+    expect(deserializeHoldings(null)).toBeNull();
+  });
+
+  it('converts mixed USD (US) and CAD (TSX) holdings cleanly into either USD or CAD totals', () => {
+    let holdings: PortfolioHolding[] = [];
+    holdings = mutateHoldings(holdings, { symbol: 'TU', shares: 100, avgCost: 10, mode: 'add' }).holdings; // USD
+    holdings = mutateHoldings(holdings, { symbol: 'T.TO', shares: 100, avgCost: 14, mode: 'add' }).holdings; // CAD
+
+    expect(holdings.find((h) => h.symbol === 'TU')?.currency).toBe('USD');
+    expect(holdings.find((h) => h.symbol === 'T.TO')?.currency).toBe('CAD');
+
+    const quotes = new Map<string, StockQuote>([
+      ['TU', makeQuote('TU', 10, 20, 0, 'USD')], // $1,000 USD
+      ['T.TO', makeQuote('T.TO', 14, 20, 0, 'CAD')] // $1,400 CAD = $1,000 USD @ 1.40
+    ]);
+
+    const inUsd = computePortfolioSummary(holdings, quotes, {
+      isDark: false,
+      sortBy: 'symbol',
+      sortDir: 'asc',
+      displayCurrency: 'USD',
+      usdToCadRate: 1.4
+    });
+    expect(inUsd.hasMixedCurrencies).toBe(true);
+    expect(inUsd.totalMarketValue).toBeCloseTo(2000, 2);
+    expect(inUsd.rows[0].weightPct).toBeCloseTo(50, 1);
+
+    const inCad = computePortfolioSummary(holdings, quotes, {
+      isDark: false,
+      sortBy: 'symbol',
+      sortDir: 'asc',
+      displayCurrency: 'CAD',
+      usdToCadRate: 1.4
+    });
+    expect(inCad.totalMarketValue).toBeCloseTo(2800, 2);
+  });
+
+  it('serializes and restores continuously saved multi-tab workspaces (1, 2, 3, 4, 5...)', () => {
+    const t1 = createPortfolioTab({
+      id: 'pt-1',
+      name: '',
+      displayCurrency: 'USD',
+      holdings: mutateHoldings([], { symbol: 'AAPL', shares: 10, avgCost: 210, mode: 'add' }).holdings
+    });
+    const t2 = createPortfolioTab({
+      id: 'pt-2',
+      name: 'TFSA',
+      displayCurrency: 'CAD',
+      holdings: mutateHoldings([], { symbol: 'RY.TO', shares: 25, avgCost: 150, mode: 'add' }).holdings
+    });
+    const t3 = createPortfolioTab({ id: 'pt-3', name: '', displayCurrency: 'USD', holdings: [] });
+
+    const ws: PortfolioWorkspace = {
+      version: 1,
+      activeTabId: 'pt-2',
+      tabs: [t1, t2, t3]
+    };
+
+    const raw = serializeWorkspace(ws);
+    const restored = deserializeWorkspace(raw);
+    expect(restored).not.toBeNull();
+    expect(restored!.activeTabId).toBe('pt-2');
+    expect(restored!.tabs).toHaveLength(3);
+    expect(restored!.tabs[0].holdings[0].symbol).toBe('AAPL');
+    expect(restored!.tabs[1].name).toBe('TFSA');
+    expect(restored!.tabs[1].displayCurrency).toBe('CAD');
+    expect(restored!.tabs[1].holdings[0].symbol).toBe('RY.TO');
+    expect(restored!.tabs[2].holdings).toHaveLength(0);
+  });
+
+  it('encodes and decodes single-tab share links across Full, Hide Cost, and Tickers Only modes', () => {
+    const holdings = mutateHoldings([], { symbol: 'RY.TO', shares: 40, avgCost: 145.5, mode: 'add' }).holdings;
+
+    const fullHash = encodePortfolioHash(holdings, {
+      name: 'Canada Core',
+      displayCurrency: 'CAD',
+      privacyMode: 'full'
+    });
+    const fullDecoded = decodeSharedHash(fullHash);
+    expect(fullDecoded).not.toBeNull();
+    expect(fullDecoded!.kind).toBe('single');
+    expect(fullDecoded!.privacyMode).toBe('full');
+    expect(fullDecoded!.tabs[0].name).toBe('Canada Core');
+    expect(fullDecoded!.tabs[0].displayCurrency).toBe('CAD');
+    expect(fullDecoded!.tabs[0].holdings[0]).toMatchObject({ symbol: 'RY.TO', shares: 40, avgCost: 145.5 });
+
+    const noCostHash = encodePortfolioHash(holdings, { privacyMode: 'noCost' });
+    const noCostDecoded = decodeSharedHash(noCostHash);
+    expect(noCostDecoded!.privacyMode).toBe('noCost');
+    expect(noCostDecoded!.tabs[0].holdings[0].shares).toBe(40);
+    expect(noCostDecoded!.tabs[0].holdings[0].avgCost).toBeNull();
+
+    const tickersHash = encodePortfolioHash(holdings, { privacyMode: 'tickersOnly' });
+    const tickersDecoded = decodeSharedHash(tickersHash);
+    expect(tickersDecoded!.privacyMode).toBe('tickersOnly');
+    expect(tickersDecoded!.tabs[0].holdings[0].shares).toBe(1);
+    expect(tickersDecoded!.tabs[0].holdings[0].avgCost).toBeNull();
+  });
+
+  it('encodes and decodes multi-tab workspace share links safely with special characters', () => {
+    const tabs = [
+      createPortfolioTab({
+        name: 'US Tech | Growth ~1',
+        displayCurrency: 'USD',
+        holdings: mutateHoldings([], { symbol: 'NVDA', shares: 30, avgCost: 115, mode: 'add' }).holdings
+      }),
+      createPortfolioTab({
+        name: 'TFSA & Divs',
+        displayCurrency: 'CAD',
+        holdings: mutateHoldings([], { symbol: 'ENB.TO', shares: 100, avgCost: 50, mode: 'add' }).holdings
+      }),
+      createPortfolioTab({ name: 'Empty', displayCurrency: 'USD', holdings: [] })
+    ];
+
+    const hash = encodeWorkspaceHash(tabs, 'full');
+    expect(hash.startsWith('#ws=1&t=')).toBe(true);
+    const decoded = decodeSharedHash(hash);
+    expect(decoded).not.toBeNull();
+    expect(decoded!.kind).toBe('workspace');
+    expect(decoded!.tabs).toHaveLength(2);
+    expect(decoded!.tabs[0].name).toBe('US Tech | Growth ~1');
+    expect(decoded!.tabs[0].holdings[0].symbol).toBe('NVDA');
+    expect(decoded!.tabs[1].name).toBe('TFSA & Divs');
+    expect(decoded!.tabs[1].displayCurrency).toBe('CAD');
+    expect(decoded!.tabs[1].holdings[0].symbol).toBe('ENB.TO');
+  });
+
+  it('formats shareable summary text while respecting privacy modes', () => {
+    const holdings = mutateHoldings([], { symbol: 'AAPL', shares: 10, avgCost: 200, mode: 'add' }).holdings;
+    const quotes = new Map<string, StockQuote>([['AAPL', makeQuote('AAPL', 250, 28)]]);
+    const summary = computePortfolioSummary(holdings, quotes, {
+      isDark: false,
+      sortBy: 'marketValue',
+      sortDir: 'desc'
+    });
+
+    const fullText = formatPortfolioShareText(summary, {
+      portfolioLabel: 'Portfolio 1',
+      shareUrl: 'https://example.com/#p=AAPL:10:200',
+      privacyMode: 'full'
+    });
+    expect(fullText).toContain('$2,500.00');
+    expect(fullText).toContain('Return +25.00%');
+
+    const noCostText = formatPortfolioShareText(summary, {
+      portfolioLabel: 'Portfolio 1',
+      shareUrl: 'https://example.com/#p=AAPL:10&m=n',
+      privacyMode: 'noCost'
+    });
+    expect(noCostText).toContain('$2,500.00');
+    expect(noCostText).not.toContain('Return');
+
+    const tickersText = formatPortfolioShareText(summary, {
+      portfolioLabel: 'Watchlist',
+      shareUrl: 'https://example.com/#p=AAPL:1&m=t',
+      privacyMode: 'tickersOnly'
+    });
+    expect(tickersText).toContain('AAPL');
+    expect(tickersText).not.toContain('$2,500.00');
+    expect(tickersText).not.toContain('10 sh');
+  });
+});

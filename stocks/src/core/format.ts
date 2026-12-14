@@ -1,0 +1,179 @@
+/**
+ * True Stock Tracker — Formatting Utilities
+ * High-horology tabular numerical formatting, compact market caps/volumes, dates, and CSV helpers.
+ */
+
+const money2Cache = new Map<string, Intl.NumberFormat>();
+const money4Cache = new Map<string, Intl.NumberFormat>();
+const money0Cache = new Map<string, Intl.NumberFormat>();
+
+function getMoneyFormatter(currency: string, decimals: 0 | 2 | 4): Intl.NumberFormat {
+  const code = currency && currency.length === 3 ? currency.toUpperCase() : 'USD';
+  const cache = decimals === 0 ? money0Cache : decimals === 2 ? money2Cache : money4Cache;
+  let fmt = cache.get(code);
+  if (!fmt) {
+    try {
+      fmt = new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: code,
+        minimumFractionDigits: decimals === 4 ? 2 : decimals,
+        maximumFractionDigits: decimals
+      });
+    } catch {
+      fmt = new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: 'USD',
+        minimumFractionDigits: decimals === 4 ? 2 : decimals,
+        maximumFractionDigits: decimals
+      });
+    }
+    cache.set(code, fmt);
+  }
+  return fmt;
+}
+
+export function formatMoney(value: number, currency = 'USD', decimals: 0 | 2 | 4 = 2): string {
+  if (!Number.isFinite(value)) return '—';
+  return getMoneyFormatter(currency, decimals).format(value);
+}
+
+export function formatSignedMoney(value: number, currency = 'USD'): string {
+  if (!Number.isFinite(value)) return '—';
+  const sign = value > 0.0001 ? '+' : value < -0.0001 ? '−' : '';
+  return `${sign}${formatMoney(Math.abs(value), currency, 2)}`;
+}
+
+export function formatPrice(value: number | null | undefined, currency = 'USD'): string {
+  if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) return '—';
+  if (value < 1) {
+    return getMoneyFormatter(currency, 4).format(value);
+  }
+  return getMoneyFormatter(currency, 2).format(value);
+}
+
+export function formatAvgCost(value: number | null | undefined, currency = 'USD'): string {
+  if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) return '—';
+  // Show up to 4 decimals when fractional cents exist (like brokerage avg cost), else 2 decimals
+  const rounded2 = Math.round(value * 100) / 100;
+  const hasExtraPrecision = Math.abs(value - rounded2) > 0.0005;
+  return getMoneyFormatter(currency, hasExtraPrecision ? 4 : 2).format(value);
+}
+
+export function formatSignedPercent(value: number | null | undefined, digits = 2): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  const sign = value > 0.0001 ? '+' : value < -0.0001 ? '−' : '';
+  return `${sign}${Math.abs(value).toFixed(digits)}%`;
+}
+
+export function formatPercent(value: number | null | undefined, digits = 2): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  return `${value.toFixed(digits)}%`;
+}
+
+export function formatShares(shares: number): string {
+  if (!Number.isFinite(shares)) return '0';
+  if (Math.abs(shares - Math.round(shares)) < 1e-6) {
+    return Math.round(shares).toLocaleString('en-US');
+  }
+  return shares.toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 4
+  });
+}
+
+export function formatCompactNumber(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '−' : '';
+  if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(2)}T`;
+  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(1)}K`;
+  return `${sign}${abs.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+}
+
+export function formatCompactMoney(value: number | null | undefined, currency = 'USD'): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  const sym = currency === 'GBP' ? '£' : currency === 'EUR' ? '€' : '$';
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '−' : '';
+  if (abs >= 1e12) return `${sign}${sym}${(abs / 1e12).toFixed(2)}T`;
+  if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${sign}${sym}${(abs / 1e3).toFixed(1)}K`;
+  return `${sign}${sym}${abs.toFixed(0)}`;
+}
+
+export function formatMarketTimestamp(epochSecondsOrMs: number | null | undefined): string {
+  if (!epochSecondsOrMs || !Number.isFinite(epochSecondsOrMs)) return '';
+  const ms = epochSecondsOrMs < 1e12 ? epochSecondsOrMs * 1000 : epochSecondsOrMs;
+  const d = new Date(ms);
+  return d.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit'
+  });
+}
+
+export function formatTimeShort(epochMs: number): string {
+  const d = new Date(epochMs);
+  return d.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit'
+  });
+}
+
+export function parseNumericInput(raw: string): number {
+  const cleaned = raw.replace(/[$,\s]/g, '');
+  if (!cleaned) return NaN;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : NaN;
+}
+
+export function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function csvEscape(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  const str = String(value);
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+const FLAG_SVGS: Record<string, string> = {
+  US: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#fff"/><g fill="#b22234"><rect y="0" width="21" height="1.15"/><rect y="2.31" width="21" height="1.15"/><rect y="4.62" width="21" height="1.15"/><rect y="6.92" width="21" height="1.15"/><rect y="9.23" width="21" height="1.15"/><rect y="11.54" width="21" height="1.15"/><rect y="13.85" width="21" height="1.15"/></g><rect width="9" height="8.08" fill="#3c3b6e"/><g fill="#fff"><circle cx="2" cy="1.7" r=".55"/><circle cx="4.5" cy="1.7" r=".55"/><circle cx="7" cy="1.7" r=".55"/><circle cx="3.25" cy="3.2" r=".55"/><circle cx="5.75" cy="3.2" r=".55"/><circle cx="2" cy="4.7" r=".55"/><circle cx="4.5" cy="4.7" r=".55"/><circle cx="7" cy="4.7" r=".55"/><circle cx="3.25" cy="6.2" r=".55"/><circle cx="5.75" cy="6.2" r=".55"/></g></svg>`,
+  CA: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#fff"/><rect width="5.2" height="15" fill="#d80621"/><rect x="15.8" width="5.2" height="15" fill="#d80621"/><path d="M10.5 3.1l.9 2.3 1.7-.7-.6 2.1 1.7.4-.9 1.3.4 1-2-.2.2 2.4h-2.8l.2-2.4-2 .2.4-1-.9-1.3 1.7-.4-.6-2.1 1.7.7z" fill="#d80621"/></svg>`,
+  GB: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#012169"/><path d="M0 0l21 15M21 0L0 15" stroke="#fff" stroke-width="3"/><path d="M0 0l21 15M21 0L0 15" stroke="#c8102e" stroke-width="1.4"/><path d="M10.5 0v15M0 7.5h21" stroke="#fff" stroke-width="4.4"/><path d="M10.5 0v15M0 7.5h21" stroke="#c8102e" stroke-width="2.4"/></svg>`,
+  AU: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#012169"/><path d="M0 0l10 7.5M10 0L0 7.5" stroke="#fff" stroke-width="1.5"/><path d="M5 0v7.5M0 3.75h10" stroke="#fff" stroke-width="2.2"/><path d="M5 0v7.5M0 3.75h10" stroke="#c8102e" stroke-width="1.2"/><g fill="#fff"><circle cx="5" cy="11.2" r="1.2"/><circle cx="15.5" cy="4" r=".8"/><circle cx="17.8" cy="7.2" r=".8"/><circle cx="15.2" cy="11.5" r=".9"/><circle cx="13.2" cy="7.8" r=".7"/></g></svg>`,
+  CH: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#d52b1e"/><rect x="9" y="3" width="3" height="9" fill="#fff"/><rect x="6" y="6" width="9" height="3" fill="#fff"/></svg>`,
+  DE: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="5" fill="#111"/><rect y="5" width="21" height="5" fill="#dd0000"/><rect y="10" width="21" height="5" fill="#ffce00"/></svg>`,
+  FR: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="7" height="15" fill="#002395"/><rect x="7" width="7" height="15" fill="#fff"/><rect x="14" width="7" height="15" fill="#ed2939"/></svg>`,
+  JP: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#fff"/><circle cx="10.5" cy="7.5" r="4.2" fill="#bc002d"/></svg>`,
+  NL: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="5" fill="#ae1c28"/><rect y="5" width="21" height="5" fill="#fff"/><rect y="10" width="21" height="5" fill="#21468b"/></svg>`,
+  TW: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#fe0000"/><rect width="10.5" height="7.5" fill="#000095"/><circle cx="5.25" cy="3.75" r="2.1" fill="#fff"/></svg>`,
+  DK: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#c60c30"/><rect x="6.5" width="2.4" height="15" fill="#fff"/><rect y="6.3" width="21" height="2.4" fill="#fff"/></svg>`,
+  SE: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#006aa7"/><rect x="6.2" width="2.5" height="15" fill="#fecc00"/><rect y="6.2" width="21" height="2.5" fill="#fecc00"/></svg>`,
+  CN: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#de2910"/><circle cx="4.5" cy="4.2" r="1.7" fill="#ffde00"/><circle cx="8" cy="2.2" r=".55" fill="#ffde00"/><circle cx="9.2" cy="4" r=".55" fill="#ffde00"/><circle cx="8.6" cy="6" r=".55" fill="#ffde00"/></svg>`,
+  BR: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#009c3b"/><polygon points="10.5,2 19,7.5 10.5,13 2,7.5" fill="#ffdf00"/><circle cx="10.5" cy="7.5" r="3" fill="#002776"/></svg>`,
+  SG: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="7.5" fill="#ef3340"/><rect y="7.5" width="21" height="7.5" fill="#fff"/><circle cx="5" cy="3.8" r="2.2" fill="#fff"/><circle cx="5.8" cy="3.8" r="1.8" fill="#ef3340"/></svg>`,
+  IE: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="7" height="15" fill="#169b62"/><rect x="7" width="7" height="15" fill="#fff"/><rect x="14" width="7" height="15" fill="#ff883e"/></svg>`,
+  KR: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#fff"/><path d="M10.5 4.2a3.3 3.3 0 0 1 0 6.6z" fill="#cd2e3a"/><path d="M10.5 10.8a3.3 3.3 0 0 1 0-6.6z" fill="#0047a0"/></svg>`,
+  UY: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#fff"/><g fill="#0038a8"><rect y="2" width="21" height="1.6"/><rect y="5.5" width="21" height="1.6"/><rect y="9" width="21" height="1.6"/><rect y="12.4" width="21" height="1.6"/></g><rect width="8" height="7.5" fill="#fff"/><circle cx="4" cy="3.8" r="2" fill="#fcd116"/></svg>`
+};
+
+export function countryFlag(countryCode: string | undefined): string {
+  const code = (countryCode || 'US').toUpperCase();
+  return FLAG_SVGS[code] ?? `<span class="flag-code">${escapeHtml(code)}</span>`;
+}
