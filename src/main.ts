@@ -62,6 +62,7 @@ const STORAGE_KEY = 'truemortgage:v5.1';
 const PINNED_STORAGE_KEY = 'truemortgage:pinned:v5.1';
 const THEME_KEY = 'truemortgage:theme';
 const LAYOUT_KEY = 'truemortgage:layout';
+const IDEA_UNDO_KEY = 'truemortgage:idea-undo:v1';
 const TEXT_KEYS = new Set<keyof MortgageInputs>(['country', 'mode', 'frequency', 'startDate', 'oneTimeLumpSumDate']);
 const STRATEGY_KEYS: Array<keyof MortgageInputs> = [
   'frequency',
@@ -417,6 +418,7 @@ const setThemePopoverOpen = (open: boolean, options?: { focusActive?: boolean; r
   popover.hidden = !open;
   trigger.setAttribute('aria-expanded', String(open));
   if (open) {
+    setSuitePopoverOpen(false);
     syncThemePickerUI();
     if (options?.focusActive) {
       const activeDot = popover.querySelector<HTMLButtonElement>('.theme-dot.active');
@@ -425,6 +427,108 @@ const setThemePopoverOpen = (open: boolean, options?: { focusActive?: boolean; r
   } else if (options?.returnFocus) {
     trigger.focus();
   }
+};
+
+// ---------- Atelier Financial Suite switcher (Home button) ----------
+
+const setSuitePopoverOpen = (open: boolean, options?: { focusFirst?: boolean; returnFocus?: boolean }) => {
+  const switcher = $('brand-switcher');
+  const trigger = $('btn-suite-menu');
+  const popover = $('suite-popover');
+  if (!switcher || !trigger || !popover) return;
+  popover.hidden = !open;
+  switcher.classList.toggle('is-open', open);
+  trigger.setAttribute('aria-expanded', String(open));
+  if (open) {
+    setThemePopoverOpen(false);
+    if (options?.focusFirst) {
+      const targetItem =
+        popover.querySelector<HTMLElement>('[data-suite-link]') ??
+        popover.querySelector<HTMLElement>('.suite-item');
+      targetItem?.focus();
+    }
+  } else if (options?.returnFocus) {
+    trigger.focus();
+  }
+};
+
+const toggleSuitePopover = () => {
+  const popover = $('suite-popover');
+  if (!popover) return;
+  setSuitePopoverOpen(popover.hidden);
+};
+
+const bindSuiteSwitcher = () => {
+  const switcher = $('brand-switcher');
+  const brandTrigger = $('brand-trigger');
+  const triggerBtn = $('btn-suite-menu');
+  const popover = $('suite-popover');
+  if (!switcher || !brandTrigger || !triggerBtn || !popover) return;
+
+  brandTrigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleSuitePopover();
+  });
+
+  triggerBtn.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+      if (popover.hidden) {
+        e.preventDefault();
+        setSuitePopoverOpen(true, { focusFirst: true });
+      }
+    }
+  });
+
+  const items = Array.from(popover.querySelectorAll<HTMLElement>('.suite-item'));
+  popover.addEventListener('keydown', (e) => {
+    const idx = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(idx + 1 + items.length) % items.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(idx - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setSuitePopoverOpen(false, { returnFocus: true });
+    }
+  });
+
+  popover.querySelector<HTMLElement>('[data-suite-current]')?.addEventListener('click', () => {
+    setSuitePopoverOpen(false, { returnFocus: true });
+  });
+
+  // Flush state synchronously before same-tab navigation so values are always preserved on return
+  popover.querySelectorAll<HTMLAnchorElement>('[data-suite-link]').forEach((link) => {
+    link.addEventListener('click', () => {
+      if (document.activeElement instanceof HTMLElement && document.activeElement !== link) {
+        document.activeElement.blur();
+      }
+      if (!hydratedFromUrl || hasPendingSave) {
+        saveNow();
+      }
+      saveIdeaUndoStacks();
+      setSuitePopoverOpen(false);
+    });
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!popover.hidden && e.target instanceof Node && !switcher.contains(e.target)) {
+      setSuitePopoverOpen(false);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !popover.hidden) {
+      setSuitePopoverOpen(false, { returnFocus: true });
+    }
+  });
 };
 
 const toggleThemePopover = () => {
@@ -1504,21 +1608,92 @@ const ideaUndo: {
   rate: []
 };
 
+const saveIdeaUndoStacks = () => {
+  if (hydratedFromUrl) return;
+  try {
+    const hasAny =
+      ideaUndo.extra.length > 0 ||
+      ideaUndo.biweekly.length > 0 ||
+      ideaUndo.lump.length > 0 ||
+      ideaUndo.rate.length > 0;
+    if (hasAny) {
+      localStorage.setItem(IDEA_UNDO_KEY, JSON.stringify(ideaUndo));
+    } else {
+      localStorage.removeItem(IDEA_UNDO_KEY);
+    }
+  } catch {
+    /* storage unavailable */
+  }
+};
+
+const loadIdeaUndoStacks = () => {
+  if (hydratedFromUrl) return;
+  try {
+    const raw = localStorage.getItem(IDEA_UNDO_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Partial<typeof ideaUndo> | null;
+    if (!parsed || typeof parsed !== 'object') return;
+    if (Array.isArray(parsed.extra)) {
+      ideaUndo.extra = parsed.extra.filter(
+        (e): e is ExtraUndoEntry =>
+          Boolean(e) && typeof e.delta === 'number' && typeof e.resultExtra === 'number'
+      );
+    }
+    if (Array.isArray(parsed.biweekly)) {
+      ideaUndo.biweekly = parsed.biweekly.filter(
+        (e): e is BiweeklyUndoEntry => Boolean(e) && typeof e.prevFrequency === 'string' && e.prevFrequency in FREQUENCIES
+      );
+    }
+    if (Array.isArray(parsed.lump)) {
+      ideaUndo.lump = parsed.lump.filter((e): e is LumpUndoEntry => {
+        if (!e || typeof e !== 'object') return false;
+        if (e.kind === 'primary') {
+          return (
+            typeof e.prevAmount === 'number' &&
+            typeof e.prevDate === 'string' &&
+            typeof e.appliedAmount === 'number' &&
+            typeof e.appliedDate === 'string'
+          );
+        }
+        if (e.kind === 'additional') {
+          return (
+            typeof e.amount === 'number' &&
+            typeof e.date === 'string' &&
+            typeof e.expectedAdditionalLen === 'number'
+          );
+        }
+        return false;
+      });
+    }
+    if (Array.isArray(parsed.rate)) {
+      ideaUndo.rate = parsed.rate.filter(
+        (e): e is RateUndoEntry => Boolean(e) && typeof e.cut === 'number' && typeof e.resultRate === 'number'
+      );
+    }
+  } catch {
+    /* ignore corrupt storage */
+  }
+};
+
 const clearIdeaUndoStacks = () => {
   ideaUndo.extra.length = 0;
   ideaUndo.biweekly.length = 0;
   ideaUndo.lump.length = 0;
   ideaUndo.rate.length = 0;
+  saveIdeaUndoStacks();
 };
 
 const pruneIdeaUndoStacks = (inp: MortgageInputs) => {
+  let changed = false;
   const extraTop = ideaUndo.extra[ideaUndo.extra.length - 1];
   if (extraTop && (inp.extraMonthly <= 0 || Math.abs(inp.extraMonthly - extraTop.resultExtra) > 0.01)) {
     ideaUndo.extra.length = 0;
+    changed = true;
   }
 
   if (ideaUndo.biweekly.length > 0 && inp.frequency !== 'accelerated-bi-weekly') {
     ideaUndo.biweekly.length = 0;
+    changed = true;
   }
 
   while (ideaUndo.lump.length > 0) {
@@ -1531,18 +1706,23 @@ const pruneIdeaUndoStacks = (inp: MortgageInputs) => {
         );
       if (hasMatch) break;
       ideaUndo.lump.pop();
+      changed = true;
     } else {
       const primaryMatches =
         Math.abs(inp.oneTimeLumpSum - top.appliedAmount) < 0.01 && inp.oneTimeLumpSumDate === top.appliedDate;
       if (primaryMatches) break;
       ideaUndo.lump.pop();
+      changed = true;
     }
   }
 
   const rateTop = ideaUndo.rate[ideaUndo.rate.length - 1];
   if (rateTop && Math.abs(inp.annualRate - rateTop.resultRate) > 0.001) {
     ideaUndo.rate.length = 0;
+    changed = true;
   }
+
+  if (changed) saveIdeaUndoStacks();
 };
 
 const syncStarterCardUndoState = (guide: HTMLElement, id: StarterIdeaId, count: number, isComplete: boolean) => {
@@ -1654,7 +1834,7 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
       btnBiweekly.textContent = '✓ Active';
       btnBiweekly.disabled = true;
       btnBiweekly.classList.add('is-active');
-      syncStarterCardUndoState(guide, 'biweekly', ideaUndo.biweekly.length, true);
+      syncStarterCardUndoState(guide, 'biweekly', Math.max(1, ideaUndo.biweekly.length), true);
     } else {
       const sim = simulateScheduleSummary({ ...baseSim, frequency: 'accelerated-bi-weekly' });
       impBiweekly.textContent = formatImpact(sim);
@@ -2882,9 +3062,10 @@ const bind = () => {
           : 'Reverted extra monthly experiment';
     } else if (idea === 'biweekly') {
       const entry = ideaUndo.biweekly.pop();
-      if (!entry) return;
-      patch = { frequency: entry.prevFrequency };
-      toastMsg = `Restored ${FREQUENCIES[entry.prevFrequency].label.toLowerCase()} payments`;
+      const prevFreq: Frequency = entry?.prevFrequency ?? 'monthly';
+      if (!entry && state.frequency !== 'accelerated-bi-weekly') return;
+      patch = { frequency: prevFreq };
+      toastMsg = `Restored ${FREQUENCIES[prevFreq].label.toLowerCase()} payments`;
     } else if (idea === 'lump') {
       const entry = ideaUndo.lump.pop();
       if (!entry) return;
@@ -2916,6 +3097,7 @@ const bind = () => {
     }
 
     if (!patch) return;
+    saveIdeaUndoStacks();
     update(patch, false, undefined, true);
     syncForm(true);
     triggerKineticPulse();
@@ -2982,6 +3164,7 @@ const bind = () => {
     }
 
     if (!patch) return;
+    saveIdeaUndoStacks();
     update(patch, false, undefined, true);
     syncForm(true);
     triggerKineticPulse();
@@ -3344,6 +3527,7 @@ const bind = () => {
   };
 
   // Header & schedule actions
+  bindSuiteSwitcher();
   $('btn-share')?.addEventListener('click', sharePlan);
   bindThemePopover();
   $('btn-layout-wide')?.addEventListener('click', () => {
@@ -3459,6 +3643,7 @@ const restoreAfterPrint = () => {
 window.addEventListener('DOMContentLoaded', () => {
   initTheme();
   initLayout();
+  loadIdeaUndoStacks();
   // Do not clobber the user's locally saved mortgage when opening a shared plan URL
   if (!hydratedFromUrl) saveNow();
   syncForm();

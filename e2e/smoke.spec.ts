@@ -802,6 +802,31 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await page.fill('#in-extra', '400');
     await expect(page.locator('#btn-idea-undo-extra')).toBeHidden();
 
+    // Re-activate Extra & Bi-weekly, reload page, and confirm Undo persists across reload
+    await page.fill('#in-extra', '0');
+    await page.click('#btn-idea-extra');
+    await page.click('#btn-idea-biweekly');
+    await page.click('#btn-idea-lump');
+    await expect(page.locator('#btn-idea-undo-extra')).toBeVisible();
+    await expect(page.locator('#btn-idea-undo-biweekly')).toBeVisible();
+    await expect(page.locator('#btn-idea-undo-lump')).toBeVisible();
+
+    await page.reload();
+    await page.click('#starter-guide summary');
+    await expect(page.locator('#btn-idea-undo-extra')).toBeVisible();
+    await expect(page.locator('#btn-idea-undo-biweekly')).toBeVisible();
+    await expect(page.locator('#btn-idea-undo-lump')).toBeVisible();
+
+    // Even if accelerated-bi-weekly was already saved without an undo stack (e.g. returning visitor), Active card still offers Undo -> monthly
+    await page.evaluate(() => localStorage.removeItem('truemortgage:idea-undo:v1'));
+    await page.reload();
+    await page.click('#starter-guide summary');
+    await expect(page.locator('#btn-idea-biweekly')).toHaveText('✓ Active');
+    await expect(page.locator('#btn-idea-undo-biweekly')).toBeVisible();
+    await page.click('#btn-idea-undo-biweekly');
+    await expect(page.locator('#in-frequency')).toHaveValue('monthly');
+    await expect(page.locator('#btn-idea-undo-biweekly')).toBeHidden();
+
     // Re-activate two boxes so mobile overflow check also verifies inline Undo layout
     await page.click('#btn-idea-biweekly');
     await page.click('#btn-idea-lump');
@@ -819,6 +844,74 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth
       );
       expect(overflow, `mobile overflow at ${width}px with guide open`).toBeLessThanOrEqual(0);
+    }
+  });
+
+  test('Home button opens Atelier Suite switcher to TrueWealth (same tab), flushes state before leaving, and isolates storage keys', async ({
+    page
+  }) => {
+    await page.goto('/');
+
+    const trigger = page.locator('#btn-suite-menu');
+    const popover = page.locator('#suite-popover');
+    const wealthLink = page.locator('#link-suite-wealth');
+
+    await expect(trigger).toBeVisible();
+    await expect(popover).toBeHidden();
+
+    // Open suite switcher via Home button
+    await trigger.click();
+    await expect(popover).toBeVisible();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(wealthLink).toHaveAttribute('href', 'https://richardmalo.github.io/Wealth/');
+    await expect(wealthLink).not.toHaveAttribute('target', '_blank');
+
+    // Opening Theme popover cleanly closes Suite popover
+    await page.click('#btn-theme');
+    await expect(page.locator('#theme-popover')).toBeVisible();
+    await expect(popover).toBeHidden();
+
+    // Re-open via brand title, then close via Escape
+    await page.click('#brand-trigger');
+    await expect(popover).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+
+    // Edit an input (within debounce window) and click TrueWealth -> synchronous flush saves before navigation & keeps keys isolated
+    await page.fill('#in-extra', '375');
+    await trigger.click();
+    await expect(popover).toBeVisible();
+
+    // Prevent actual external navigation during test while allowing click handler to flush storage
+    await page.evaluate(() => {
+      document.getElementById('link-suite-wealth')?.addEventListener(
+        'click',
+        (ev) => ev.preventDefault(),
+        { once: true }
+      );
+    });
+    await wealthLink.click();
+
+    const storageAudit = await page.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem('truemortgage:v5.1') || '{}');
+      const keys = Object.keys(localStorage);
+      return {
+        extraMonthly: saved.extraMonthly,
+        hasTrueWealthKeyOverlap: keys.some((k) => k.startsWith('truewealth:'))
+      };
+    });
+    expect(storageAudit.extraMonthly).toBe(375);
+    expect(storageAudit.hasTrueWealthKeyOverlap).toBe(false);
+
+    // Zero horizontal overflow on 375px & 320px mobile with Suite popover open
+    await trigger.click();
+    await expect(popover).toBeVisible();
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 812 });
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+      );
+      expect(overflow, `mobile overflow at ${width}px with suite menu open`).toBeLessThanOrEqual(0);
     }
   });
 });

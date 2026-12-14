@@ -491,17 +491,26 @@ body {
   justify-content: space-between;
 }
 
+.brand-switcher {
+  position: relative;
+  min-width: 0;
+}
+
 .brand {
   display: flex;
   align-items: center;
   gap: 12px;
   min-width: 0;
+  cursor: pointer;
   user-select: none;
 }
 
 .brand-emblem {
   width: 36px;
   height: 36px;
+  flex: none;
+  padding: 0;
+  font: inherit;
   border-radius: var(--radius-md);
   display: grid;
   place-items: center;
@@ -509,17 +518,32 @@ body {
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
   color: var(--text);
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.brand:hover .brand-emblem {
+.brand:hover .brand-emblem,
+.brand-switcher.is-open .brand-emblem {
   transform: scale(1.04);
   border-color: var(--border-hover);
+  box-shadow: var(--shadow-md);
+}
+
+.brand-home-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 
 .brand-text {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+}
+
+.brand-name-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -533,6 +557,23 @@ body {
   line-height: 1.1;
 }
 
+.brand-chevron {
+  flex: none;
+  color: var(--muted);
+  opacity: 0.72;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), color 0.18s ease, opacity 0.18s ease;
+}
+
+.brand:hover .brand-chevron,
+.brand-switcher.is-open .brand-chevron {
+  color: var(--text);
+  opacity: 1;
+}
+
+.brand-switcher.is-open .brand-chevron {
+  transform: rotate(180deg);
+}
+
 .brand-tag {
   font-size: 0.65rem;
   font-weight: 600;
@@ -540,6 +581,184 @@ body {
   text-transform: uppercase;
   color: var(--muted);
   margin-top: 2px;
+}
+
+.suite-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  width: min(312px, calc(100vw - 24px));
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: var(--card-elevated);
+  border: 1px solid var(--border-hover);
+  box-shadow: var(--shadow-lg);
+  z-index: 65;
+  animation: suite-popover-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: top left;
+}
+
+.suite-popover[hidden] {
+  display: none;
+}
+
+@keyframes suite-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.suite-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 9px;
+}
+
+.suite-popover-eye {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.suite-popover-badge {
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--good);
+  background: var(--good-soft);
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+}
+
+.suite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.suite-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--card-subtle);
+  color: var(--text);
+  text-decoration: none;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.suite-item:hover {
+  border-color: var(--border-hover);
+  background: var(--input);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+
+.suite-item:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.suite-item.is-current {
+  background: var(--card);
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
+}
+
+.suite-item.is-current:hover {
+  transform: none;
+}
+
+.suite-item-icon {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: var(--radius-sm);
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+}
+
+.suite-icon-mortgage {
+  color: var(--primary);
+  background: var(--primary-soft);
+  border-color: color-mix(in srgb, var(--primary) 24%, transparent);
+}
+
+.suite-icon-wealth {
+  color: var(--good);
+  background: var(--good-soft);
+  border-color: color-mix(in srgb, var(--good) 26%, transparent);
+}
+
+.suite-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.suite-item-title {
+  font-size: 0.84rem;
+  font-weight: 650;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.suite-item-desc {
+  font-size: 0.72rem;
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.suite-item-pill {
+  flex: none;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 3px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.suite-item-arrow {
+  flex: none;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--muted);
+  transition: transform 0.16s ease, color 0.16s ease;
+}
+
+.suite-item:hover .suite-item-arrow {
+  color: var(--text);
+  transform: translateX(2px);
+}
+
+.suite-popover-foot {
+  margin: 10px 4px 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.69rem;
+  line-height: 1.4;
+  color: var(--muted);
 }
 
 .header-actions {
@@ -3464,6 +3683,17 @@ select:focus-visible {
 @media screen and (max-width: 640px) {
   .app-header {
     padding: calc(14px + env(safe-area-inset-top, 0px)) 10px 6px;
+    gap: 8px;
+  }
+  .brand {
+    gap: 9px;
+  }
+  .brand-name {
+    font-size: 0.8rem;
+    letter-spacing: 0.05em;
+  }
+  .brand-tag {
+    font-size: 0.6rem;
   }
   .layout {
     padding: 8px 10px 32px;
@@ -3791,9 +4021,19 @@ select:focus-visible {
   .brand {
     gap: 7px;
   }
+  .brand-name-row {
+    gap: 3px;
+  }
+  .brand-chevron {
+    width: 10px;
+    height: 10px;
+  }
   .brand-emblem {
     width: 28px;
     height: 28px;
+  }
+  .suite-popover {
+    width: min(296px, calc(100vw - 16px));
   }
   .btn-header.icon-only,
   .btn-header#btn-share,
@@ -3893,7 +4133,9 @@ select:focus-visible {
   .stat-target-hint,
   .renewal-controls,
   .note-action-btn,
-  .starter-guide {
+  .starter-guide,
+  .suite-popover,
+  .brand-chevron {
     display: none !important;
   }
 
@@ -5586,6 +5828,7 @@ html[data-layout='wide'] .btn-layout-wide {
   color: var(--text);
   cursor: pointer;
   white-space: nowrap;
+  user-select: none;
   transition: all 0.15s ease;
 }
 
@@ -5630,6 +5873,7 @@ html[data-layout='wide'] .btn-layout-wide {
   color: var(--muted);
   cursor: pointer;
   white-space: nowrap;
+  user-select: none;
   font-variant-numeric: tabular-nums lining-nums;
   animation: starterUndoIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
   transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
