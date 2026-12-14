@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>TrueWealth — Atelier Wealth &amp; Compounding Calculator</title>
+    <meta
+      name="description"
+      content="An atelier-grade, private stock market wealth calculator. S&P 500 historical modeling, weekly to yearly compounding schedules, real purchasing power, and interactive charts. 100% client-side."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#090b10" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f8f9fa" media="(prefers-color-scheme: light)" />
+    <link rel="canonical" href="https://truemortgagemath.com/wealth/" />
+    <link rel="icon" type="image/svg+xml" href="/wealth/favicon.svg" />
+    <link rel="manifest" href="/wealth/manifest.json" />
+    <script>
+      try {
+        var t = localStorage.getItem('truewealth:theme');
+        if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    </script>
+    <link rel="stylesheet" href="./src/styles/main.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="brand-switcher" id="brand-switcher">
+        <div class="brand" id="brand-trigger">
+          <button
+            id="btn-suite-menu"
+            class="brand-emblem brand-home-btn"
+            type="button"
+            title="Atelier Financial Suite — switch calculators"
+            aria-label="Open Atelier Financial Suite menu"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="suite-popover"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 19h18" opacity="0.45" />
+              <path d="M4 16.5C8.5 15.8 11.5 13 15 8.8L19.5 4.5" />
+              <polyline points="14.5 4.5 19.5 4.5 19.5 9.5" />
+              <circle cx="12.5" cy="11.6" r="1.4" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+          <div class="brand-text">
+            <div class="brand-name-row">
+              <span class="brand-name">TRUE WEALTH</span>
+              <svg class="brand-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </div>
+            <span class="brand-tag">ATELIER · ED. 1.0</span>
+          </div>
+        </div>
+        <div class="suite-popover" id="suite-popover" role="menu" aria-label="Atelier Financial Suite" hidden>
+          <div class="suite-popover-head">
+            <span class="suite-popover-eye">Atelier Suite</span>
+            <span class="suite-popover-badge">Auto-saved</span>
+          </div>
+          <div class="suite-list">
+            <button type="button" class="suite-item is-current" role="menuitem" aria-current="page" data-suite-current="wealth">
+              <span class="suite-item-icon suite-icon-wealth" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 19h18" opacity="0.45" />
+                  <path d="M4 16.5C8.5 15.8 11.5 13 15 8.8L19.5 4.5" />
+                  <polyline points="14.5 4.5 19.5 4.5 19.5 9.5" />
+                  <circle cx="12.5" cy="11.6" r="1.4" fill="currentColor" stroke="none" />
+                </svg>
+              </span>
+              <span class="suite-item-body">
+                <span class="suite-item-title">TrueWealth</span>
+                <span class="suite-item-desc">Compounding &amp; real wealth</span>
+              </span>
+              <span class="suite-item-pill">Current</span>
+            </button>
+            <a
+              class="suite-item"
+              id="link-suite-mortgage"
+              href="/"
+              role="menuitem"
+              data-suite-link="mortgage"
+            >
+              <span class="suite-item-icon suite-icon-mortgage" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 10.5L12 3l9 7.5" />
+                  <path d="M5 9.5V20a1 1 0 001 1h12a1 1 0 001-1V9.5" />
+                  <path d="M9 21V12h6v9" />
+                </svg>
+              </span>
+              <span class="suite-item-body">
+                <span class="suite-item-title">True Mortgage Math</span>
+                <span class="suite-item-desc">Payoff, renewal &amp; amortization</span>
+              </span>
+              <span class="suite-item-arrow" aria-hidden="true">→</span>
+            </a>
+          </div>
+          <p class="suite-popover-foot">Your wealth figures stay saved privately on this device when you switch.</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-pin" class="btn-header btn-pin" type="button" title="Pin current plan as Plan A to compare against changes" aria-label="Pin to compare" aria-pressed="false">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 17v5" />
+            <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+          </svg>
+          <span class="btn-text" id="btn-pin-text">Pin to compare</span>
+        </button>
+        <button id="btn-share" class="btn-header" type="button" title="Share wealth plan link" aria-label="Share plan">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+            <polyline points="16 6 12 2 8 6" />
+            <line x1="12" y1="2" x2="12" y2="15" />
+          </svg>
+          <span class="btn-text">Share</span>
+        </button>
+        <button id="btn-theme" class="btn-header icon-only" type="button" title="Toggle color theme" aria-label="Toggle theme">
+          <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="5" />
+            <line x1="12" y1="1" x2="12" y2="3" />
+            <line x1="12" y1="21" x2="12" y2="23" />
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+            <line x1="1" y1="12" x2="3" y2="12" />
+            <line x1="21" y1="12" x2="23" y2="12" />
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+          </svg>
+          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+        </button>
+        <button id="btn-print" class="btn-header icon-only" type="button" title="Print executive wealth statement" aria-label="Print statement">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 6 2 18 2 18 9" />
+            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+            <rect x="6" y="14" width="12" height="8" />
+          </svg>
+        </button>
+        <button id="btn-reset" class="btn-link" type="button">Reset</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <!-- ================= INPUTS ATELIER ================= -->
+      <form class="card inputs" id="wealth-form" autocomplete="off" novalidate>
+        <!-- Horizon Mode Switcher -->
+        <div class="segmented" role="radiogroup" aria-label="Timeline mode">
+          <button type="button" class="seg-btn active" data-mode="age" role="radio" aria-checked="true">By Age</button>
+          <button type="button" class="seg-btn" data-mode="date" role="radio" aria-checked="false">By Date</button>
+        </div>
+
+        <!-- Age Horizon Mode -->
+        <div data-show="age">
+          <div class="field-header">
+            <span class="field-group-label">Investment timeline</span>
+            <span class="horizon-tag" id="horizon-badge-age">—</span>
+          </div>
+          <div class="row-2">
+            <div class="field grow">
+              <label for="in-start-age">Starting age</label>
+              <div class="input-wrap">
+                <input id="in-start-age" data-key="startAge" type="number" inputmode="decimal" min="0" max="95" step="1" />
+                <span class="suffix">yrs</span>
+              </div>
+              <div class="slider-wrap">
+                <input id="slider-start-age" class="hairline-slider" type="range" min="0" max="75" step="1" value="18" aria-label="Adjust starting age" />
+              </div>
+            </div>
+            <div class="field grow">
+              <label for="in-end-age">Target age</label>
+              <div class="input-wrap">
+                <input id="in-end-age" data-key="endAge" type="number" inputmode="decimal" min="1" max="100" step="1" />
+                <span class="suffix">yrs</span>
+              </div>
+              <div class="slider-wrap">
+                <input id="slider-end-age" class="hairline-slider" type="range" min="10" max="95" step="1" value="65" aria-label="Adjust target age" />
+              </div>
+            </div>
+          </div>
+          <div class="quick-pills" role="group" aria-label="Target age presets">
+            <span class="quick-pill-label">Target</span>
+            <button type="button" class="micro-pill" data-target-age="45">45</button>
+            <button type="button" class="micro-pill" data-target-age="55">55</button>
+            <button type="button" class="micro-pill" data-target-age="60">60</button>
+            <button type="button" class="micro-pill" data-target-age="65">65</button>
+            <button type="button" class="micro-pill" data-target-age="70">70</button>
+          </div>
+        </div>
+
+        <!-- Date Horizon Mode -->
+        <div data-show="date" hidden>
+          <div class="field-header">
+            <span class="field-group-label">Calendar horizon</span>
+            <span class="horizon-tag" id="horizon-badge-date">—</span>
+          </div>
+          <div class="row-2">
+            <div class="field grow">
+              <label for="in-start-date">Start date</label>
+              <input id="in-start-date" data-key="startDate" type="date" />
+            </div>
+            <div class="field grow">
+              <label for="in-end-date">End date</label>
+              <input id="in-end-date" data-key="endDate" type="date" />
+            </div>
+          </div>
+          <div class="quick-pills" role="group" aria-label="Horizon year presets">
+            <span class="quick-pill-label">Horizon</span>
+            <button type="button" class="micro-pill" data-horizon-years="10">10y</button>
+            <button type="button" class="micro-pill" data-horizon-years="20">20y</button>
+            <button type="button" class="micro-pill" data-horizon-years="30">30y</button>
+            <button type="button" class="micro-pill" data-horizon-years="40">40y</button>
+            <button type="button" class="micro-pill" data-horizon-years="47">47y</button>
+          </div>
+        </div>
+
+        <!-- Starting Sum -->
+        <div class="field">
+          <div class="field-header">
+            <label for="in-starting-sum">Starting sum</label>
+            <span class="horizon-tag" id="starting-sum-share"></span>
+          </div>
+          <div class="input-wrap">
+            <span class="prefix" data-currency>$</span>
+            <input id="in-starting-sum" data-key="startingSum" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+          </div>
+          <div class="quick-pills" role="group" aria-label="Starting sum presets">
+            <span class="quick-pill-label">Start</span>
+            <button type="button" class="micro-pill" data-starting="0">$0</button>
+            <button type="button" class="micro-pill" data-starting="1000">$1k</button>
+            <button type="button" class="micro-pill" data-starting="5000">$5k</button>
+            <button type="button" class="micro-pill" data-starting="10000">$10k</button>
+            <button type="button" class="micro-pill" data-starting="50000">$50k</button>
+          </div>
+        </div>
+
+        <!-- Recurring Contribution & Frequency -->
+        <div class="field">
+          <div class="field-header">
+            <label for="in-contribution">Recurring contribution</label>
+            <span class="horizon-tag" id="contrib-equiv-badge">—</span>
+          </div>
+          <div class="row-2">
+            <div class="input-wrap grow">
+              <span class="prefix" data-currency>$</span>
+              <input id="in-contribution" data-key="contributionAmount" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+            </div>
+            <div class="freq-select-wrap">
+              <select id="in-frequency" data-key="frequency" aria-label="Contribution frequency">
+                <option value="weekly">Weekly</option>
+                <option value="bi-weekly">Bi-Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="yearly">Yearly</option>
+              </select>
+            </div>
+          </div>
+          <div class="slider-wrap">
+            <input id="slider-contribution" class="hairline-slider" type="range" min="0" max="2500" step="25" value="250" aria-label="Adjust recurring contribution" />
+          </div>
+          <div class="quick-pills" id="contrib-quick-pills" role="group" aria-label="Contribution presets">
+            <span class="quick-pill-label">Quick</span>
+            <button type="button" class="micro-pill" data-contrib-preset="0">$100</button>
+            <button type="button" class="micro-pill" data-contrib-preset="1">$250</button>
+            <button type="button" class="micro-pill" data-contrib-preset="2">$500</button>
+            <button type="button" class="micro-pill" data-contrib-preset="3">$1k</button>
+          </div>
+        </div>
+
+        <!-- Market Return Rate -->
+        <div class="field">
+          <div class="field-header">
+            <label for="in-return">Annual return rate</label>
+            <div class="stepper-micro">
+              <button type="button" class="stepper-btn" id="btn-return-minus" title="Return −0.5%" aria-label="Decrease return by 0.5%">−</button>
+              <button type="button" class="stepper-btn" id="btn-return-plus" title="Return +0.5%" aria-label="Increase return by 0.5%">+</button>
+            </div>
+          </div>
+          <div class="input-wrap">
+            <input id="in-return" data-key="annualReturn" type="number" inputmode="decimal" min="-20" max="40" step="0.1" />
+            <span class="suffix">% / yr</span>
+          </div>
+          <div class="slider-wrap">
+            <input id="slider-return" class="hairline-slider" type="range" min="0" max="16" step="0.1" value="10.2" aria-label="Adjust annual return rate" />
+          </div>
+          <div class="quick-pills" id="benchmark-pills" role="group" aria-label="Market return benchmarks">
+            <span class="quick-pill-label">Market</span>
+            <button type="button" class="micro-pill" data-return="10.2" title="Historical S&P 500 nominal CAGR with dividends reinvested (10.2%)">S&amp;P 500</button>
+            <button type="button" class="micro-pill" data-return="7" title="Historical S&P 500 inflation-adjusted real return (7.0%)">Real 7%</button>
+            <button type="button" class="micro-pill" data-return="8" title="60% Stocks / 40% Bonds balanced portfolio (8.0%)">60/40</button>
+            <button type="button" class="micro-pill" data-return="5" title="Conservative bond-tilted portfolio (5.0%)">5%</button>
+            <button type="button" class="micro-pill" data-return="4" title="High-Yield Savings Account (4.0%)">HYSA 4%</button>
+          </div>
+          <p class="hint" id="return-hint"></p>
+        </div>
+
+        <!-- Accelerate Your Wealth -->
+        <details class="section" open>
+          <summary>Accelerate your wealth <span class="optional">step-ups · raises · lump sums</span></summary>
+
+          <!-- Toggle 1: Step Up Deposits by Age -->
+          <div class="stepup-card" id="age-step-card">
+            <div class="stepup-head">
+              <div class="stepup-title-col">
+                <span class="stepup-title">Step up by age</span>
+                <span class="stepup-sub" id="age-step-summary">Jump deposits to target amounts at key ages</span>
+              </div>
+              <div class="stepup-head-right">
+                <span class="stepup-boost-pill" id="age-step-boost" hidden></span>
+                <label class="atelier-switch" for="toggle-age-step" title="Toggle age-based contribution step-ups">
+                  <input type="checkbox" id="toggle-age-step" role="switch" aria-label="Enable contribution step-ups by age" aria-controls="age-step-panel" />
+                  <span class="atelier-switch-track" aria-hidden="true">
+                    <span class="atelier-switch-thumb"></span>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div class="stepup-body" id="age-step-panel" hidden>
+              <div class="quick-pills stepup-presets" id="age-step-presets" role="group" aria-label="Age step-up presets">
+                <span class="quick-pill-label">Presets</span>
+                <button type="button" class="micro-pill" data-age-preset="career" title="Career Ladder: step up at ages 25, 30, 40, and 50">Career</button>
+                <button type="button" class="micro-pill" data-age-preset="gradual" title="Gradual Climb: comfortable increases each decade">Gradual</button>
+                <button type="button" class="micro-pill" data-age-preset="peak" title="Peak Earner: accelerated deposits through ages 30–50+">Peak</button>
+                <button type="button" class="micro-pill" data-age-preset="custom" id="pill-age-custom" title="Plug in your own custom ages and dollar amounts">Custom</button>
+              </div>
+
+              <div class="age-step-list" id="age-step-list" role="list" aria-label="Age milestone deposit amounts"></div>
+
+              <div class="age-step-foot">
+                <button type="button" class="stepup-add-btn" id="btn-add-age-step">
+                  <span aria-hidden="true">+</span> Add age step
+                </button>
+                <span class="stepup-trail" id="age-step-trail"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Toggle 2: Step Up Deposits by Time Frame (Every 1, 2, 5, or Custom Years) -->
+          <div class="stepup-card" id="interval-step-card">
+            <div class="stepup-head">
+              <div class="stepup-title-col">
+                <span class="stepup-title">Step up by time frame</span>
+                <span class="stepup-sub" id="interval-step-summary">Increase deposits every 1, 2, or 5 years</span>
+              </div>
+              <div class="stepup-head-right">
+                <span class="stepup-boost-pill" id="interval-step-boost" hidden></span>
+                <label class="atelier-switch" for="toggle-interval-step" title="Toggle time-frame recurring step-ups">
+                  <input type="checkbox" id="toggle-interval-step" role="switch" aria-label="Enable contribution step-ups by time frame" aria-controls="interval-step-panel" />
+                  <span class="atelier-switch-track" aria-hidden="true">
+                    <span class="atelier-switch-thumb"></span>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div class="stepup-body" id="interval-step-panel" hidden>
+              <div class="quick-pills stepup-presets" id="interval-combo-presets" role="group" aria-label="Time frame step-up presets">
+                <span class="quick-pill-label">Presets</span>
+                <button type="button" class="micro-pill" data-interval-preset="yr1">+$25 / 1y</button>
+                <button type="button" class="micro-pill" data-interval-preset="yr2">+$50 / 2y</button>
+                <button type="button" class="micro-pill" data-interval-preset="yr5">+$150 / 5y</button>
+              </div>
+
+              <div class="row-2 stepup-custom-row">
+                <div class="field grow">
+                  <label for="in-interval-amount">Increase by</label>
+                  <div class="input-wrap compact-wrap">
+                    <span class="prefix">+<span data-currency>$</span></span>
+                    <input id="in-interval-amount" data-key="intervalStepAmount" data-format="currency" type="text" inputmode="decimal" placeholder="50" />
+                    <span class="suffix" data-freq-short>/mo</span>
+                  </div>
+                </div>
+                <div class="field interval-yrs-field">
+                  <label for="in-interval-years">Every</label>
+                  <div class="input-wrap compact-wrap">
+                    <input id="in-interval-years" data-key="intervalStepYears" type="number" inputmode="numeric" min="1" max="30" step="1" />
+                    <span class="suffix">yrs</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="quick-pills" role="group" aria-label="Step-up cadence in years">
+                <span class="quick-pill-label">Every</span>
+                <button type="button" class="micro-pill" data-interval-years="1">1 yr</button>
+                <button type="button" class="micro-pill" data-interval-years="2">2 yrs</button>
+                <button type="button" class="micro-pill" data-interval-years="3">3 yrs</button>
+                <button type="button" class="micro-pill" data-interval-years="5">5 yrs</button>
+                <button type="button" class="micro-pill" data-interval-years="10">10 yrs</button>
+              </div>
+
+              <div class="quick-pills" id="interval-amount-pills" role="group" aria-label="Step-up dollar amounts">
+                <span class="quick-pill-label">Add</span>
+                <button type="button" class="micro-pill" data-interval-amt-idx="0">+$25</button>
+                <button type="button" class="micro-pill" data-interval-amt-idx="1">+$50</button>
+                <button type="button" class="micro-pill" data-interval-amt-idx="2">+$100</button>
+                <button type="button" class="micro-pill" data-interval-amt-idx="3">+$250</button>
+              </div>
+
+              <p class="hint stepup-preview" id="interval-step-preview"></p>
+            </div>
+          </div>
+
+          <div class="row-2 stepup-extra-divider">
+            <div class="field grow">
+              <label for="in-escalation">Annual % raise</label>
+              <div class="input-wrap">
+                <input id="in-escalation" data-key="annualEscalation" type="number" inputmode="decimal" min="0" max="25" step="0.5" placeholder="0" />
+                <span class="suffix">% / yr</span>
+              </div>
+              <div class="slider-wrap">
+                <input id="slider-escalation" class="hairline-slider" type="range" min="0" max="10" step="0.5" value="0" aria-label="Adjust annual deposit escalation" />
+              </div>
+            </div>
+            <div class="field grow">
+              <label for="in-annual-lump">Yearly bonus deposit</label>
+              <div class="input-wrap">
+                <span class="prefix" data-currency>$</span>
+                <input id="in-annual-lump" data-key="annualLumpSum" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+              </div>
+              <div class="slider-spacer" aria-hidden="true"></div>
+            </div>
+          </div>
+
+          <div class="field lump-timing-field">
+            <label id="lump-timing-label">Apply yearly bonus</label>
+            <div class="segmented segmented-compact" id="lump-timing-switch" role="radiogroup" aria-labelledby="lump-timing-label">
+              <button type="button" class="seg-btn" data-lump-timing="start" role="radio" aria-checked="false">Start of year</button>
+              <button type="button" class="seg-btn active" data-lump-timing="end" role="radio" aria-checked="true">End of year</button>
+            </div>
+          </div>
+
+          <div class="row-2 onetime-row">
+            <div class="field grow">
+              <label for="in-boost">One-time windfall</label>
+              <div class="input-wrap">
+                <span class="prefix" data-currency>$</span>
+                <input id="in-boost" data-key="oneTimeBoost" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+              </div>
+            </div>
+            <div class="field grow">
+              <label for="in-boost-date">Windfall date</label>
+              <input id="in-boost-date" data-key="oneTimeBoostDate" type="date" aria-label="One-time windfall date" />
+            </div>
+          </div>
+
+          <p class="hint">Increasing deposits by just 3%–5% each year as your career grows quietly adds hundreds of thousands in compounding.</p>
+
+          <button type="button" class="goal-trigger-link" id="btn-open-goal-form">
+            <span>Set target wealth goal</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </details>
+
+        <!-- Real-World Precision & Assumptions -->
+        <details class="section" id="assumptions-section">
+          <summary>Real-world precision <span class="optional">inflation · fees · currency</span></summary>
+          <div class="row-2">
+            <div class="field grow">
+              <label for="in-inflation">Inflation rate</label>
+              <div class="input-wrap">
+                <input id="in-inflation" data-key="inflationRate" type="number" inputmode="decimal" min="0" max="15" step="0.1" />
+                <span class="suffix">%</span>
+              </div>
+            </div>
+            <div class="field grow">
+              <label for="in-fee">Expense ratio / fee</label>
+              <div class="input-wrap">
+                <input id="in-fee" data-key="feeRate" type="number" inputmode="decimal" min="0" max="5" step="0.01" />
+                <span class="suffix">%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="quick-pills" style="margin-top: 8px;" role="group" aria-label="Fee rate presets">
+            <span class="quick-pill-label">Fee</span>
+            <button type="button" class="micro-pill" data-fee="0">0%</button>
+            <button type="button" class="micro-pill" data-fee="0.03">0.03% ETF</button>
+            <button type="button" class="micro-pill" data-fee="0.5">0.50%</button>
+            <button type="button" class="micro-pill" data-fee="1">1.0% Advisor</button>
+          </div>
+
+          <div class="row-2" style="margin-top: 12px;">
+            <div class="field grow">
+              <label for="in-currency">Currency</label>
+              <select id="in-currency" data-key="currency">
+                <option value="USD">USD ($)</option>
+                <option value="CAD">CAD ($)</option>
+                <option value="GBP">GBP (£)</option>
+                <option value="EUR">EUR (€)</option>
+                <option value="AUD">AUD ($)</option>
+              </select>
+            </div>
+            <div class="field grow">
+              <label for="in-swr">Safe withdrawal</label>
+              <div class="input-wrap">
+                <input id="in-swr" data-key="safeWithdrawalRate" type="number" inputmode="decimal" min="1" max="10" step="0.25" />
+                <span class="suffix">%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="row-2" style="margin-top: 12px;">
+            <div class="field grow">
+              <label for="in-compounding">Compounding</label>
+              <select id="in-compounding" data-key="compounding">
+                <option value="effective">Annual CAGR (Exact)</option>
+                <option value="monthly">Nominal Monthly</option>
+                <option value="quarterly">Nominal Quarterly</option>
+                <option value="daily">Nominal Daily</option>
+              </select>
+            </div>
+            <div class="field grow">
+              <label for="in-timing">Deposit timing</label>
+              <select id="in-timing" data-key="contributionTiming">
+                <option value="end">End of period</option>
+                <option value="start">Start of period</option>
+              </select>
+            </div>
+          </div>
+          <p class="hint">Annual CAGR ensures a 10.2% rate yields exactly 10.2% per year across weekly, bi-weekly, monthly, or yearly deposits.</p>
+        </details>
+      </form>
+
+      <!-- ================= RESULTS SUITE ================= -->
+      <section class="results">
+        <div id="sr-summary" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+        <!-- Pinned Plan A Context Bar -->
+        <div class="pinned-bar" id="pinned-bar" hidden>
+          <div class="pinned-bar-info">
+            <span class="pinned-dot" aria-hidden="true"></span>
+            <span class="pinned-bar-label">Comparing vs. <strong>Plan A</strong></span>
+            <span class="pinned-bar-meta" id="pinned-bar-meta"></span>
+          </div>
+          <div class="pinned-bar-actions">
+            <button type="button" class="pinned-action-btn" id="btn-pin-swap" title="Swap Plan A and current Plan B">Swap</button>
+            <button type="button" class="pinned-action-btn" id="btn-pin-restore" title="Restore pinned Plan A">Restore</button>
+            <button type="button" class="pinned-action-btn pinned-clear-btn" id="btn-pin-clear" title="Clear pinned comparison" aria-label="Clear pinned comparison">Clear</button>
+          </div>
+        </div>
+
+        <!-- Prada Haute-Horlogerie Hero Card -->
+        <div class="card hero">
+          <div class="hero-top">
+            <div class="hero-label" id="hero-label">PROJECTED WEALTH AT AGE 65</div>
+            <label class="hero-toggle" for="toggle-real-dollars" title="Adjust projected portfolio into today's purchasing power after inflation">
+              <span class="hero-toggle-text">Today's dollars</span>
+              <input type="checkbox" id="toggle-real-dollars" role="switch" aria-label="View values in today's inflation-adjusted dollars" />
+              <span class="hero-toggle-track" aria-hidden="true">
+                <span class="hero-toggle-thumb"></span>
+              </span>
+            </label>
+          </div>
+
+          <div class="hero-amount">
+            <span id="out-ending-wealth">—</span>
+            <span class="hero-freq" id="out-horizon-tag"></span>
+          </div>
+
+          <div class="hero-delta-row" id="hero-delta-row" hidden>
+            <span class="delta-badge delta-hero" id="delta-wealth"></span>
+            <span class="delta-badge delta-hero" id="delta-income" hidden></span>
+          </div>
+
+          <div class="hero-sub" id="out-hero-sub"></div>
+          <div class="hero-meta-bar" id="hero-meta-bar">
+            <span class="hero-pill" id="out-multiplier-pill">—</span>
+            <span class="hero-pill hero-pill-subtle" id="out-real-companion">—</span>
+          </div>
+          <div class="hero-print-meta" id="out-print-meta"></div>
+        </div>
+
+        <!-- 3-Column Executive Metrics -->
+        <div class="stats">
+          <div class="card stat">
+            <div class="stat-label">Total invested</div>
+            <div class="stat-value" id="out-invested">—</div>
+            <div class="delta-badge" id="delta-invested" hidden></div>
+            <div class="stat-foot" id="out-invested-sub"></div>
+          </div>
+          <div class="card stat">
+            <div class="stat-label">Compound growth</div>
+            <div class="stat-value stat-value-good" id="out-growth">—</div>
+            <div class="delta-badge" id="delta-growth" hidden></div>
+            <div class="stat-foot" id="out-growth-sub"></div>
+          </div>
+          <div class="card stat stat-interactive" id="stat-goal-card" role="button" tabindex="0" aria-expanded="false" aria-controls="goal-seeker-card" title="Click to solve for a target wealth goal">
+            <div class="stat-label-row">
+              <span class="stat-label" id="out-income-label">4% Monthly income</span>
+              <span class="stat-target-hint">Set goal →</span>
+            </div>
+            <div class="stat-value" id="out-income">—</div>
+            <div class="delta-badge" id="delta-income-stat" hidden></div>
+            <div class="stat-foot" id="out-income-sub"></div>
+          </div>
+        </div>
+
+        <!-- Reverse Goal-Seeker Card -->
+        <div class="card goal-seeker" id="goal-seeker-card" hidden>
+          <div class="goal-header">
+            <div>
+              <div class="goal-eye">Reverse Goal-Seeker</div>
+              <div class="goal-title">Reach a target wealth milestone</div>
+            </div>
+            <button type="button" class="goal-close-btn" id="btn-goal-close" aria-label="Close goal seeker" title="Close">×</button>
+          </div>
+          <div class="goal-controls">
+            <div class="goal-presets" role="group" aria-label="Target wealth presets">
+              <button type="button" class="micro-pill" data-goal-target="500000">$500k</button>
+              <button type="button" class="micro-pill active" data-goal-target="1000000">$1M</button>
+              <button type="button" class="micro-pill" data-goal-target="2000000">$2M</button>
+              <button type="button" class="micro-pill" data-goal-target="5000000">$5M</button>
+            </div>
+            <div class="goal-inputs">
+              <div class="field goal-field-target">
+                <label for="in-goal-target">Target portfolio</label>
+                <div class="input-wrap goal-input-wrap">
+                  <span class="prefix" data-currency>$</span>
+                  <input id="in-goal-target" data-format="currency" type="text" inputmode="decimal" value="1,000,000" />
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="goal-result" id="goal-result">
+            <div class="goal-result-text" id="goal-result-text"></div>
+            <button type="button" class="btn goal-apply-btn" id="btn-goal-apply">Apply contribution</button>
+          </div>
+        </div>
+
+        <!-- Compounding Advantage Card -->
+        <div class="card savings" id="advantage-card" hidden>
+          <div class="savings-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
+              <polyline points="17 6 23 6 23 12" />
+            </svg>
+          </div>
+          <div>
+            <div class="savings-title" id="out-advantage-title"></div>
+            <div class="savings-sub" id="out-advantage-sub"></div>
+            <div class="savings-return" id="out-advantage-rule72" hidden></div>
+          </div>
+        </div>
+
+        <!-- Smart Contextual Notes -->
+        <ul class="notes" id="notes"></ul>
+
+        <!-- Interactive 8-Slide Retina Chart Suite -->
+        <div class="card chart-card" id="chart-card">
+          <div class="chart-header">
+            <div class="chart-title-group">
+              <span class="card-title chart-active-title" id="chart-active-title">Wealth growth over time</span>
+              <div class="chart-tabs" role="tablist" aria-label="Wealth charts">
+                <button type="button" class="chart-tab-btn active" id="chart-tab-0" role="tab" aria-selected="true" aria-controls="chart-slide-0" data-tab="0">Growth</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-1" role="tab" aria-selected="false" aria-controls="chart-slide-1" data-tab="1">Annual</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-2" role="tab" aria-selected="false" aria-controls="chart-slide-2" data-tab="2">Cost of Waiting</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-3" role="tab" aria-selected="false" aria-controls="chart-slide-3" data-tab="3">Ways to Grow</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-4" role="tab" aria-selected="false" aria-controls="chart-slide-4" data-tab="4">Tipping Point</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-5" role="tab" aria-selected="false" aria-controls="chart-slide-5" data-tab="5">Deposits</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-6" role="tab" aria-selected="false" aria-controls="chart-slide-6" data-tab="6">Scenarios</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-7" role="tab" aria-selected="false" aria-controls="chart-slide-7" data-tab="7">Breakdown</button>
+              </div>
+            </div>
+            <button type="button" class="chart-expand-btn" id="chart-expand-btn" title="Enlarge chart" aria-label="Enlarge chart" aria-expanded="false">+</button>
+          </div>
+
+          <div class="chart-carousel-viewport" id="chart-carousel-viewport" tabindex="0" aria-label="Interactive wealth charts (use Left/Right arrows to switch charts, Up/Down arrows to inspect values, Enter to apply)">
+            <!-- Slide 0: Wealth Growth Over Time -->
+            <div class="chart-slide print-featured" id="chart-slide-0" role="tabpanel" aria-labelledby="chart-tab-0" data-slide="0" data-chart="growth" data-title="Wealth growth over time">
+              <div class="print-chart-title">Wealth growth over time</div>
+              <div id="chart-growth" class="chart-container"></div>
+              <div class="legend" id="chart-legend-growth">
+                <span><i class="swatch growth"></i>Compound growth</span>
+                <span><i class="swatch contrib"></i>Contributions</span>
+                <span><i class="swatch start"></i>Starting sum</span>
+                <span id="legend-secondary-lens"><i class="swatch base"></i><span class="legend-lens-text">Today's dollars</span></span>
+                <span id="legend-pinned" hidden><i class="swatch pinned"></i>Pinned Plan A</span>
+              </div>
+              <div class="print-chart-caption" id="print-caption-growth"></div>
+            </div>
+
+            <!-- Slide 1: Annual Wealth Engine -->
+            <div class="chart-slide" id="chart-slide-1" role="tabpanel" aria-labelledby="chart-tab-1" data-slide="1" data-chart="annual" data-title="Annual wealth engine">
+              <div id="chart-annual" class="chart-container"></div>
+              <div class="legend" id="chart-legend-annual">
+                <span class="legend-item" data-cat="growth"><i class="swatch growth"></i>Annual investment growth</span>
+                <span class="legend-item" data-cat="contrib"><i class="swatch contrib"></i>Annual contributions</span>
+              </div>
+            </div>
+
+            <!-- Slide 2: Cost of Waiting -->
+            <div class="chart-slide" id="chart-slide-2" role="tabpanel" aria-labelledby="chart-tab-2" data-slide="2" data-chart="waiting" data-title="Cost of waiting to start">
+              <div id="chart-waiting" class="chart-container"></div>
+              <div class="legend" id="chart-legend-waiting">
+                <span><i class="swatch growth"></i>Ending portfolio achieved</span>
+                <span><i class="swatch loss"></i>Wealth forfeited by waiting (dashed)</span>
+              </div>
+            </div>
+
+            <!-- Slide 3: Ways to Grow Leaderboard -->
+            <div class="chart-slide" id="chart-slide-3" role="tabpanel" aria-labelledby="chart-tab-3" data-slide="3" data-chart="strategies" data-title="Many ways to grow your money">
+              <div id="chart-strategies" class="chart-container clickable"></div>
+              <div class="legend" id="chart-legend-strategies">
+                <span><i class="swatch contrib"></i>Your current plan</span>
+                <span><i class="swatch growth"></i>Alternative wealth paths</span>
+                <span class="legend-note">Click any bar to apply strategy</span>
+              </div>
+            </div>
+
+            <!-- Slide 4: Compounding Tipping Point -->
+            <div class="chart-slide print-featured" id="chart-slide-4" role="tabpanel" aria-labelledby="chart-tab-4" data-slide="4" data-chart="tipping" data-title="Compounding tipping point">
+              <div class="print-chart-title">Compounding tipping point</div>
+              <div id="chart-tipping" class="chart-container"></div>
+              <div class="legend" id="chart-legend-tipping">
+                <span><i class="swatch growth"></i>Annual market growth</span>
+                <span><i class="swatch contrib"></i>Annual deposits</span>
+                <span><i class="swatch cyan"></i>Crossover inflection</span>
+              </div>
+              <div class="print-chart-caption" id="print-caption-tipping"></div>
+            </div>
+
+            <!-- Slide 5: Contribution Power -->
+            <div class="chart-slide" id="chart-slide-5" role="tabpanel" aria-labelledby="chart-tab-5" data-slide="5" data-chart="contribution" data-title="Contribution power curve">
+              <div id="chart-contribution" class="chart-container clickable"></div>
+              <div class="legend" id="chart-legend-contribution">
+                <span><i class="swatch growth"></i>Ending portfolio</span>
+                <span><i class="swatch contrib"></i>Monthly SWR income (dashed)</span>
+                <span class="legend-note">Click any point to set deposit</span>
+              </div>
+            </div>
+
+            <!-- Slide 6: Market Scenarios + S&P 500 1928–2024 History -->
+            <div class="chart-slide" id="chart-slide-6" role="tabpanel" aria-labelledby="chart-tab-6" data-slide="6" data-chart="scenarios" data-title="Market scenarios &amp; S&amp;P 500 history">
+              <div id="chart-scenarios" class="chart-container"></div>
+              <div class="legend" id="chart-legend-scenarios">
+                <span><i class="swatch growth"></i>Your rate / S&amp;P 500</span>
+                <span><i class="swatch hist"></i>S&amp;P 1928–2024 (10th–90th pct)</span>
+                <span><i class="swatch base"></i>HYSA 4% · 6% · 8% · 12%</span>
+              </div>
+            </div>
+
+            <!-- Slide 7: Final Wealth Breakdown -->
+            <div class="chart-slide" id="chart-slide-7" role="tabpanel" aria-labelledby="chart-tab-7" data-slide="7" data-chart="breakdown" data-title="Final wealth breakdown">
+              <div id="chart-breakdown" class="chart-container"></div>
+              <div class="legend" id="chart-legend-breakdown">
+                <span class="legend-item" data-cat="growth"><i class="swatch growth"></i>Compound growth</span>
+                <span class="legend-item" data-cat="contrib"><i class="swatch contrib"></i>Contributions</span>
+                <span class="legend-item" data-cat="start"><i class="swatch start"></i>Starting sum</span>
+                <span class="legend-item" id="legend-breakdown-fee" data-cat="fee" hidden><i class="swatch loss"></i>Fee drag</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="chart-caption" id="chart-caption" aria-live="polite"></div>
+
+          <div class="chart-footer">
+            <button type="button" class="chart-nav-btn prev" id="chart-prev-btn" aria-label="Previous chart" title="Previous chart">‹</button>
+            <div class="chart-dots" role="group" aria-label="Chart slide indicators">
+              <button type="button" class="chart-dot active" data-dot="0" aria-label="Go to Wealth growth over time" aria-current="true"></button>
+              <button type="button" class="chart-dot" data-dot="1" aria-label="Go to Annual wealth engine" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="2" aria-label="Go to Cost of waiting" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="3" aria-label="Go to Ways to grow" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="4" aria-label="Go to Compounding tipping point" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="5" aria-label="Go to Contribution power" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="6" aria-label="Go to Market scenarios" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="7" aria-label="Go to Final breakdown" aria-current="false"></button>
+            </div>
+            <button type="button" class="chart-nav-btn next" id="chart-next-btn" aria-label="Next chart" title="Next chart">›</button>
+          </div>
+        </div>
+
+        <!-- Wealth Composition & Purchasing Power Lens -->
+        <div class="card">
+          <div class="card-header-row">
+            <div class="card-title">Where your wealth comes from</div>
+            <span class="repay-ratio" id="out-wealth-ratio"></span>
+          </div>
+          <div class="bar" id="breakdown-bar">
+            <div class="bar-seg start" id="bar-start"></div>
+            <div class="bar-seg contrib" id="bar-contrib"></div>
+            <div class="bar-seg growth" id="bar-growth"></div>
+          </div>
+          <div class="bar-legend">
+            <span id="legend-bar-start"><i class="swatch start"></i>Starting <strong id="out-bar-start"></strong></span>
+            <span><i class="swatch contrib"></i>Deposits <strong id="out-bar-contrib"></strong></span>
+            <span><i class="swatch growth"></i>Growth <strong id="out-bar-growth"></strong></span>
+          </div>
+
+          <div class="ledger-block" id="purchasing-power-ledger">
+            <div class="card-header-row ledger-header">
+              <div class="card-title">Purchasing power &amp; retirement income lens</div>
+              <span class="repay-ratio" id="out-real-rate-tag"></span>
+            </div>
+            <dl id="wealth-ledger-list"></dl>
+          </div>
+        </div>
+
+        <!-- Prada Wealth Horizons + Full Compounding Schedule -->
+        <details class="card schedule" id="schedule-details" open>
+          <summary class="card-title schedule-summary">
+            <span class="schedule-summary-content">
+              <span class="schedule-summary-title">
+                <span id="schedule-title">Yearly schedule</span>
+              </span>
+              <span class="schedule-switch" role="radiogroup" aria-label="Schedule interval">
+                <button type="button" class="schedule-switch-btn active" data-schedule-view="yearly" role="radio" aria-checked="true">Yearly</button>
+                <button type="button" class="schedule-switch-btn" id="schedule-btn-period" data-schedule-view="period" role="radio" aria-checked="false">Monthly</button>
+              </span>
+            </span>
+          </summary>
+
+          <!-- Prada Wealth Horizons Executive Milestone Showcase -->
+          <div class="milestones-showcase-wrap" id="milestones-showcase-wrap">
+            <div class="milestones-showcase-header">
+              <div class="milestones-showcase-title">
+                <span class="milestones-eye">Wealth Horizons</span>
+                <span class="milestones-count" id="milestones-count">4 Landmarks</span>
+              </div>
+              <label class="milestones-explain-toggle" for="toggle-milestone-explain" title="Toggle plain-English explanations when hovering or clicking milestone boxes">
+                <span class="milestones-explain-label">Explain boxes</span>
+                <input type="checkbox" id="toggle-milestone-explain" role="switch" aria-label="Toggle milestone box explanations" checked />
+                <span class="atelier-switch-track atelier-switch-sm" aria-hidden="true">
+                  <span class="atelier-switch-thumb"></span>
+                </span>
+              </label>
+            </div>
+            <div class="milestones-showcase" id="milestones-showcase" role="region" aria-label="Key wealth milestones"></div>
+            <div class="milestone-explain-panel" id="milestone-explain-panel" role="region" aria-live="polite" hidden></div>
+          </div>
+
+          <div class="table-wrap">
+            <table id="schedule-table" data-view="yearly">
+              <thead>
+                <tr id="schedule-thead-row">
+                  <th class="col-year"><span class="th-full">Year</span><span class="th-short">Yr</span></th>
+                  <th class="col-contrib"><span class="th-full">Contributed</span><span class="th-short">Dep</span></th>
+                  <th class="col-growth"><span class="th-full">Growth</span><span class="th-short">Gain</span></th>
+                  <th class="col-invested"><span class="th-full">Total In</span><span class="th-short">In</span></th>
+                  <th class="col-balance"><span class="th-full">Balance</span><span class="th-short">Bal</span></th>
+                </tr>
+              </thead>
+              <tbody id="schedule-body"></tbody>
+            </table>
+          </div>
+
+          <div class="schedule-actions">
+            <button type="button" class="btn" id="btn-csv">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span>Download CSV</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-copy-summary">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              <span>Copy summary</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-print-table">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 6 2 18 2 18 9" />
+                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                <rect x="6" y="14" width="12" height="8" />
+              </svg>
+              <span>Print Statement</span>
+            </button>
+          </div>
+        </details>
+
+        <p class="disclaimer">
+          Illustrative projections only. Stock market returns fluctuate annually and past S&amp;P 500 performance does not guarantee future results.
+          Taxes depend on account type (Roth IRA, 401(k), TFSA, RRSP, taxable). Everything runs 100% locally in your browser — zero tracking or cloud storage.
+        </p>
+      </section>
+    </main>
+
+    <!-- Floating Toast Notification -->
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

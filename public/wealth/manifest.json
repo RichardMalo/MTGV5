@@ -1,0 +1,19 @@
+{
+  "name": "TrueWealth — Atelier Wealth & Compounding Calculator",
+  "short_name": "TrueWealth",
+  "description": "A bespoke, private wealth and stock market compounding calculator. Architectural precision, S&P 500 historical modeling, and real purchasing power. 100% client-side.",
+  "id": "/wealth/",
+  "start_url": "/wealth/",
+  "scope": "/wealth/",
+  "display": "standalone",
+  "background_color": "#090b10",
+  "theme_color": "#090b10",
+  "icons": [
+    {
+      "src": "/wealth/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

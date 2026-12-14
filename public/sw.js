@@ -3,14 +3,18 @@
  * Caches app shell & built assets so the calculator opens reliably anywhere, even with zero signal.
  */
 
-const CACHE_NAME = 'truemortgagemath-v5.6';
+const CACHE_NAME = 'truemortgagemath-v5.7';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
   '/manifest.json',
   '/favicon.ico',
   '/icon-192.png',
-  '/icon-512.png'
+  '/icon-512.png',
+  '/wealth/',
+  '/wealth/index.html',
+  '/wealth/manifest.json',
+  '/wealth/favicon.svg'
 ];
 
 self.addEventListener('install', (event) => {
@@ -38,8 +42,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests: network-first so new deployments appear immediately, offline fallback to cached shell
+  // Navigation requests: network-first so new deployments appear immediately, offline fallback to matching app shell
   if (request.mode === 'navigate') {
+    const isWealth = url.pathname === '/wealth' || url.pathname.startsWith('/wealth/');
+    const shellKey = isWealth ? '/wealth/index.html' : '/index.html';
+    const fallbackUrl = isWealth ? '/wealth/' : '/';
     event.respondWith(
       fetch(request)
         .then((response) => {
@@ -48,13 +55,13 @@ self.addEventListener('fetch', (event) => {
             event.waitUntil(
               caches
                 .open(CACHE_NAME)
-                .then((cache) => cache.put('/index.html', copy))
+                .then((cache) => cache.put(shellKey, copy))
                 .catch(() => {})
             );
           }
           return response;
         })
-        .catch(() => caches.match('/index.html').then((cached) => cached || caches.match('/')))
+        .catch(() => caches.match(shellKey).then((cached) => cached || caches.match(fallbackUrl)))
     );
     return;
   }

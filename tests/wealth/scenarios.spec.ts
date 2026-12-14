@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_INPUTS } from '../../wealth/src/core/presets.js';
+import { analyzeWealth, runSimulation } from '../../wealth/src/core/wealth.js';
+import {
+  buildMilestones,
+  comparePlans,
+  contributionSweep,
+  costOfWaiting,
+  marketScenariosAnalysis,
+  solveContributionForGoal,
+  strategyLeaderboard,
+  tippingPointAnalysis
+} from '../../wealth/src/core/scenarios.js';
+
+describe('TrueWealth Scenarios, Milestones & Analytical Solvers', () => {
+  const defaultAnalysis = analyzeWealth(DEFAULT_INPUTS);
+
+  it('generates chronological Wealth Horizons milestones ending at the target horizon', () => {
+    const ms = buildMilestones(defaultAnalysis);
+    expect(ms.length).toBe(5); // Crossover, $100k, 50% Growth, $1M, Age 65 Destiny
+    expect(ms[ms.length - 1]!.key).toBe('horizon');
+    for (let i = 1; i < ms.length; i++) {
+      expect(ms[i]!.periodIndex).toBeGreaterThanOrEqual(ms[i - 1]!.periodIndex);
+    }
+    expect(ms.some((m) => m.key === 'crossover')).toBe(true);
+    expect(ms.some((m) => m.key === 'million')).toBe(true);
+    for (const m of ms) {
+      expect(m.explainHeadline.length).toBeGreaterThan(20);
+      expect(m.explainNumbers.length).toBeGreaterThan(20);
+      expect(m.explainContext.length).toBeGreaterThan(15);
+    }
+    const half = ms.find((m) => m.key === 'halfgrowth')!;
+    expect(half.explainHeadline).toContain('more than half');
+    expect(half.explainNumbers).toContain('pure compounding profit');
+  });
+
+  it('shows strictly increasing wealth lost as start delay grows in Cost of Waiting', () => {
+    const pts = costOfWaiting(defaultAnalysis);
+    expect(pts.length).toBeGreaterThanOrEqual(4);
+    expect(pts[0]!.delayYears).toBe(0);
+    expect(pts[0]!.lostWealth).toBe(0);
+    for (let i = 1; i < pts.length; i++) {
+      expect(pts[i]!.lostWealth).toBeGreaterThan(pts[i - 1]!.lostWealth);
+      expect(pts[i]!.endingBalance).toBeLessThan(pts[i - 1]!.endingBalance);
+    }
+  });
+
+  it('ranks Ways to Grow strategies descending and includes current plan + HYSA benchmark', () => {
+    const list = strategyLeaderboard(defaultAnalysis);
+    expect(list.length).toBe(7);
+    expect(list.some((s) => s.isCurrent)).toBe(true);
+    expect(list.some((s) => s.id === 'hysa')).toBe(true);
+    for (let i = 1; i < list.length; i++) {
+      expect(list[i - 1]!.endingBalance).toBeGreaterThanOrEqual(list[i]!.endingBalance);
+    }
+    // HYSA 4% should trail S&P 500 10.2%, and Age Career Ladder + Time-Frame Step-Up strategies exist
+    const sp = list.find((s) => s.id === 'sp500')!;
+    const hysa = list.find((s) => s.id === 'hysa')!;
+    const career = list.find((s) => s.id === 'sp500-career')!;
+    const interval = list.find((s) => s.id === 'sp500-interval')!;
+    expect(sp.endingBalance).toBeGreaterThan(hysa.endingBalance * 4);
+    expect(career.patch?.ageStepEnabled).toBe(true);
+    expect(career.endingBalance).toBeGreaterThan(sp.endingBalance);
+    expect(interval.patch?.intervalStepEnabled).toBe(true);
+    expect(interval.endingBalance).toBeGreaterThan(sp.endingBalance);
+  });
+
+  it('includes current contribution in contributionSweep with monotonically increasing outcomes', () => {
+    const sweep = contributionSweep(defaultAnalysis);
+    expect(sweep).not.toBeNull();
+    expect(sweep!.points[sweep!.currentIndex]!.isCurrent).toBe(true);
+    for (let i = 1; i < sweep!.points.length; i++) {
+      expect(sweep!.points[i]!.endingBalance).toBeGreaterThan(sweep!.points[i - 1]!.endingBalance);
+    }
+  });
+
+  it('identifies the exact Compounding Tipping Point where annual growth overtakes deposits', () => {
+    const tip = tippingPointAnalysis(defaultAnalysis);
+    expect(tip.crossoverYear).not.toBeNull();
+    expect(tip.crossoverYear!.growth).toBeGreaterThan(tip.crossoverYear!.contributed);
+    expect(tip.halfGrowthYear).not.toBeNull();
+    expect(tip.halfGrowthYear!.cumulativeGrowth).toBeGreaterThanOrEqual(tip.halfGrowthYear!.cumulativeContributed);
+  });
+
+  it('computes multi-rate market scenarios and authentic 1928–2024 S&P 500 historical envelope', () => {
+    const sc = marketScenariosAnalysis(defaultAnalysis);
+    expect(sc.curves.length).toBeGreaterThanOrEqual(5);
+    expect(sc.historical).not.toBeNull();
+    const h = sc.historical!;
+    expect(h.windowCount).toBe(97 - 47 + 1); // 51 authentic 47-year S&P 500 rolling periods!
+    const lastIdx = h.p50.length - 1;
+    expect(h.worstEnding).toBeLessThanOrEqual(h.p10[lastIdx]!);
+    expect(h.p10[lastIdx]!).toBeLessThanOrEqual(h.p50[lastIdx]!);
+    expect(h.p50[lastIdx]!).toBeLessThanOrEqual(h.p90[lastIdx]!);
+    expect(h.p90[lastIdx]!).toBeLessThanOrEqual(h.bestEnding);
+  });
+
+  it('analytically solves Reverse Goal-Seeker contribution to exact target wealth across frequencies', () => {
+    for (const frequency of ['weekly', 'bi-weekly', 'monthly', 'yearly'] as const) {
+      const a = analyzeWealth({
+        ...DEFAULT_INPUTS,
+        startAge: 25,
+        endAge: 60,
+        startingSum: 5000,
+        contributionAmount: 100,
+        frequency,
+        annualReturn: 10.2
+      });
+      const goal = solveContributionForGoal(a, 2_000_000);
+      expect(goal.feasible).toBe(true);
+      expect(goal.requiredContribution).toBeGreaterThan(0);
+
+      // Verify plugging requiredContribution back in reaches >= $2M and 1 dollar less falls below $2M
+      const verifyAt = runSimulation({ ...a.inputs, contributionAmount: goal.requiredContribution });
+      const verifyBelow = runSimulation({ ...a.inputs, contributionAmount: Math.max(0, goal.requiredContribution - 1) });
+      expect(verifyAt.endingBalance).toBeGreaterThanOrEqual(2_000_000);
+      expect(verifyBelow.endingBalance).toBeLessThan(2_000_000);
+    }
+  });
+
+  it('compares Plan A vs Plan B deltas cleanly', () => {
+    const planA = analyzeWealth({ ...DEFAULT_INPUTS, contributionAmount: 250 });
+    const planB = analyzeWealth({ ...DEFAULT_INPUTS, contributionAmount: 500 });
+    const cmp = comparePlans(planB, planA);
+    expect(cmp.endingDelta).toBeGreaterThan(2_000_000);
+    expect(cmp.investedDelta).toBe(250 * 12 * 47);
+    expect(cmp.monthlyIncomeDelta).toBeGreaterThan(8000);
+  });
+});

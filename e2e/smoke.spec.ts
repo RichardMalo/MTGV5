@@ -847,9 +847,14 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     }
   });
 
-  test('Home button opens Atelier Suite switcher to TrueWealth (same tab), flushes state before leaving, and isolates storage keys', async ({
+  test('Home button opens Atelier Suite switcher to /wealth/ subfolder (same tab), preserves both apps state live, and isolates storage keys', async ({
     page
   }) => {
+    const failedUrls: string[] = [];
+    page.on('response', (res) => {
+      if (res.status() >= 400) failedUrls.push(`${res.status()} ${res.url()}`);
+    });
+
     await page.goto('/');
 
     const trigger = page.locator('#btn-suite-menu');
@@ -863,7 +868,7 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await trigger.click();
     await expect(popover).toBeVisible();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    await expect(wealthLink).toHaveAttribute('href', 'https://richardmalo.github.io/Wealth/');
+    await expect(wealthLink).toHaveAttribute('href', '/wealth/');
     await expect(wealthLink).not.toHaveAttribute('target', '_blank');
 
     // Opening Theme popover cleanly closes Suite popover
@@ -877,35 +882,36 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await page.keyboard.press('Escape');
     await expect(popover).toBeHidden();
 
-    // Edit an input (within debounce window) and click TrueWealth -> synchronous flush saves before navigation & keeps keys isolated
+    // Edit mortgage extra payment (within debounce window) and navigate LIVE to /wealth/
     await page.fill('#in-extra', '375');
     await trigger.click();
     await expect(popover).toBeVisible();
+    await Promise.all([page.waitForURL('**/wealth/**'), wealthLink.click()]);
 
-    // Prevent actual external navigation during test while allowing click handler to flush storage
-    await page.evaluate(() => {
-      document.getElementById('link-suite-wealth')?.addEventListener(
-        'click',
-        (ev) => ev.preventDefault(),
-        { once: true }
-      );
-    });
-    await wealthLink.click();
+    // Verify TrueWealth loads cleanly at /wealth/ and edits independently
+    await expect(page.locator('.brand-name')).toHaveText('TRUE WEALTH');
+    await expect(page.locator('#out-ending-wealth')).toContainText('$');
+    await page.fill('#in-contribution', '775');
 
+    // Switch LIVE back to True Mortgage Math via TrueWealth's Home button
+    await page.click('#btn-suite-menu');
+    await expect(page.locator('#link-suite-mortgage')).toHaveAttribute('href', '/');
+    await Promise.all([page.waitForURL((u) => u.pathname === '/'), page.click('#link-suite-mortgage')]);
+
+    // Mortgage figures were preserved across same-tab switch AND TrueWealth figures coexist with zero key collision
+    await expect(page.locator('#in-extra')).toHaveValue('375');
     const storageAudit = await page.evaluate(() => {
-      const saved = JSON.parse(localStorage.getItem('truemortgage:v5.1') || '{}');
-      const keys = Object.keys(localStorage);
-      return {
-        extraMonthly: saved.extraMonthly,
-        hasTrueWealthKeyOverlap: keys.some((k) => k.startsWith('truewealth:'))
-      };
+      const mtg = JSON.parse(localStorage.getItem('truemortgage:v5.1') || '{}');
+      const wealth = JSON.parse(localStorage.getItem('truewealth:v1.0') || '{}');
+      return { extraMonthly: mtg.extraMonthly, contributionAmount: wealth.contributionAmount };
     });
     expect(storageAudit.extraMonthly).toBe(375);
-    expect(storageAudit.hasTrueWealthKeyOverlap).toBe(false);
+    expect(storageAudit.contributionAmount).toBe(775);
+    expect(failedUrls, 'zero 404s across / and /wealth/').toEqual([]);
 
     // Zero horizontal overflow on 375px & 320px mobile with Suite popover open
-    await trigger.click();
-    await expect(popover).toBeVisible();
+    await page.click('#btn-suite-menu');
+    await expect(page.locator('#suite-popover')).toBeVisible();
     for (const width of [375, 320]) {
       await page.setViewportSize({ width, height: 812 });
       const overflow = await page.evaluate(

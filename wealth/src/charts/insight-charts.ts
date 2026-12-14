@@ -1,0 +1,1033 @@
+/**
+ * TrueWealth — Registry-driven decision & insight charts:
+ *
+ *  - waiting       Cost of Waiting (delaying 2, 5, 10, 15 years)
+ *  - strategies    Ways to Grow Leaderboard (click any bar to apply!)
+ *  - tipping       Compounding Tipping Point (annual growth overtaking annual deposits)
+ *  - contribution  Contribution Power Curve (click any point to set contribution!)
+ *  - scenarios     Market Scenarios + Real 1928–2024 S&P 500 Historical Envelope
+ */
+
+import { FREQUENCIES } from '../core/presets.js';
+import { WealthAnalysis, WealthInputs } from '../core/types.js';
+import {
+  formatAge,
+  formatCompactMoney,
+  formatMoney,
+  formatMultiplier,
+  formatSignedCompactMoney
+} from '../core/format.js';
+import {
+  ContributionSweep,
+  DelayPoint,
+  MarketScenariosData,
+  TippingAnalysis,
+  WealthStrategy,
+  contributionSweep,
+  costOfWaiting,
+  marketScenariosAnalysis,
+  strategyLeaderboard,
+  tippingPointAnalysis
+} from '../core/scenarios.js';
+import {
+  ChartDims,
+  ChartPadding,
+  ChartThemeColors,
+  drawDot,
+  drawEmptyState,
+  drawGuideLine,
+  drawHorizonAxis,
+  drawMoneyGrid,
+  drawPill,
+  font,
+  getNiceTicks,
+  strokePolyline
+} from './chart-utils.js';
+
+export interface InsightData {
+  waiting: DelayPoint[];
+  strategies: WealthStrategy[];
+  tipping: TippingAnalysis;
+  sweep: ContributionSweep | null;
+  scenarios: MarketScenariosData;
+}
+
+/** Lazily computes scenario series on first slide access and caches per render. */
+export const computeInsights = (a: WealthAnalysis): InsightData => {
+  let waitingVal: DelayPoint[] | undefined;
+  let strategiesVal: WealthStrategy[] | undefined;
+  let tippingVal: TippingAnalysis | undefined;
+  let sweepVal: ContributionSweep | null | undefined;
+  let scenariosVal: MarketScenariosData | undefined;
+
+  return {
+    get waiting() {
+      if (waitingVal === undefined) waitingVal = costOfWaiting(a);
+      return waitingVal;
+    },
+    get strategies() {
+      if (strategiesVal === undefined) strategiesVal = strategyLeaderboard(a);
+      return strategiesVal;
+    },
+    get tipping() {
+      if (tippingVal === undefined) tippingVal = tippingPointAnalysis(a);
+      return tippingVal;
+    },
+    get sweep() {
+      if (sweepVal === undefined) sweepVal = contributionSweep(a);
+      return sweepVal;
+    },
+    get scenarios() {
+      if (scenariosVal === undefined) scenariosVal = marketScenariosAnalysis(a);
+      return scenariosVal;
+    }
+  };
+};
+
+export interface ApplyAction {
+  patch: Partial<WealthInputs>;
+  message: string;
+}
+
+export interface ChartContext {
+  ctx: CanvasRenderingContext2D;
+  dims: ChartDims;
+  a: WealthAnalysis;
+  d: InsightData;
+  colors: ChartThemeColors;
+  hover: number | null;
+}
+
+export interface InsightChart {
+  id: string;
+  height: number;
+  expandedHeight: number;
+  padding: ChartPadding;
+  draw(c: ChartContext): void;
+  hit(x: number, y: number, dims: ChartDims, a: WealthAnalysis, d: InsightData): number | null;
+  tooltip(i: number, a: WealthAnalysis, d: InsightData): string;
+  caption(a: WealthAnalysis, d: InsightData): string;
+  ariaLabel?(a: WealthAnalysis, d: InsightData): string;
+  isClickable(a: WealthAnalysis, d: InsightData): boolean;
+  itemCount?(a: WealthAnalysis, d: InsightData): number;
+  apply?(i: number, a: WealthAnalysis, d: InsightData): ApplyAction | null;
+}
+
+const DEFAULT_PADDING: ChartPadding = { top: 22, right: 20, bottom: 38, left: 66 };
+const DUAL_AXIS_PADDING: ChartPadding = { top: 24, right: 62, bottom: 38, left: 66 };
+
+const fmtM = (a: WealthAnalysis, x: number) => formatMoney(x, a.inputs.currency);
+const compact = (a: WealthAnalysis, x: number) => formatCompactMoney(x, a.inputs.currency);
+const b = (s: string) => `<strong>${s}</strong>`;
+const lastOf = <T>(arr: T[]): T => arr[arr.length - 1]!;
+const tipCta = (text: string) => `<div class="tip-divider"></div><div class="tip-cta">${text}</div>`;
+
+const relX = (x: number, dims: ChartDims): number | null => {
+  const r = x - dims.padding.left;
+  return r < -6 || r > dims.plotWidth + 6 ? null : Math.max(0, Math.min(dims.plotWidth, r));
+};
+
+// ---------------------------------------------------------------------------
+// 1. Cost of Waiting (Slide 2)
+// ---------------------------------------------------------------------------
+
+const waitingGeom = (dims: ChartDims, pts: DelayPoint[], real: boolean) => {
+  const maxVal = Math.max(1, ...pts.map((p) => (real ? p.realEndingBalance : p.endingBalance)));
+  const ticks = getNiceTicks(maxVal, 5);
+  const maxY = lastOf(ticks);
+  const slotW = dims.plotWidth / Math.max(1, pts.length);
+  return {
+    ticks,
+    maxY,
+    slotW,
+    barW: Math.min(68, slotW * 0.56),
+    center: (i: number) => dims.padding.left + i * slotW + slotW / 2,
+    getY: (v: number) => dims.padding.top + dims.plotHeight - (v / maxY) * dims.plotHeight
+  };
+};
+
+export const waitingChart: InsightChart = {
+  id: 'waiting',
+  height: 264,
+  expandedHeight: 430,
+  padding: { top: 26, right: 20, bottom: 38, left: 66 },
+
+  draw({ ctx, dims, a, d, colors, hover }) {
+    const pts = d.waiting;
+    if (pts.length === 0) {
+      drawEmptyState(ctx, dims, 'Need at least a 2-year horizon to compare waiting.', colors);
+      return;
+    }
+    const real = a.inputs.showRealDollars;
+    const g = waitingGeom(dims, pts, real);
+    drawMoneyGrid(ctx, dims, colors, g.ticks, g.maxY, a.inputs.currency);
+
+    const nowVal = real ? pts[0]!.realEndingBalance : pts[0]!.endingBalance;
+    const floor = dims.padding.top + dims.plotHeight;
+    const yNow = g.getY(nowVal);
+
+    pts.forEach((p, i) => {
+      const cx = g.center(i);
+      const x = cx - g.barW / 2;
+      const isHover = hover === i;
+      const bal = real ? p.realEndingBalance : p.endingBalance;
+      const lost = real ? p.realLostWealth : p.lostWealth;
+      const yBal = g.getY(bal);
+
+      if (isHover) {
+        ctx.fillStyle = colors.isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(37, 99, 235, 0.05)';
+        ctx.fillRect(cx - g.slotW / 2, dims.padding.top, g.slotW, dims.plotHeight);
+      }
+
+      // Dashed coral ghost cap = wealth forfeited by waiting
+      if (lost > 0) {
+        ctx.fillStyle = colors.lossSoft;
+        ctx.beginPath();
+        ctx.roundRect(x, yNow, g.barW, Math.max(0, yBal - yNow), [5, 5, 0, 0]);
+        ctx.fill();
+        ctx.save();
+        ctx.strokeStyle = colors.lossColor;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([3, 3]);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Emerald wealth achieved bar
+      const grad = ctx.createLinearGradient(0, yBal, 0, floor);
+      grad.addColorStop(0, isHover ? colors.growthHover : colors.growthColor);
+      grad.addColorStop(1, colors.isDark ? 'rgba(16, 185, 129, 0.72)' : 'rgba(5, 150, 105, 0.82)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(x, yBal, g.barW, Math.max(2, floor - yBal), lost > 0 ? 0 : [5, 5, 0, 0]);
+      ctx.fill();
+
+      // Top callout label
+      ctx.textAlign = 'center';
+      ctx.font = font(11, 600);
+      if (i === 0) {
+        ctx.fillStyle = colors.growthColor;
+        ctx.fillText(compact(a, bal), cx, yNow - 7);
+      } else if (lost > 0) {
+        ctx.fillStyle = colors.lossColor;
+        ctx.fillText(`−${compact(a, lost)}`, cx, yNow - 7);
+      }
+
+      // X-axis label
+      ctx.font = i === 0 ? font(11, 700) : font(11, 500);
+      ctx.fillStyle = i === 0 ? colors.textColor : colors.mutedColor;
+      let lbl: string;
+      if (p.delayYears === 0) {
+        lbl = a.inputs.mode === 'age' ? `Age ${Math.round(p.startAge)}` : 'Start now';
+      } else if (a.inputs.mode === 'age') {
+        lbl = dims.width < 430 ? `Age ${Math.round(p.startAge)}` : `Wait ${p.delayYears}y (${Math.round(p.startAge)})`;
+      } else {
+        lbl = dims.width < 430 ? `+${p.delayYears}y` : `Wait ${p.delayYears} yr${p.delayYears === 1 ? '' : 's'}`;
+      }
+      ctx.fillText(lbl, cx, floor + 22);
+    });
+  },
+
+  hit(x, _y, dims, _a, d) {
+    if (d.waiting.length === 0) return null;
+    const r = relX(x, dims);
+    if (r === null) return null;
+    const slotW = dims.plotWidth / d.waiting.length;
+    return Math.max(0, Math.min(d.waiting.length - 1, Math.floor(r / slotW)));
+  },
+
+  tooltip(i, a, d) {
+    const p = d.waiting[i];
+    if (!p) return '';
+    const real = a.inputs.showRealDollars;
+    const bal = real ? p.realEndingBalance : p.endingBalance;
+    const lost = real ? p.realLostWealth : p.lostWealth;
+    const header =
+      p.delayYears === 0
+        ? a.inputs.mode === 'age'
+          ? `Start today · ${formatAge(p.startAge)}`
+          : 'Start today'
+        : a.inputs.mode === 'age'
+          ? `Wait ${p.delayYears} yrs · Start at ${formatAge(p.startAge)}`
+          : `Wait ${p.delayYears} year${p.delayYears === 1 ? '' : 's'}`;
+    const dailyCost = p.delayYears > 0 ? lost / (p.delayYears * 365.25) : 0;
+
+    return `
+      <div class="tip-header">${header}</div>
+      <div class="tip-row good"><span>Ending portfolio${real ? " (today's $)" : ''}:</span> <strong>${fmtM(a, bal)}</strong></div>
+      <div class="tip-row muted"><span>Total deposited:</span> <strong>${fmtM(a, p.totalInvested)}</strong></div>
+      ${
+        lost > 0
+          ? `<div class="tip-divider"></div>
+             <div class="tip-row interest"><span>Cost of waiting:</span> <strong>−${fmtM(a, lost)}</strong></div>
+             <div class="tip-row muted"><span>Daily cost of delay:</span> <strong>${fmtM(a, dailyCost)}/day</strong></div>`
+          : ''
+      }
+    `;
+  },
+
+  caption(a, d) {
+    const pts = d.waiting;
+    if (pts.length < 2) return '';
+    const real = a.inputs.showRealDollars;
+    const pMid = pts.find((p) => p.delayYears === 5) ?? pts[1]!;
+    const pLate = pts.find((p) => p.delayYears === 10) ?? lastOf(pts);
+    const lostMid = real ? pMid.realLostWealth : pMid.lostWealth;
+    const lostLate = real ? pLate.realLostWealth : pLate.lostWealth;
+    const ageHint =
+      a.inputs.mode === 'age'
+        ? ` (age ${Math.round(a.inputs.startAge)} → ${Math.round(pMid.startAge)})`
+        : '';
+    if (lostMid < 1) {
+      return `At ${b(`${a.inputs.annualReturn}%`)}, time in the market drives your ending wealth — starting earlier gives every deposit more years to compound.`;
+    }
+    const extraPart =
+      pLate !== pMid && lostLate > lostMid
+        ? `; waiting ${b(`${pLate.delayYears} years`)} forfeits ${b(fmtM(a, lostLate))}`
+        : '';
+    return `Waiting just ${b(`${pMid.delayYears} years`)}${ageHint} costs you ${b(
+      fmtM(a, lostMid)
+    )} in final wealth${extraPart}. Time is your single greatest compounding multiplier.`;
+  },
+
+  isClickable: () => false,
+  itemCount: (_a, d) => d.waiting.length
+};
+
+// ---------------------------------------------------------------------------
+// 2. Ways to Grow — Interactive Strategy Leaderboard (Slide 3)
+// ---------------------------------------------------------------------------
+
+const STRAT_PADDING: ChartPadding = { top: 6, right: 12, bottom: 6, left: 12 };
+const stratRowH = (dims: ChartDims, n: number) => dims.plotHeight / Math.max(1, n);
+
+export const strategiesChart: InsightChart = {
+  id: 'strategies',
+  height: 276,
+  expandedHeight: 440,
+  padding: STRAT_PADDING,
+
+  draw({ ctx, dims, a, d, colors, hover }) {
+    const list = d.strategies;
+    if (list.length === 0) {
+      drawEmptyState(ctx, dims, 'Enter deposits to compare wealth strategies.', colors);
+      return;
+    }
+    const real = a.inputs.showRealDollars;
+    const rowH = stratRowH(dims, list.length);
+    const valOf = (s: WealthStrategy) => (real ? s.realEndingBalance : s.endingBalance);
+    const maxVal = Math.max(1, ...list.map(valOf));
+    const topStrategy = list[0]!;
+    const wide = dims.width > 470;
+
+    list.forEach((s, i) => {
+      const y0 = dims.padding.top + i * rowH;
+      const isHover = hover === i;
+      const barH = Math.max(5, Math.min(9.5, rowH - 22));
+      const barY = y0 + rowH - barH - 4;
+      const textY = barY - 6;
+
+      if (isHover) {
+        ctx.fillStyle = colors.isDark ? 'rgba(255, 255, 255, 0.055)' : 'rgba(37, 99, 235, 0.055)';
+        ctx.beginPath();
+        ctx.roundRect(dims.padding.left - 6, y0 + 1, dims.plotWidth + 12, rowH - 2, 7);
+        ctx.fill();
+      }
+
+      const v = valOf(s);
+      const valueText = wide
+        ? `${compact(a, v)} · ${formatMultiplier(s.multiplier)}`
+        : compact(a, v);
+
+      ctx.textAlign = 'right';
+      ctx.font = font(11.5, 600);
+      ctx.fillStyle = s.isCurrent ? colors.contribColor : s.id === 'hysa' ? colors.mutedColor : colors.growthColor;
+      const rightEdge = dims.padding.left + dims.plotWidth;
+      const valueW = ctx.measureText(valueText).width;
+      ctx.fillText(valueText, rightEdge, textY);
+
+      ctx.textAlign = 'left';
+      ctx.font = font(12, s.isCurrent || isHover ? 700 : 500);
+      ctx.fillStyle = s.isCurrent ? colors.contribColor : colors.textColor;
+      const maxTagRight = rightEdge - valueW - 10;
+      const maxLabelW = Math.max(60, maxTagRight - dims.padding.left);
+      ctx.fillText(s.label, dims.padding.left, textY, maxLabelW);
+      let tagX = dims.padding.left + Math.min(ctx.measureText(s.label).width, maxLabelW) + 8;
+
+      const drawBadge = (text: string, color: string) => {
+        ctx.font = font(9.5, 700);
+        const w = ctx.measureText(text).width + 10;
+        if (tagX + w > maxTagRight) return;
+        ctx.save();
+        ctx.globalAlpha = 0.14;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.roundRect(tagX, textY - 10.5, w, 14, 7);
+        ctx.fill();
+        ctx.restore();
+        ctx.fillStyle = color;
+        ctx.fillText(text, tagX + 5, textY - 0.5);
+        tagX += w + 5;
+      };
+
+      if (s.isCurrent) drawBadge('Your plan', colors.contribColor);
+      else if (s.isApplied) drawBadge('Active', colors.contribColor);
+      if (s === topStrategy && !s.isCurrent) drawBadge('Top path', colors.growthColor);
+
+      // Track
+      ctx.fillStyle = colors.gridColor;
+      ctx.beginPath();
+      ctx.roundRect(dims.padding.left, barY, dims.plotWidth, barH, barH / 2);
+      ctx.fill();
+
+      // Filled bar
+      const ratio = Math.max(0, Math.min(1, v / maxVal));
+      const w = Math.max(barH, ratio * dims.plotWidth);
+      ctx.fillStyle = s.isCurrent
+        ? isHover
+          ? colors.contribHover
+          : colors.contribColor
+        : s.id === 'hysa'
+          ? colors.baselineColor
+          : isHover
+            ? colors.growthHover
+            : colors.growthColor;
+      ctx.beginPath();
+      ctx.roundRect(dims.padding.left, barY, w, barH, barH / 2);
+      ctx.fill();
+    });
+  },
+
+  hit(x, y, dims, _a, d) {
+    if (d.strategies.length === 0) return null;
+    if (x < dims.padding.left - 6 || x > dims.padding.left + dims.plotWidth + 6) return null;
+    const rowH = stratRowH(dims, d.strategies.length);
+    const i = Math.floor((y - dims.padding.top) / rowH);
+    return i >= 0 && i < d.strategies.length ? i : null;
+  },
+
+  tooltip(i, a, d) {
+    const s = d.strategies[i];
+    if (!s) return '';
+    const real = a.inputs.showRealDollars;
+    const val = real ? s.realEndingBalance : s.endingBalance;
+    const deltaHtml =
+      !s.isCurrent && Math.abs(s.deltaVsCurrent) >= 10
+        ? `<div class="tip-row ${s.deltaVsCurrent > 0 ? 'good' : 'interest'}"><span>vs. Your Plan:</span> <strong>${formatSignedCompactMoney(
+            s.deltaVsCurrent,
+            a.inputs.currency
+          )}</strong></div>`
+        : '';
+    const cta = s.isCurrent
+      ? 'This is your current plan'
+      : s.isApplied
+        ? 'Currently active — click another path to test'
+        : 'Click bar to apply this strategy';
+
+    return `
+      <div class="tip-header">${s.label}</div>
+      <div class="tip-row muted"><span>${s.detail}</span></div>
+      <div class="tip-divider"></div>
+      <div class="tip-row good"><span>Projected wealth${real ? " (today's $)" : ''}:</span> <strong>${fmtM(a, val)}</strong></div>
+      <div class="tip-row plan"><span>Total invested:</span> <strong>${fmtM(a, s.totalInvested)}</strong></div>
+      <div class="tip-row muted"><span>Wealth multiplier:</span> <strong>${formatMultiplier(s.multiplier)}</strong></div>
+      ${deltaHtml}
+      ${tipCta(cta)}
+    `;
+  },
+
+  caption(a, d) {
+    const list = d.strategies;
+    if (list.length === 0) return '';
+    const real = a.inputs.showRealDollars;
+    const top = list[0]!;
+    const hysa = list.find((s) => s.id === 'hysa');
+    const cur = list.find((s) => s.isCurrent);
+    const rank = cur ? list.indexOf(cur) + 1 : 0;
+    const topVal = real ? top.realEndingBalance : top.endingBalance;
+    const hysaVal = hysa ? (real ? hysa.realEndingBalance : hysa.endingBalance) : 0;
+    const gap = topVal - hysaVal;
+    return `${b(top.label)} leads at ${b(fmtM(a, topVal))}${
+      gap > 1000 ? ` — ${b(compact(a, gap))} ahead of a 4% savings account` : ''
+    }. Your plan ranks ${b(`#${rank} of ${list.length}`)}. Click any bar to try it.`;
+  },
+
+  isClickable: (_a, d) => d.strategies.length > 0,
+  itemCount: (_a, d) => d.strategies.length,
+
+  apply(i, _a, d) {
+    const s = d.strategies[i];
+    if (!s || !s.patch || s.isCurrent || s.isApplied) return null;
+    return {
+      patch: s.patch,
+      message: `Applied strategy: ${s.label}`
+    };
+  }
+};
+
+// ---------------------------------------------------------------------------
+// 3. Compounding Tipping Point (Slide 4 — Print-Featured)
+// ---------------------------------------------------------------------------
+
+export const tippingChart: InsightChart = {
+  id: 'tipping',
+  height: 264,
+  expandedHeight: 430,
+  padding: DEFAULT_PADDING,
+
+  draw({ ctx, dims, a, d, colors, hover }) {
+    const years = d.tipping.years;
+    if (years.length === 0) {
+      drawEmptyState(ctx, dims, 'No growth data to plot.', colors);
+      return;
+    }
+
+    const maxYears = Math.max(a.plan.horizonYears, 1);
+    const maxVal = Math.max(
+      1,
+      ...years.map((y) => Math.max(y.growth, y.contributed, 0))
+    );
+    const ticks = getNiceTicks(maxVal, 5);
+    const maxY = lastOf(ticks);
+
+    const getX = (elapsed: number) => dims.padding.left + (elapsed / maxYears) * dims.plotWidth;
+    const getY = (v: number) => dims.padding.top + dims.plotHeight - (Math.max(0, v) / maxY) * dims.plotHeight;
+
+    drawMoneyGrid(ctx, dims, colors, ticks, maxY, a.inputs.currency);
+    drawHorizonAxis(ctx, dims, colors, a, maxYears);
+
+    const growthPts: Array<[number, number]> = years.map((y) => [getX(y.elapsedYears), getY(y.growth)]);
+    const contribPts: Array<[number, number]> = years.map((y) => [getX(y.elapsedYears), getY(y.contributed)]);
+
+    // Shaded surplus where annual growth exceeds annual contributions
+    ctx.save();
+    ctx.beginPath();
+    let started = false;
+    const startIdx = years.findIndex((y) => y.growth >= y.contributed);
+    if (startIdx >= 0) {
+      for (let i = startIdx; i < years.length; i++) {
+        const y = years[i]!;
+        const x = getX(y.elapsedYears);
+        const yg = getY(Math.max(y.growth, y.contributed));
+        if (!started) {
+          ctx.moveTo(x, yg);
+          started = true;
+        } else {
+          ctx.lineTo(x, yg);
+        }
+      }
+      for (let i = years.length - 1; i >= startIdx; i--) {
+        const y = years[i]!;
+        ctx.lineTo(getX(y.elapsedYears), getY(y.contributed));
+      }
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, dims.padding.top, 0, dims.padding.top + dims.plotHeight);
+      grad.addColorStop(0, colors.growthTop);
+      grad.addColorStop(1, colors.growthBottom);
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Curves
+    strokePolyline(ctx, contribPts, colors.contribColor, 2.2);
+    strokePolyline(ctx, growthPts, colors.growthColor, 2.8);
+
+    // Crossover jewel & pill
+    const cross = d.tipping.crossoverYear;
+    if (cross) {
+      const cx = getX(cross.elapsedYears);
+      const cy = getY(cross.growth);
+      drawGuideLine(ctx, cx, dims, colors);
+      ctx.save();
+      ctx.fillStyle = colors.cyanColor;
+      ctx.globalAlpha = 0.22;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      drawDot(ctx, cx, cy, colors.cyanColor, colors.cardBg, 4.8);
+      const lbl =
+        a.inputs.mode === 'age'
+          ? `⚡ Crossover · Age ${Math.round(cross.age)}`
+          : `⚡ Crossover · Yr ${cross.year}`;
+      drawPill(ctx, lbl, cx, dims.padding.top + 18, colors.cyanColor, '#ffffff', dims);
+    }
+
+    // Hover crosshair
+    if (hover !== null && years[hover]) {
+      const yr = years[hover]!;
+      const hx = getX(yr.elapsedYears);
+      drawGuideLine(ctx, hx, dims, colors);
+      drawDot(ctx, hx, getY(yr.contributed), colors.contribColor, colors.cardBg, 4.2);
+      drawDot(ctx, hx, getY(yr.growth), colors.growthColor, colors.cardBg, 5.2);
+    }
+  },
+
+  hit(x, _y, dims, a, d) {
+    const years = d.tipping.years;
+    if (years.length === 0) return null;
+    const r = relX(x, dims);
+    if (r === null) return null;
+    const ratio = r / dims.plotWidth;
+    const targetElapsed = ratio * Math.max(a.plan.horizonYears, 1);
+    let best = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < years.length; i++) {
+      const dist = Math.abs(years[i]!.elapsedYears - targetElapsed);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    }
+    return best;
+  },
+
+  tooltip(i, a, d) {
+    const yr = d.tipping.years[i];
+    if (!yr) return '';
+    const header =
+      a.inputs.mode === 'age'
+        ? `${formatAge(yr.age)} · ${yr.calendarYear} <span class="tip-sub">Yr ${yr.year}</span>`
+        : `${yr.calendarYear} · Year ${yr.year}`;
+    const ratio = yr.contributed > 0 ? yr.growth / yr.contributed : 0;
+    return `
+      <div class="tip-header">${header}</div>
+      <div class="tip-row good"><span>Market growth that year:</span> <strong>+${fmtM(a, yr.growth)}</strong></div>
+      <div class="tip-row plan"><span>Your deposits that year:</span> <strong>${fmtM(a, yr.contributed)}</strong></div>
+      ${
+        yr.contributed > 0
+          ? `<div class="tip-divider"></div><div class="tip-row ${ratio >= 1 ? 'good' : 'muted'}"><span>Growth ÷ Deposits:</span> <strong>${ratio.toFixed(
+              2
+            )}×</strong></div>`
+          : ''
+      }
+      <div class="tip-row muted"><span>Year-end balance:</span> <strong>${fmtM(a, yr.endBalance)}</strong></div>
+    `;
+  },
+
+  caption(a, d) {
+    const cross = d.tipping.crossoverYear;
+    const lastYr = d.tipping.years[d.tipping.years.length - 1];
+    if (!lastYr) return '';
+    if (cross) {
+      const when =
+        a.inputs.mode === 'age'
+          ? `${formatAge(cross.age)} (${cross.calendarYear})`
+          : `${cross.calendarYear} (Year ${cross.year})`;
+      const finalRatio =
+        lastYr.contributed > 0
+          ? ` By the final year, your money generates ${b(`${(lastYr.growth / lastYr.contributed).toFixed(1)}×`)} your yearly deposits (${b(
+              `+${fmtM(a, lastYr.growth)}/yr`
+            )}).`
+          : '';
+      return `At ${b(when)}, your portfolio's annual investment gains overtake your annual contributions.${finalRatio}`;
+    }
+    if (a.inputs.contributionAmount <= 0 && a.inputs.annualLumpSum <= 0) {
+      return `With zero ongoing deposits, 100% of each year's expansion comes purely from compounding your starting sum (${b(
+        `+${fmtM(a, lastYr.growth)}/yr`
+      )} in Year ${lastYr.year}).`;
+    }
+    return `In Year ${lastYr.year}, your investments earn ${b(
+      `+${fmtM(a, lastYr.growth)}`
+    )} alongside ${b(fmtM(a, lastYr.contributed))} in deposits. Extending your horizon unlocks the compounding crossover.`;
+  },
+
+  isClickable: () => false,
+  itemCount: (_a, d) => d.tipping.years.length
+};
+
+// ---------------------------------------------------------------------------
+// 4. Contribution Power Sensitivity Curve (Slide 5 — Click to Apply!)
+// ---------------------------------------------------------------------------
+
+export const contributionChart: InsightChart = {
+  id: 'contribution',
+  height: 264,
+  expandedHeight: 430,
+  padding: DUAL_AXIS_PADDING,
+
+  draw({ ctx, dims, a, d, colors, hover }) {
+    const sweep = d.sweep;
+    if (!sweep || sweep.points.length === 0) {
+      drawEmptyState(ctx, dims, 'Set a horizon to explore contribution impact.', colors);
+      return;
+    }
+
+    const real = a.inputs.showRealDollars;
+    const pts = sweep.points;
+    const maxAmt = Math.max(1, sweep.maxAmount);
+    const balOf = (p: (typeof pts)[number]) => (real ? p.realEndingBalance : p.endingBalance);
+    const incOf = (p: (typeof pts)[number]) => (real ? p.realMonthlySWR : p.monthlySWR);
+
+    const maxBal = Math.max(1, ...pts.map(balOf));
+    const leftTicks = getNiceTicks(maxBal, 5);
+    const maxLeft = lastOf(leftTicks);
+
+    const maxInc = Math.max(1, ...pts.map(incOf));
+    const rightTicks = getNiceTicks(maxInc, 5);
+    const maxRight = lastOf(rightTicks);
+
+    const getX = (amt: number) => dims.padding.left + (amt / maxAmt) * dims.plotWidth;
+    const getYLeft = (v: number) => dims.padding.top + dims.plotHeight - (v / maxLeft) * dims.plotHeight;
+    const getYRight = (v: number) => dims.padding.top + dims.plotHeight - (v / maxRight) * dims.plotHeight;
+
+    drawMoneyGrid(ctx, dims, colors, leftTicks, maxLeft, a.inputs.currency);
+
+    // Right Y-axis labels (Monthly SWR income)
+    ctx.save();
+    ctx.font = font(10.5, 500);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = colors.contribColor;
+    rightTicks.forEach((v) => {
+      const y = getYRight(v);
+      ctx.fillText(`${compact(a, v)}/m`, dims.padding.left + dims.plotWidth + 7, y + 4);
+    });
+    ctx.restore();
+
+    // Bottom X-axis labels
+    const freq = FREQUENCIES[a.inputs.frequency];
+    ctx.save();
+    ctx.font = font(10.5, 500);
+    ctx.fillStyle = colors.mutedColor;
+    ctx.textAlign = 'center';
+    const xTicks = getNiceTicks(maxAmt, dims.width < 460 ? 4 : 6);
+    xTicks.forEach((v) => {
+      if (v > maxAmt * 1.001) return;
+      ctx.fillText(`${compact(a, v)}${freq.shortLabel}`, getX(v), dims.padding.top + dims.plotHeight + 22);
+    });
+    ctx.restore();
+
+    // Soft area fill under ending wealth curve
+    ctx.beginPath();
+    pts.forEach((p, idx) => {
+      const x = getX(p.amount);
+      const y = getYLeft(balOf(p));
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.lineTo(getX(lastOf(pts).amount), dims.padding.top + dims.plotHeight);
+    ctx.lineTo(getX(pts[0]!.amount), dims.padding.top + dims.plotHeight);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, dims.padding.top, 0, dims.padding.top + dims.plotHeight);
+    grad.addColorStop(0, colors.growthTop);
+    grad.addColorStop(1, colors.growthBottom);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Secondary dashed curve: Monthly SWR income
+    strokePolyline(
+      ctx,
+      pts.map((p) => [getX(p.amount), getYRight(incOf(p))]),
+      colors.contribColor,
+      1.8,
+      [5, 4]
+    );
+
+    // Primary solid curve: Ending wealth
+    strokePolyline(
+      ctx,
+      pts.map((p) => [getX(p.amount), getYLeft(balOf(p))]),
+      colors.growthColor,
+      2.8
+    );
+
+    // Subtle node markers
+    pts.forEach((p, idx) => {
+      if (idx === hover || p.isCurrent) return;
+      drawDot(ctx, getX(p.amount), getYLeft(balOf(p)), colors.growthColor, colors.cardBg, 3.2);
+    });
+
+    // "You" current position marker
+    const cur = pts[sweep.currentIndex];
+    if (cur) {
+      const cx = getX(cur.amount);
+      const cy = getYLeft(balOf(cur));
+      drawGuideLine(ctx, cx, dims, colors);
+      drawDot(ctx, cx, cy, colors.contribColor, colors.cardBg, 5.5);
+      drawPill(ctx, `You (${compact(a, cur.amount)}${freq.shortLabel})`, cx, Math.max(dims.padding.top + 18, cy - 12), colors.contribColor, '#ffffff', dims);
+    }
+
+    // Hover highlight
+    if (hover !== null && pts[hover]) {
+      const hp = pts[hover]!;
+      const hx = getX(hp.amount);
+      drawGuideLine(ctx, hx, dims, colors);
+      drawDot(ctx, hx, getYRight(incOf(hp)), colors.contribColor, colors.cardBg, 4.2);
+      drawDot(ctx, hx, getYLeft(balOf(hp)), colors.growthColor, colors.cardBg, 6);
+    }
+  },
+
+  hit(x, _y, dims, _a, d) {
+    const sweep = d.sweep;
+    if (!sweep || sweep.points.length === 0) return null;
+    const r = relX(x, dims);
+    if (r === null) return null;
+    const targetAmt = (r / dims.plotWidth) * sweep.maxAmount;
+    let best = 0;
+    let bestDist = Infinity;
+    sweep.points.forEach((p, idx) => {
+      const dist = Math.abs(p.amount - targetAmt);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = idx;
+      }
+    });
+    return best;
+  },
+
+  tooltip(i, a, d) {
+    const p = d.sweep?.points[i];
+    if (!p) return '';
+    const real = a.inputs.showRealDollars;
+    const freq = FREQUENCIES[a.inputs.frequency];
+    const bal = real ? p.realEndingBalance : p.endingBalance;
+    const inc = real ? p.realMonthlySWR : p.monthlySWR;
+    const curBal = real ? a.plan.realEndingBalance : a.plan.endingBalance;
+    const diff = bal - curBal;
+    return `
+      <div class="tip-header">${fmtM(a, p.amount)} ${freq.noun} <span class="tip-sub">(${fmtM(a, p.annualAmount)}/yr)</span></div>
+      <div class="tip-row good"><span>Ending portfolio${real ? " (today's $)" : ''}:</span> <strong>${fmtM(a, bal)}</strong></div>
+      <div class="tip-row plan"><span>${a.inputs.safeWithdrawalRate}% monthly income:</span> <strong>${fmtM(a, inc)}/mo</strong></div>
+      <div class="tip-row muted"><span>Total deposited:</span> <strong>${fmtM(a, p.totalInvested)}</strong></div>
+      ${
+        !p.isCurrent && Math.abs(diff) >= 10
+          ? `<div class="tip-divider"></div><div class="tip-row ${diff > 0 ? 'good' : 'interest'}"><span>vs. Current plan:</span> <strong>${formatSignedCompactMoney(
+              diff,
+              a.inputs.currency
+            )}</strong></div>`
+          : ''
+      }
+      ${tipCta(p.isCurrent ? 'Your current contribution level' : `Click point to set contribution to ${fmtM(a, p.amount)}${freq.shortLabel}`)}
+    `;
+  },
+
+  caption(a, d) {
+    const sweep = d.sweep;
+    if (!sweep || sweep.points.length < 2) return '';
+    const real = a.inputs.showRealDollars;
+    const freq = FREQUENCIES[a.inputs.frequency];
+    const p0 = sweep.points[0]!;
+    const pLast = lastOf(sweep.points);
+    const bal0 = real ? p0.realEndingBalance : p0.endingBalance;
+    const balLast = real ? pLast.realEndingBalance : pLast.endingBalance;
+    const perUnit = pLast.amount > 0 ? (balLast - bal0) / pLast.amount : 0;
+    const stepAmt = freq.id === 'yearly' ? 1000 : freq.id === 'monthly' ? 100 : freq.id === 'bi-weekly' ? 50 : 25;
+    const extraWealth = perUnit * stepAmt;
+    return `Every extra ${b(`${fmtM(a, stepAmt)}${freq.shortLabel}`)} adds ${b(
+      fmtM(a, extraWealth)
+    )} to your ending fortune over ${a.plan.horizonYears.toFixed(
+      a.plan.horizonYears % 1 === 0 ? 0 : 1
+    )} years. Click any point on the curve to apply it.`;
+  },
+
+  isClickable: (_a, d) => d.sweep !== null && d.sweep.points.length > 0,
+  itemCount: (_a, d) => (d.sweep ? d.sweep.points.length : 0),
+
+  apply(i, a, d) {
+    const p = d.sweep?.points[i];
+    if (!p || p.isCurrent) return null;
+    const freq = FREQUENCIES[a.inputs.frequency];
+    return {
+      patch: { contributionAmount: p.amount },
+      message: `Contribution set to ${fmtM(a, p.amount)} ${freq.noun}`
+    };
+  }
+};
+
+// ---------------------------------------------------------------------------
+// 5. Market Scenarios & Authentic S&P 500 (1928–2024) Historical Envelope (Slide 6)
+// ---------------------------------------------------------------------------
+
+export const scenariosChart: InsightChart = {
+  id: 'scenarios',
+  height: 264,
+  expandedHeight: 430,
+  padding: DEFAULT_PADDING,
+
+  draw({ ctx, dims, a, d, colors, hover }) {
+    const { curves, historical } = d.scenarios;
+    if (curves.length === 0) {
+      drawEmptyState(ctx, dims, 'Enter a wealth plan to compare market scenarios.', colors);
+      return;
+    }
+
+    const totalYears = Math.max(1, a.plan.years.length);
+    let maxVal = 1;
+    curves.forEach((c) => {
+      const end = lastOf(c.balances);
+      if (end > maxVal) maxVal = end;
+    });
+    if (historical) {
+      const histPeak = lastOf(historical.p90);
+      // Cap historical p90 so extreme outliers never squash user's main curves excessively
+      maxVal = Math.max(maxVal, Math.min(histPeak, maxVal * 1.45));
+    }
+
+    const ticks = getNiceTicks(maxVal, 5);
+    const maxY = lastOf(ticks);
+    const getX = (yrIdx: number) => dims.padding.left + (yrIdx / totalYears) * dims.plotWidth;
+    const getY = (v: number) =>
+      dims.padding.top + dims.plotHeight - (Math.min(v, maxY * 1.02) / maxY) * dims.plotHeight;
+
+    drawMoneyGrid(ctx, dims, colors, ticks, maxY, a.inputs.currency);
+    drawHorizonAxis(ctx, dims, colors, a, a.plan.horizonYears);
+
+    // 1. Authentic S&P 500 10th–90th Percentile Historical Envelope (1928–2024)
+    if (historical && historical.p10.length > 1) {
+      const n = historical.p10.length - 1;
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i <= n; i++) {
+        const x = getX(i);
+        const y = getY(historical.p90[i]!);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      for (let i = n; i >= 0; i--) {
+        ctx.lineTo(getX(i), getY(historical.p10[i]!));
+      }
+      ctx.closePath();
+      ctx.fillStyle = colors.histBandFill;
+      ctx.fill();
+
+      // Subtle dashed boundary strokes for P10 and P90
+      strokePolyline(
+        ctx,
+        historical.p90.map((v, i) => [getX(i), getY(v)]),
+        colors.histBandStroke,
+        1,
+        [3, 4]
+      );
+      strokePolyline(
+        ctx,
+        historical.p10.map((v, i) => [getX(i), getY(v)]),
+        colors.histBandStroke,
+        1,
+        [3, 4]
+      );
+      ctx.restore();
+    }
+
+    // 2. Multi-rate scenario curves
+    const colorForCurve = (id: string, isCurrent: boolean): string => {
+      if (isCurrent) return colors.growthColor;
+      if (id === 'hysa') return colors.baselineColor;
+      if (id === 'conservative') return colors.warnColor;
+      if (id === 'balanced') return colors.cyanColor;
+      if (id === 'sp500') return colors.contribColor;
+      if (id === 'optimistic') return colors.pinnedColor;
+      return colors.contribColor;
+    };
+
+    curves.forEach((c) => {
+      const pts: Array<[number, number]> = c.balances.map((v, idx) => [getX(idx), getY(v)]);
+      const col = colorForCurve(c.id, c.isCurrent);
+      strokePolyline(ctx, pts, col, c.isCurrent ? 3 : 1.7, c.id === 'hysa' && !c.isCurrent ? [4, 4] : []);
+    });
+
+    // Right-edge compact rate labels for the top & current curves (non-colliding)
+    if (dims.width >= 440) {
+      const usedYs: number[] = [];
+      const sortedCurves = curves.slice().sort((x, z) => lastOf(z.balances) - lastOf(x.balances));
+      sortedCurves.forEach((c) => {
+        const yEnd = getY(lastOf(c.balances));
+        if (usedYs.some((uy) => Math.abs(uy - yEnd) < 15)) return;
+        usedYs.push(yEnd);
+        ctx.save();
+        ctx.font = font(10, c.isCurrent ? 700 : 600);
+        ctx.fillStyle = colorForCurve(c.id, c.isCurrent);
+        ctx.textAlign = 'right';
+        const label = `${c.rate}%`;
+        ctx.fillText(label, dims.padding.left + dims.plotWidth - 4, Math.max(dims.padding.top + 11, yEnd - 4));
+        ctx.restore();
+      });
+    }
+
+    // Hover crosshair + dots
+    if (hover !== null) {
+      const idx = Math.max(0, Math.min(totalYears, hover));
+      const hx = getX(idx);
+      drawGuideLine(ctx, hx, dims, colors);
+      curves.forEach((c) => {
+        const val = c.balances[Math.min(idx, c.balances.length - 1)]!;
+        drawDot(ctx, hx, getY(val), colorForCurve(c.id, c.isCurrent), colors.cardBg, c.isCurrent ? 5.2 : 3.6);
+      });
+    }
+  },
+
+  hit(x, _y, dims, a, d) {
+    if (d.scenarios.curves.length === 0) return null;
+    const r = relX(x, dims);
+    if (r === null) return null;
+    const totalYears = Math.max(1, a.plan.years.length);
+    return Math.round((r / dims.plotWidth) * totalYears);
+  },
+
+  tooltip(i, a, d) {
+    const { curves, historical } = d.scenarios;
+    if (curves.length === 0) return '';
+    const totalYears = a.plan.years.length;
+    const idx = Math.max(0, Math.min(totalYears, i));
+    const yr = idx === 0 ? null : a.plan.years[idx - 1];
+    const header =
+      idx === 0
+        ? a.inputs.mode === 'age'
+          ? `Start · ${formatAge(a.inputs.startAge)}`
+          : `Start · ${a.plan.startDate.getFullYear()}`
+        : a.inputs.mode === 'age'
+          ? `${formatAge(yr!.age)} · ${yr!.calendarYear} <span class="tip-sub">Yr ${yr!.year}</span>`
+          : `${yr!.calendarYear} · Year ${yr!.year}`;
+
+    const rowsHtml = curves
+      .slice()
+      .reverse()
+      .map((c) => {
+        const val = c.balances[Math.min(idx, c.balances.length - 1)]!;
+        const cls = c.isCurrent ? 'good highlight' : c.id === 'hysa' ? 'muted' : '';
+        return `<div class="tip-row ${cls}"><span>${c.label}:</span> <strong>${fmtM(a, val)}</strong></div>`;
+      })
+      .join('');
+
+    let histHtml = '';
+    if (historical && idx > 0 && idx < historical.p50.length) {
+      histHtml = `
+        <div class="tip-divider"></div>
+        <div class="tip-row muted"><span>S&P 1928–2024 median:</span> <strong>${fmtM(a, historical.p50[idx]!)}</strong></div>
+        <div class="tip-row muted"><span>10th–90th pct band:</span> <strong>${compact(a, historical.p10[idx]!)} – ${compact(a, historical.p90[idx]!)}</strong></div>
+      `;
+    }
+
+    return `<div class="tip-header">${header}</div>${rowsHtml}${histHtml}`;
+  },
+
+  caption(a, d) {
+    const { curves, historical } = d.scenarios;
+    if (curves.length === 0) return '';
+    const c6 = curves.find((c) => c.id === 'conservative');
+    const cSp = curves.find((c) => c.id === 'sp500');
+    const real = a.inputs.showRealDollars;
+    const v6 = c6 ? (real ? c6.realEndingBalance : c6.endingBalance) : 0;
+    const vSp = cSp ? (real ? cSp.realEndingBalance : cSp.endingBalance) : 0;
+    const histPart = historical
+      ? ` Across ${b(`${historical.windowCount}`)} actual ${historical.horizonYears}-year S&P 500 historical periods (1928–2024), median wealth reached ${b(
+          fmtM(a, lastOf(historical.p50))
+        )}.`
+      : '';
+    return `Small return shifts compound massively: ${b('6%')} yields ${b(compact(a, v6))} vs. ${b(
+      '10.2% S&P 500'
+    )} at ${b(compact(a, vSp))}.${histPart}`;
+  },
+
+  isClickable: () => false,
+  itemCount: (a) => a.plan.years.length + 1
+};
+
+export const INSIGHT_CHARTS: Record<string, InsightChart> = {
+  waiting: waitingChart,
+  strategies: strategiesChart,
+  tipping: tippingChart,
+  contribution: contributionChart,
+  scenarios: scenariosChart
+};
