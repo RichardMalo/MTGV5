@@ -10,6 +10,7 @@ import {
   encodeWorkspaceHash,
   exportPortfolioCsv,
   formatPortfolioShareText,
+  getFxMultiplier,
   mutateHoldings,
   serializeHoldings,
   serializeWorkspace
@@ -378,5 +379,37 @@ describe('Portfolio Position Math & Valuation', () => {
     expect(tickersText).toContain('AAPL');
     expect(tickersText).not.toContain('$2,500.00');
     expect(tickersText).not.toContain('10 sh');
+  });
+
+  it('converts non-USD/CAD currencies & GBp pence, keeps null sort rows at bottom, and ignores stale cached dayChange', () => {
+    // 1. FX conversion for JPY, GBP, and GBp (pence = 1/100 GBP)
+    expect(getFxMultiplier('JPY', 'USD', 1.4)).toBeLessThan(0.02);
+    expect(getFxMultiplier('GBp', 'USD', 1.4)).toBeCloseTo(getFxMultiplier('GBP', 'USD', 1.4) / 100, 6);
+
+    // 2. Null P/E and uncosted gainLoss always sort to bottom in both asc and desc without NaN
+    let h: PortfolioHolding[] = [];
+    h = mutateHoldings(h, { symbol: 'AAPL', shares: 10, avgCost: 200, mode: 'add' }).holdings;
+    h = mutateHoldings(h, { symbol: 'MSFT', shares: 10, avgCost: null, mode: 'add' }).holdings;
+    h = mutateHoldings(h, { symbol: 'NVDA', shares: 10, avgCost: 300, mode: 'add' }).holdings;
+    const quotes = new Map<string, StockQuote>([
+      ['AAPL', makeQuote('AAPL', 250, 30)],
+      ['MSFT', makeQuote('MSFT', 400, null)],
+      ['NVDA', makeQuote('NVDA', 200, null)]
+    ]);
+    const peAsc = computePortfolioSummary(h, quotes, { isDark: false, sortBy: 'pe', sortDir: 'asc' });
+    expect(peAsc.rows[0].holding.symbol).toBe('AAPL');
+    const glDesc = computePortfolioSummary(h, quotes, { isDark: false, sortBy: 'gainLoss', sortDir: 'desc' });
+    // AAPL (+500), NVDA (-1000), MSFT (null -> bottom, NOT treated as $0 above losing NVDA!)
+    expect(glDesc.rows.map((r) => r.holding.symbol)).toEqual(['AAPL', 'NVDA', 'MSFT']);
+
+    // 3. Stale cached quote (>24h old) retains price for valuation but zeroes dayChange
+    const staleQuote: StockQuote = { ...makeQuote('AAPL', 250, 30, 12), fetchedAt: Date.now() - 48 * 3600_000 };
+    const staleSummary = computePortfolioSummary([h[0]], new Map([['AAPL', staleQuote]]), {
+      isDark: false,
+      sortBy: 'marketValue',
+      sortDir: 'desc'
+    });
+    expect(staleSummary.totalMarketValue).toBeCloseTo(2500, 2);
+    expect(staleSummary.totalDayChange).toBe(0);
   });
 });

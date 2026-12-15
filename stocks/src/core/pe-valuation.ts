@@ -11,7 +11,7 @@
 import type { PeBubbleStyle } from './types.js';
 
 /** Rough trailing P/E benchmarks by GICS Sector */
-export const SECTOR_PE_BENCHMARKS: Readonly<Record<string, number>> = {
+export const STK_SECTOR_PE_BENCHMARKS: Readonly<Record<string, number>> = {
   'Information Technology': 31,
   'Communication Services': 22,
   'Consumer Discretionary': 25,
@@ -27,30 +27,59 @@ export const SECTOR_PE_BENCHMARKS: Readonly<Record<string, number>> = {
   Other: 23
 };
 
-/** More granular Sub-Industry / Yahoo Industry keyword benchmarks (checked before Sector) */
-const INDUSTRY_KEYWORDS: ReadonlyArray<readonly [pattern: RegExp, benchmark: number, label: string]> = [
+/** More granular Sub-Industry / Yahoo Industry keyword benchmarks (ordered from most specific to general) */
+const STK_INDUSTRY_KEYWORDS: ReadonlyArray<readonly [pattern: RegExp, benchmark: number, label: string]> = [
+  // ETFs first so sector words inside ETF labels (e.g. "Canadian Banks ETF", "Semiconductor ETF") classify cleanly
+  [/canadian banks.*etf/i, 13, 'Canadian Banks ETF'],
+  [/fixed income.*etf|bond.*etf|treasury.*etf|cash.*etf|money market.*etf/i, 20, 'Fixed Income / Cash ETF'],
+  [/balanced.*etf|all-in-one.*etf|asset allocation.*etf/i, 21, 'Balanced ETF'],
+  [/canadian.*etf/i, 17, 'Canadian Index ETF'],
+  [/semiconductor.*etf|tech.*etf|growth.*etf|innovation.*etf|ai.*etf|robotics.*etf/i, 30, 'Growth / Tech ETF'],
+  [/dividend.*etf|value.*etf|income.*etf/i, 17, 'Dividend / Value ETF'],
+  [/etf|market index|index fund/i, 23, 'Market Index'],
+
+  // REITs & Real Estate BEFORE telecom / hotel / retail so Telecom Tower REITs & Hotel REITs stay REITs (28x)
+  [/reit|real estate/i, 28, 'Real Estate & REITs'],
+
+  // Technology
   [/semiconductor/i, 32, 'Semiconductors'],
   [/software|cloud|saas|cyber/i, 34, 'Software'],
   [/internet content|interactive media|internet services/i, 26, 'Internet & Media'],
-  [/technology hardware|consumer electronics|communications equipment/i, 27, 'Tech Hardware'],
+  [/technology hardware|consumer electronics|communications equipment|technology distributors/i, 27, 'Tech Hardware'],
   [/it consulting|data processing/i, 25, 'IT Services'],
+
+  // Health Care (qualified "health care distributors" so industrial/tech/food distributors never match)
   [/biotech/i, 26, 'Biotechnology'],
   [/pharma|drug manufacturer/i, 19, 'Pharmaceuticals'],
   [/health care equipment|medical devices|life sciences|diagnostics/i, 30, 'MedTech & Life Sci'],
-  [/managed health|health care facilities|health care services|distributors/i, 18, 'Health Care Services'],
-  [/bank|savings|mortgage finance/i, 13, 'Banking'],
-  [/insurance|reinsurance/i, 14, 'Insurance'],
-  [/capital markets|investment banking|asset management/i, 18, 'Capital Markets'],
+  [/managed health|health care facilities|health care services|health care distributors/i, 18, 'Health Care Services'],
+
+  // Financials: Capital Markets & Custody/Investment Banks BEFORE generic Banking
+  [/capital markets|investment banking|asset management|custody banks|brokerage/i, 18, 'Capital Markets'],
   [/financial exchanges|rating|financial data/i, 29, 'Financial Data & Exch'],
   [/transaction|payment|credit services/i, 26, 'Payments & Fintech'],
   [/consumer finance/i, 12, 'Consumer Finance'],
-  [/integrated oil|oil & gas refining|oil & gas exploration|oil & gas drilling/i, 12.5, 'Oil & Gas'],
-  [/oil & gas storage|midstream|pipeline/i, 16, 'Energy Midstream'],
-  [/oil & gas equipment/i, 17, 'Energy Services'],
+  [/insurance|reinsurance/i, 14, 'Insurance'],
+  [/bank|savings|mortgage finance/i, 13, 'Banking'],
+
+  // Energy (matches both GICS and Yahoo v10 names like "Oil & Gas Integrated" / "Oil & Gas E&P")
+  [/oil\s*&\s*gas\s*(integrated|refining|exploration|drilling|e&p)|integrated oil/i, 12.5, 'Oil & Gas'],
+  [/oil\s*&\s*gas\s*(storage|midstream|transportation)|midstream|pipeline/i, 16, 'Energy Midstream'],
+  [/oil\s*&\s*gas\s*equipment|oil\s*&\s*gas\s*services/i, 17, 'Energy Services'],
   [/uranium|nuclear/i, 32, 'Uranium & Nuclear'],
+
+  // Industrials: Machinery BEFORE agricultural so "Agricultural & Farm Machinery" (DE) stays Industrials (24x)
+  [/aerospace|defense/i, 26, 'Aerospace & Defense'],
+  [/airline/i, 10, 'Airlines'],
+  [/rail|freight|logistics|trucking|cargo|marine/i, 21, 'Transportation'],
+  [/machinery|electrical|industrial conglomerate|building products|engineering|environmental|trading companies/i, 24, 'Industrials'],
+
+  // Materials
   [/metals|mining|steel|aluminum|copper|gold|silver/i, 17, 'Metals & Mining'],
   [/chemical|industrial gases|fertilizer/i, 21, 'Chemicals & Ag'],
   [/construction materials|paper|packaging|forest/i, 18, 'Materials & Forest'],
+
+  // Consumer Discretionary & Staples
   [/automobile|auto parts|automotive|tires/i, 15, 'Automotive'],
   [/broadline retail|internet retail|e-commerce/i, 30, 'Broadline Retail'],
   [/consumer staples merchandise|hypermarket|warehouse club|discount store/i, 29, 'Warehouse & Value Retail'],
@@ -58,21 +87,13 @@ const INDUSTRY_KEYWORDS: ReadonlyArray<readonly [pattern: RegExp, benchmark: num
   [/restaurant|hotel|resort|cruise|leisure|casino|gaming/i, 24, 'Hospitality & Leisure'],
   [/homebuilding|household durables/i, 13, 'Homebuilding'],
   [/beverage|soft drink|distiller|brewer/i, 23, 'Beverages'],
-  [/packaged food|food retail|agricultural|tobacco/i, 19, 'Food & Grocery'],
+  [/packaged food|food retail|food distributors|agricultural|tobacco/i, 19, 'Food & Grocery'],
   [/household products|personal care/i, 24, 'Household & Personal'],
-  [/aerospace|defense/i, 26, 'Aerospace & Defense'],
-  [/airline/i, 10, 'Airlines'],
-  [/rail|freight|logistics|trucking|cargo|marine/i, 21, 'Transportation'],
-  [/machinery|electrical|industrial conglomerate|building products|engineering|environmental|trading companies/i, 24, 'Industrials'],
-  [/electric utilit|multi-utilit|gas utilit|water utilit|renewable|power producer/i, 19, 'Utilities'],
+
+  // Utilities & Telecom/Media
+  [/electric utilit|multi-utilit|gas utilit|water utilit|regulated electric|regulated gas|regulated water|renewable|power producer/i, 19, 'Utilities'],
   [/telecom|wireless|cable|satellite/i, 14, 'Telecom & Media'],
-  [/movies|entertainment|broadcasting|publishing|advertising/i, 22, 'Media & Entertainment'],
-  [/reit|real estate/i, 28, 'Real Estate & REITs'],
-  [/canadian banks.*etf/i, 13, 'Canadian Banks ETF'],
-  [/canadian.*etf/i, 17, 'Canadian Index ETF'],
-  [/semiconductor.*etf|tech.*etf|growth.*etf|innovation.*etf|ai.*etf|robotics.*etf/i, 30, 'Growth / Tech ETF'],
-  [/dividend.*etf|income.*etf|value.*etf/i, 17, 'Dividend / Value ETF'],
-  [/etf|index/i, 22, 'Market Index']
+  [/movies|entertainment|broadcasting|publishing|advertising/i, 22, 'Media & Entertainment']
 ];
 
 export interface IndustryBenchmark {
@@ -85,15 +106,15 @@ export function getIndustryPeBenchmark(sector?: string, industry?: string): Indu
   const sec = (sector || '').trim();
 
   if (ind) {
-    for (const [pattern, benchmark, label] of INDUSTRY_KEYWORDS) {
+    for (const [pattern, benchmark, label] of STK_INDUSTRY_KEYWORDS) {
       if (pattern.test(ind)) {
         return { pe: benchmark, label };
       }
     }
   }
 
-  if (sec && sec in SECTOR_PE_BENCHMARKS) {
-    return { pe: SECTOR_PE_BENCHMARKS[sec], label: sec };
+  if (sec && sec in STK_SECTOR_PE_BENCHMARKS) {
+    return { pe: STK_SECTOR_PE_BENCHMARKS[sec], label: sec };
   }
 
   // Try matching sector name against keywords too (e.g., Yahoo's "Technology" vs GICS "Information Technology")

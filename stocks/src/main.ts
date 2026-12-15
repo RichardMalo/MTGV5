@@ -19,10 +19,10 @@ import type {
   StockChartSeries,
   StockDetail,
   StockQuote,
-  ThemeLevel
+  StkThemeLevel
 } from './core/types.js';
 import {
-  PORTFOLIOS_STORAGE_KEY,
+  STK_PORTFOLIOS_STORAGE_KEY,
   computePortfolioSummary,
   createPortfolioTab,
   createSamplePortfolio,
@@ -40,7 +40,7 @@ import {
   type PositionActionMode
 } from './core/portfolio.js';
 import {
-  FX_SYMBOL_USDCAD,
+  STK_FX_SYMBOL_USDCAD,
   fetchLiveQuotes,
   fetchStockChart,
   fetchStockDetail,
@@ -61,29 +61,29 @@ import {
 import { evaluatePeBubble, getPeSpectrumPercent } from './core/pe-valuation.js';
 import {
   countryFlag,
-  escapeHtml,
+  stkEscapeHtml,
   formatAvgCost,
-  formatCompactMoney,
+  stkFormatCompactMoney,
   formatCompactNumber,
   formatMarketTimestamp,
-  formatMoney,
+  stkFormatMoney,
   formatPercent,
   formatPrice,
   formatShares,
-  formatSignedMoney,
+  stkFormatSignedMoney,
   formatSignedPercent,
   formatTimeShort,
   parseNumericInput
 } from './core/format.js';
-import { CANADIAN_COUNT, CATALOG_BY_SYMBOL, SP500_COUNT } from './data/stock-catalog.js';
+import { STK_CANADIAN_COUNT, STK_CATALOG_BY_SYMBOL, STK_SP500_COUNT } from './data/stock-catalog.js';
 import { StockChartInstance } from './charts/stock-chart.js';
 
-const THEME_KEY = 'truemortgage:theme';
-const LEGACY_THEME_KEY = 'truestock:theme';
-const LAYOUT_KEY = 'truemortgage:layout';
-const LEGACY_LAYOUT_KEY = 'truestock:layout';
+const STK_THEME_KEY = 'atelier:theme';
+const STK_LEGACY_THEME_KEY = 'truestock:theme';
+const STK_LAYOUT_KEY = 'atelier:layout';
+const STK_LEGACY_LAYOUT_KEY = 'truestock:layout';
 
-const THEME_SCALE_META: Record<ThemeLevel, { label: string; polarity: 'light' | 'dark'; themeColor: string }> = {
+const STK_THEME_SCALE_META: Record<StkThemeLevel, { label: string; polarity: 'light' | 'dark'; themeColor: string }> = {
   1: { label: '1 · Alabaster', polarity: 'light', themeColor: '#f8f9fa' },
   2: { label: '2 · Pietra', polarity: 'light', themeColor: '#ccced2' },
   3: { label: '3 · Argilla', polarity: 'light', themeColor: '#9ca0a8' },
@@ -91,9 +91,9 @@ const THEME_SCALE_META: Record<ThemeLevel, { label: string; polarity: 'light' | 
   5: { label: '5 · Obsidian', polarity: 'dark', themeColor: '#090b10' }
 };
 
-const AUTO_REFRESH_SECONDS = 30;
-const AUTO_REFRESH_STORAGE_KEY = 'truestock:autoRefresh';
-const PREFS_STORAGE_KEY = 'truestock:prefs:v1';
+const STK_AUTO_REFRESH_SECONDS = 30;
+const STK_AUTO_REFRESH_STORAGE_KEY = 'truestock:autoRefresh';
+const STK_PREFS_STORAGE_KEY = 'truestock:prefs:v1';
 
 interface SavedUiPrefs {
   sortBy?: SortColumn;
@@ -106,7 +106,7 @@ interface SavedUiPrefs {
 
 function loadUiPrefs(): SavedUiPrefs {
   try {
-    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+    const raw = localStorage.getItem(STK_PREFS_STORAGE_KEY);
     if (!raw) return {};
     return JSON.parse(raw) as SavedUiPrefs;
   } catch {
@@ -117,14 +117,14 @@ function loadUiPrefs(): SavedUiPrefs {
 function saveUiPrefs(): void {
   try {
     const prefs: SavedUiPrefs = {
-      sortBy: state.sortBy,
-      sortDir: state.sortDir,
-      expandedRange: state.expandedRange,
-      expandedChartStyle: state.expandedChartStyle,
-      costEntryMode: state.costEntryMode,
-      displayCurrency: state.displayCurrency
+      sortBy: stkState.sortBy,
+      sortDir: stkState.sortDir,
+      expandedRange: stkState.expandedRange,
+      expandedChartStyle: stkState.expandedChartStyle,
+      costEntryMode: stkState.costEntryMode,
+      displayCurrency: stkState.displayCurrency
     };
-    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    localStorage.setItem(STK_PREFS_STORAGE_KEY, JSON.stringify(prefs));
   } catch {
     // ignore storage quota errors
   }
@@ -176,12 +176,12 @@ interface AppState {
   dropdownOpen: boolean;
 }
 
-const initialEmptyTab = createPortfolioTab({ id: 'pt-1' });
+const stkInitialEmptyTab = createPortfolioTab({ id: 'pt-1' });
 
-const state: AppState = {
+const stkState: AppState = {
   screen: 'portfolio',
-  tabs: [initialEmptyTab],
-  activeTabId: initialEmptyTab.id,
+  tabs: [stkInitialEmptyTab],
+  activeTabId: stkInitialEmptyTab.id,
   sharedPreview: null,
   tabEditMode: 'none',
   shareModalOpen: false,
@@ -206,7 +206,7 @@ const state: AppState = {
   expandedLoadingDetail: false,
   expandedError: null,
   autoRefresh: true,
-  countdown: AUTO_REFRESH_SECONDS,
+  countdown: STK_AUTO_REFRESH_SECONDS,
   isRefreshing: false,
   lastUpdatedAt: null,
   lastFeedSource: '',
@@ -220,19 +220,19 @@ const state: AppState = {
   dropdownOpen: false
 };
 
-let activeChartInstance: StockChartInstance | null = null;
-let countdownTimer: number | null = null;
-let toastTimer: number | null = null;
-let savePulseTimer: number | null = null;
-let copyBtnTimer: number | null = null;
-let remoteSearchTimer: number | null = null;
-let latestRemoteSearchToken = 0;
+let stkActiveChartInstance: StockChartInstance | null = null;
+let stkCountdownTimer: number | null = null;
+let stkToastTimer: number | null = null;
+let stkSavePulseTimer: number | null = null;
+let stkCopyBtnTimer: number | null = null;
+let stkRemoteSearchTimer: number | null = null;
+let stkLatestRemoteSearchToken = 0;
 
 /* =========================================================================
    DOM Helper & Logo Builder
    ========================================================================= */
 
-function $<T extends HTMLElement = HTMLElement>(id: string): T {
+function stkEl<T extends HTMLElement = HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
 }
 
@@ -240,12 +240,12 @@ function isDarkTheme(): boolean {
   return document.documentElement.getAttribute('data-theme') === 'dark';
 }
 
-function showToast(message: string): void {
-  const el = $('toast');
+function stkShowToast(message: string): void {
+  const el = stkEl('toast');
   el.textContent = message;
   el.hidden = false;
-  if (toastTimer !== null) window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
+  if (stkToastTimer !== null) window.clearTimeout(stkToastTimer);
+  stkToastTimer = window.setTimeout(() => {
     el.hidden = true;
   }, 2600);
 }
@@ -262,16 +262,16 @@ function renderMicroLogoHtml(symbol: string, size: 'md' | 'sm' = 'md'): string {
     .slice(1)
     .map((c) => `${c.fit}:${c.cors ? '1' : '0'}:${c.url}`)
     .join('|');
-  const monogram = escapeHtml(sym.replace(/[^A-Z0-9]/g, '').slice(0, 3) || '?');
+  const monogram = stkEscapeHtml(sym.replace(/[^A-Z0-9]/g, '').slice(0, 3) || '?');
   const cls = size === 'sm' ? 'micro-logo micro-logo-sm' : 'micro-logo';
-  return `<span class="${cls}${first.fit === 'cover' ? ' is-cover' : ''}" data-logo-sym="${escapeHtml(sym)}" data-monogram="${monogram}">
+  return `<span class="${cls}${first.fit === 'cover' ? ' is-cover' : ''}" data-logo-sym="${stkEscapeHtml(sym)}" data-monogram="${monogram}">
     <img
-      src="${escapeHtml(first.url)}"
+      src="${stkEscapeHtml(first.url)}"
       alt=""
       loading="lazy"
       decoding="async"
       ${first.cors ? 'crossorigin="anonymous"' : ''}
-      data-fallbacks="${escapeHtml(rest)}"
+      data-fallbacks="${stkEscapeHtml(rest)}"
       data-fallback-idx="0"
     />
   </span>`;
@@ -367,19 +367,19 @@ function renderPeBubbleHtml(
 ): string {
   const b = evaluatePeBubble(pe, sector, industry, isDarkTheme());
   const cls = small ? 'pe-bubble pe-bubble-sm' : 'pe-bubble';
-  return `<span class="${cls}" title="${escapeHtml(b.tooltip)}" style="background:${b.bgColor};border-color:${b.borderColor};color:${b.textColor}">${escapeHtml(b.label)}</span>`;
+  return `<span class="${cls}" title="${stkEscapeHtml(b.tooltip)}" style="background:${b.bgColor};border-color:${b.borderColor};color:${b.textColor}">${stkEscapeHtml(b.label)}</span>`;
 }
 
 function highlightMatch(text: string, query: string): string {
-  const safe = escapeHtml(text);
+  const safe = stkEscapeHtml(text);
   const q = query.trim();
   if (!q) return safe;
   const idx = text.toLowerCase().indexOf(q.toLowerCase());
   if (idx < 0) return safe;
   return (
-    escapeHtml(text.slice(0, idx)) +
-    `<mark class="ac-match">${escapeHtml(text.slice(idx, idx + q.length))}</mark>` +
-    escapeHtml(text.slice(idx + q.length))
+    stkEscapeHtml(text.slice(0, idx)) +
+    `<mark class="ac-match">${stkEscapeHtml(text.slice(idx, idx + q.length))}</mark>` +
+    stkEscapeHtml(text.slice(idx + q.length))
   );
 }
 
@@ -387,41 +387,40 @@ function highlightMatch(text: string, query: string): string {
    Theme (5-Scale Luminance), Suite Switcher & Wide Layout
    ========================================================================= */
 
-function parseStoredThemeLevel(raw: string | null): ThemeLevel | null {
+function stkParseStoredThemeLevel(raw: string | null): StkThemeLevel | null {
   if (raw === '1' || raw === '2' || raw === '3' || raw === '4' || raw === '5') {
-    return Number(raw) as ThemeLevel;
+    return Number(raw) as StkThemeLevel;
   }
   if (raw === 'dark') return 5;
   if (raw === 'light') return 2;
   return null;
 }
 
-function getStoredThemeLevel(): ThemeLevel | null {
+function stkGetStoredThemeLevel(): StkThemeLevel | null {
   try {
     return (
-      parseStoredThemeLevel(localStorage.getItem(THEME_KEY)) ??
-      parseStoredThemeLevel(localStorage.getItem(LEGACY_THEME_KEY)) ??
-      parseStoredThemeLevel(localStorage.getItem('truewealth:theme'))
+      stkParseStoredThemeLevel(localStorage.getItem(STK_THEME_KEY)) ??
+      stkParseStoredThemeLevel(localStorage.getItem(STK_LEGACY_THEME_KEY))
     );
   } catch {
     return null;
   }
 }
 
-function getSystemDefaultThemeLevel(): ThemeLevel {
+function stkGetSystemDefaultThemeLevel(): StkThemeLevel {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 5 : 2;
 }
 
-function getThemeLevel(): ThemeLevel {
+function getThemeLevel(): StkThemeLevel {
   const raw = document.documentElement.getAttribute('data-theme-level');
-  const parsed = parseStoredThemeLevel(raw);
+  const parsed = stkParseStoredThemeLevel(raw);
   if (parsed !== null) return parsed;
   return isDarkTheme() ? 5 : 2;
 }
 
-function syncThemeColorMeta(): void {
+function stkSyncThemeColorMeta(): void {
   const level = getThemeLevel();
-  const color = THEME_SCALE_META[level].themeColor;
+  const color = STK_THEME_SCALE_META[level].themeColor;
   const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
   if (metas.length === 0) return;
   metas.forEach((meta) => {
@@ -430,15 +429,15 @@ function syncThemeColorMeta(): void {
   });
 }
 
-function setThemePopoverLabel(lvl: ThemeLevel): void {
-  $('theme-popover-label').textContent = THEME_SCALE_META[lvl].label;
+function stkSetThemePopoverLabel(lvl: StkThemeLevel): void {
+  stkEl('theme-popover-label').textContent = STK_THEME_SCALE_META[lvl].label;
 }
 
-function syncThemePickerUI(): void {
+function stkSyncThemePickerUI(): void {
   const active = getThemeLevel();
-  setThemePopoverLabel(active);
+  stkSetThemePopoverLabel(active);
   document.querySelectorAll<HTMLButtonElement>('.theme-dot[data-theme-opt]').forEach((btn) => {
-    const opt = Number(btn.dataset.themeOpt) as ThemeLevel;
+    const opt = Number(btn.dataset.themeOpt) as StkThemeLevel;
     const isActive = opt === active;
     btn.classList.toggle('active', isActive);
     btn.setAttribute('aria-checked', String(isActive));
@@ -446,27 +445,27 @@ function syncThemePickerUI(): void {
   });
 }
 
-function applyThemeLevel(lvl: ThemeLevel, persist = true): void {
-  const meta = THEME_SCALE_META[lvl];
+function stkApplyThemeLevel(lvl: StkThemeLevel, persist = true): void {
+  const meta = STK_THEME_SCALE_META[lvl];
   document.documentElement.setAttribute('data-theme-level', String(lvl));
   document.documentElement.setAttribute('data-theme', meta.polarity);
 
   if (persist) {
     try {
-      localStorage.setItem(THEME_KEY, String(lvl));
-      localStorage.setItem(LEGACY_THEME_KEY, String(lvl));
+      localStorage.setItem(STK_THEME_KEY, String(lvl));
+      localStorage.removeItem(STK_LEGACY_THEME_KEY);
     } catch {
       // ignore
     }
   }
 
-  syncThemeColorMeta();
-  syncThemePickerUI();
+  stkSyncThemeColorMeta();
+  stkSyncThemePickerUI();
   renderAll();
-  activeChartInstance?.redraw();
+  stkActiveChartInstance?.redraw();
 }
 
-function addMqlListener(mql: MediaQueryList | null, handler: () => void): void {
+function stkAddMqlListener(mql: MediaQueryList | null, handler: () => void): void {
   if (!mql) return;
   if (typeof mql.addEventListener === 'function') {
     mql.addEventListener('change', handler);
@@ -477,16 +476,16 @@ function addMqlListener(mql: MediaQueryList | null, handler: () => void): void {
 
 function setupHeaderControls(): void {
   // Suite Switcher
-  const switcher = $('brand-switcher');
-  const trigger = $('brand-trigger');
-  const suiteBtn = $('btn-suite-menu');
-  const suitePopover = $('suite-popover');
+  const switcher = stkEl('brand-switcher');
+  const trigger = stkEl('brand-trigger');
+  const suiteBtn = stkEl('btn-suite-menu');
+  const suitePopover = stkEl('suite-popover');
 
   // Theme Popover
-  const themeControl = $('theme-control');
-  const themeBtn = $('btn-theme');
-  const themePopover = $('theme-popover');
-  const themeScale = $('theme-scale');
+  const themeControl = stkEl('theme-control');
+  const themeBtn = stkEl('btn-theme');
+  const themePopover = stkEl('theme-popover');
+  const themeScale = stkEl('theme-scale');
 
   const setThemeOpen = (open: boolean, options?: { focusActive?: boolean; returnFocus?: boolean }) => {
     themePopover.hidden = !open;
@@ -495,7 +494,7 @@ function setupHeaderControls(): void {
       switcher.classList.remove('is-open');
       suitePopover.hidden = true;
       suiteBtn.setAttribute('aria-expanded', 'false');
-      syncThemePickerUI();
+      stkSyncThemePickerUI();
       if (options?.focusActive) {
         themePopover.querySelector<HTMLButtonElement>('.theme-dot.active')?.focus();
       }
@@ -565,7 +564,7 @@ function setupHeaderControls(): void {
       if (document.activeElement instanceof HTMLElement && document.activeElement !== link) {
         document.activeElement.blur();
       }
-      if (!state.sharedPreview) {
+      if (!stkState.sharedPreview) {
         saveWorkspaceNow(false);
       }
       saveUiPrefs();
@@ -589,29 +588,29 @@ function setupHeaderControls(): void {
 
   const dots = Array.from(themeScale.querySelectorAll<HTMLButtonElement>('.theme-dot[data-theme-opt]'));
   dots.forEach((btn) => {
-    const lvl = Number(btn.dataset.themeOpt) as ThemeLevel;
+    const lvl = Number(btn.dataset.themeOpt) as StkThemeLevel;
     btn.addEventListener('click', () => {
-      applyThemeLevel(lvl, true);
+      stkApplyThemeLevel(lvl, true);
     });
-    btn.addEventListener('mouseenter', () => setThemePopoverLabel(lvl));
-    btn.addEventListener('focus', () => setThemePopoverLabel(lvl));
+    btn.addEventListener('mouseenter', () => stkSetThemePopoverLabel(lvl));
+    btn.addEventListener('focus', () => stkSetThemePopoverLabel(lvl));
   });
 
-  themeScale.addEventListener('mouseleave', () => setThemePopoverLabel(getThemeLevel()));
+  themeScale.addEventListener('mouseleave', () => stkSetThemePopoverLabel(getThemeLevel()));
 
   themeScale.addEventListener('keydown', (e) => {
     const cur = getThemeLevel();
-    let next: ThemeLevel | null = null;
+    let next: StkThemeLevel | null = null;
     if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
-      next = (cur === 5 ? 1 : cur + 1) as ThemeLevel;
+      next = (cur === 5 ? 1 : cur + 1) as StkThemeLevel;
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
-      next = (cur === 1 ? 5 : cur - 1) as ThemeLevel;
+      next = (cur === 1 ? 5 : cur - 1) as StkThemeLevel;
     } else if (e.key === 'Home') {
       next = 1;
     } else if (e.key === 'End') {
       next = 5;
     } else if (e.key >= '1' && e.key <= '5') {
-      next = Number(e.key) as ThemeLevel;
+      next = Number(e.key) as StkThemeLevel;
     } else if (e.key === 'Escape') {
       e.preventDefault();
       setThemeOpen(false, { returnFocus: true });
@@ -619,7 +618,7 @@ function setupHeaderControls(): void {
     }
     if (next !== null) {
       e.preventDefault();
-      applyThemeLevel(next, true);
+      stkApplyThemeLevel(next, true);
       themeScale.querySelector<HTMLButtonElement>(`.theme-dot[data-theme-opt="${next}"]`)?.focus();
     }
   });
@@ -638,7 +637,7 @@ function setupHeaderControls(): void {
   });
 
   // Wide Studio Layout Toggle
-  const wideBtn = $<HTMLButtonElement>('btn-layout-wide');
+  const wideBtn = stkEl<HTMLButtonElement>('btn-layout-wide');
   const syncWideBtn = () => {
     const wide = document.documentElement.getAttribute('data-layout') === 'wide';
     wideBtn.setAttribute('aria-pressed', String(wide));
@@ -647,7 +646,7 @@ function setupHeaderControls(): void {
     wideBtn.setAttribute('aria-label', label);
   };
   try {
-    const savedLayout = localStorage.getItem(LAYOUT_KEY) || localStorage.getItem(LEGACY_LAYOUT_KEY);
+    const savedLayout = localStorage.getItem(STK_LAYOUT_KEY) || localStorage.getItem(STK_LEGACY_LAYOUT_KEY);
     if (savedLayout === 'wide') {
       document.documentElement.setAttribute('data-layout', 'wide');
     } else if (savedLayout === 'standard') {
@@ -667,40 +666,40 @@ function setupHeaderControls(): void {
       document.documentElement.removeAttribute('data-layout');
     }
     try {
-      localStorage.setItem(LAYOUT_KEY, nextWide ? 'wide' : 'standard');
-      localStorage.removeItem(LEGACY_LAYOUT_KEY);
+      localStorage.setItem(STK_LAYOUT_KEY, nextWide ? 'wide' : 'standard');
+      localStorage.removeItem(STK_LEGACY_LAYOUT_KEY);
     } catch {
       // ignore
     }
     syncWideBtn();
-    window.setTimeout(() => activeChartInstance?.redraw(), 260);
+    window.setTimeout(() => stkActiveChartInstance?.redraw(), 260);
   });
 
   // Print Statement
-  $('btn-print').addEventListener('click', () => {
+  stkEl('btn-print').addEventListener('click', () => {
     window.print();
   });
 
   // Share Portfolio Modal
-  $('btn-share').addEventListener('click', () => {
+  stkEl('btn-share').addEventListener('click', () => {
     openShareModal();
   });
 
   // Header Refresh Button
-  $('btn-refresh-header').addEventListener('click', () => {
+  stkEl('btn-refresh-header').addEventListener('click', () => {
     void refreshPortfolioQuotes(true);
   });
 
   // Initialize theme + live OS scheme listener when user has not manually chosen a tone
-  const initialLevel = getStoredThemeLevel() ?? getSystemDefaultThemeLevel();
+  const initialLevel = stkGetStoredThemeLevel() ?? stkGetSystemDefaultThemeLevel();
   document.documentElement.setAttribute('data-theme-level', String(initialLevel));
-  document.documentElement.setAttribute('data-theme', THEME_SCALE_META[initialLevel].polarity);
-  syncThemeColorMeta();
-  syncThemePickerUI();
+  document.documentElement.setAttribute('data-theme', STK_THEME_SCALE_META[initialLevel].polarity);
+  stkSyncThemeColorMeta();
+  stkSyncThemePickerUI();
   const darkMql = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
-  addMqlListener(darkMql, () => {
-    if (getStoredThemeLevel() !== null) return;
-    applyThemeLevel(getSystemDefaultThemeLevel(), false);
+  stkAddMqlListener(darkMql, () => {
+    if (stkGetStoredThemeLevel() !== null) return;
+    stkApplyThemeLevel(stkGetSystemDefaultThemeLevel(), false);
   });
 }
 
@@ -709,12 +708,12 @@ function setupHeaderControls(): void {
    ========================================================================= */
 
 function getActiveTabIndex(): number {
-  const idx = state.tabs.findIndex((t) => t.id === state.activeTabId);
+  const idx = stkState.tabs.findIndex((t) => t.id === stkState.activeTabId);
   return idx >= 0 ? idx : 0;
 }
 
 function getActiveTab(): PortfolioTab {
-  return state.tabs[getActiveTabIndex()] ?? state.tabs[0];
+  return stkState.tabs[getActiveTabIndex()] ?? stkState.tabs[0];
 }
 
 function getTabLabel(tab: PortfolioTab, index: number): string {
@@ -732,17 +731,17 @@ function clearUrlHash(): void {
 }
 
 function syncStateFromActiveView(): void {
-  if (state.sharedPreview) {
+  if (stkState.sharedPreview) {
     const previewTab =
-      state.sharedPreview.payload.tabs[state.sharedPreview.activePreviewIdx] ??
-      state.sharedPreview.payload.tabs[0];
-    state.holdings = previewTab ? previewTab.holdings : [];
-    state.displayCurrency = previewTab ? previewTab.displayCurrency : 'USD';
+      stkState.sharedPreview.payload.tabs[stkState.sharedPreview.activePreviewIdx] ??
+      stkState.sharedPreview.payload.tabs[0];
+    stkState.holdings = previewTab ? previewTab.holdings : [];
+    stkState.displayCurrency = previewTab ? previewTab.displayCurrency : 'USD';
     return;
   }
   const active = getActiveTab();
-  state.holdings = active.holdings;
-  state.displayCurrency = active.displayCurrency;
+  stkState.holdings = active.holdings;
+  stkState.displayCurrency = active.displayCurrency;
 }
 
 function pulseAutoSaveIndicator(): void {
@@ -751,8 +750,8 @@ function pulseAutoSaveIndicator(): void {
   if (!el || !txt) return;
   el.classList.add('is-saving');
   txt.textContent = 'Saved';
-  if (savePulseTimer !== null) window.clearTimeout(savePulseTimer);
-  savePulseTimer = window.setTimeout(() => {
+  if (stkSavePulseTimer !== null) window.clearTimeout(stkSavePulseTimer);
+  stkSavePulseTimer = window.setTimeout(() => {
     el.classList.remove('is-saving');
     txt.textContent = 'Auto-saved';
   }, 1500);
@@ -761,8 +760,8 @@ function pulseAutoSaveIndicator(): void {
 function saveWorkspaceNow(pulse = true): void {
   saveWorkspaceToStorage({
     version: 1,
-    activeTabId: state.activeTabId,
-    tabs: state.tabs
+    activeTabId: stkState.activeTabId,
+    tabs: stkState.tabs
   });
   if (pulse) pulseAutoSaveIndicator();
 }
@@ -773,115 +772,115 @@ function saveWorkspaceNow(pulse = true): void {
  * portfolio into a saved tab first so the user's existing tabs remain intact.
  */
 function persistActiveTab(pulse = true): void {
-  if (state.sharedPreview) {
+  if (stkState.sharedPreview) {
     const preview =
-      state.sharedPreview.payload.tabs[state.sharedPreview.activePreviewIdx] ??
-      state.sharedPreview.payload.tabs[0];
-    const copiedHoldings = state.holdings.map((h) => ({ ...h }));
-    const reuseEmptyFirst = state.tabs.length === 1 && state.tabs[0].holdings.length === 0;
+      stkState.sharedPreview.payload.tabs[stkState.sharedPreview.activePreviewIdx] ??
+      stkState.sharedPreview.payload.tabs[0];
+    const copiedHoldings = stkState.holdings.map((h) => ({ ...h }));
+    const reuseEmptyFirst = stkState.tabs.length === 1 && stkState.tabs[0].holdings.length === 0;
     if (reuseEmptyFirst) {
-      state.tabs[0].holdings = copiedHoldings;
-      state.tabs[0].displayCurrency = state.displayCurrency;
-      if (preview?.name) state.tabs[0].name = preview.name;
-      state.tabs[0].updatedAt = Date.now();
-      state.activeTabId = state.tabs[0].id;
+      stkState.tabs[0].holdings = copiedHoldings;
+      stkState.tabs[0].displayCurrency = stkState.displayCurrency;
+      if (preview?.name) stkState.tabs[0].name = preview.name;
+      stkState.tabs[0].updatedAt = Date.now();
+      stkState.activeTabId = stkState.tabs[0].id;
     } else {
       const created = createPortfolioTab({
         name: preview?.name || '',
         holdings: copiedHoldings,
-        displayCurrency: state.displayCurrency
+        displayCurrency: stkState.displayCurrency
       });
-      state.tabs.push(created);
-      state.activeTabId = created.id;
+      stkState.tabs.push(created);
+      stkState.activeTabId = created.id;
     }
-    state.sharedPreview = null;
+    stkState.sharedPreview = null;
     clearUrlHash();
     saveWorkspaceNow(pulse);
     return;
   }
 
   const active = getActiveTab();
-  active.holdings = state.holdings;
-  active.displayCurrency = state.displayCurrency;
+  active.holdings = stkState.holdings;
+  active.displayCurrency = stkState.displayCurrency;
   active.updatedAt = Date.now();
   saveWorkspaceNow(pulse);
 }
 
 function resetTransientViewState(): void {
-  state.expandedSymbol = null;
-  state.sectorFilter = null;
-  state.filterQuery = '';
-  state.tabEditMode = 'none';
+  stkState.expandedSymbol = null;
+  stkState.sectorFilter = null;
+  stkState.filterQuery = '';
+  stkState.tabEditMode = 'none';
   destroyExpandedChart();
   const filterInput = document.getElementById('in-portfolio-filter') as HTMLInputElement | null;
   if (filterInput) filterInput.value = '';
 }
 
 function switchToTab(tabId: string): void {
-  const target = state.tabs.find((t) => t.id === tabId);
+  const target = stkState.tabs.find((t) => t.id === tabId);
   if (!target) return;
-  const wasPreview = state.sharedPreview !== null;
-  if (!wasPreview && state.activeTabId === tabId) return;
+  const wasPreview = stkState.sharedPreview !== null;
+  if (!wasPreview && stkState.activeTabId === tabId) return;
 
-  state.sharedPreview = null;
+  stkState.sharedPreview = null;
   if (wasPreview) clearUrlHash();
-  state.activeTabId = target.id;
+  stkState.activeTabId = target.id;
   resetTransientViewState();
   syncStateFromActiveView();
   saveWorkspaceNow(false);
   renderAll();
-  if (state.holdings.length > 0) {
+  if (stkState.holdings.length > 0) {
     void refreshPortfolioQuotes(false);
   }
 }
 
 function addNewPortfolioTab(): void {
-  if (state.sharedPreview) {
-    state.sharedPreview = null;
+  if (stkState.sharedPreview) {
+    stkState.sharedPreview = null;
     clearUrlHash();
   }
   const created = createPortfolioTab({
-    displayCurrency: state.displayCurrency
+    displayCurrency: stkState.displayCurrency
   });
-  state.tabs.push(created);
-  state.activeTabId = created.id;
+  stkState.tabs.push(created);
+  stkState.activeTabId = created.id;
   resetTransientViewState();
   syncStateFromActiveView();
   saveWorkspaceNow(true);
   renderAll();
-  showToast(`Created Portfolio ${state.tabs.length} (auto-saved).`);
+  stkShowToast(`Created Portfolio ${stkState.tabs.length} (auto-saved).`);
 }
 
 function duplicateActivePortfolioTab(): void {
-  const sourceName = state.sharedPreview
-    ? state.sharedPreview.payload.tabs[state.sharedPreview.activePreviewIdx]?.name || ''
+  const sourceName = stkState.sharedPreview
+    ? stkState.sharedPreview.payload.tabs[stkState.sharedPreview.activePreviewIdx]?.name || ''
     : getActiveTab().name;
   const copyName = sourceName ? `${sourceName} Copy`.slice(0, 32) : '';
   const created = createPortfolioTab({
     name: copyName,
-    holdings: state.holdings.map((h) => ({ ...h })),
-    displayCurrency: state.displayCurrency
+    holdings: stkState.holdings.map((h) => ({ ...h })),
+    displayCurrency: stkState.displayCurrency
   });
-  state.sharedPreview = null;
+  stkState.sharedPreview = null;
   clearUrlHash();
-  state.tabs.push(created);
-  state.activeTabId = created.id;
+  stkState.tabs.push(created);
+  stkState.activeTabId = created.id;
   resetTransientViewState();
   syncStateFromActiveView();
   saveWorkspaceNow(true);
   renderAll();
-  showToast(`Saved copy as Portfolio ${state.tabs.length}.`);
+  stkShowToast(`Saved copy as Portfolio ${stkState.tabs.length}.`);
 }
 
 function openTabRenameBar(): void {
-  if (state.sharedPreview) return;
+  if (stkState.sharedPreview) return;
   const idx = getActiveTabIndex();
   const active = getActiveTab();
-  state.tabEditMode = state.tabEditMode === 'rename' ? 'none' : 'rename';
+  stkState.tabEditMode = stkState.tabEditMode === 'rename' ? 'none' : 'rename';
   renderPortfolioTabsBar();
-  if (state.tabEditMode === 'rename') {
-    $('label-tab-rename').textContent = `Rename Tab ${idx + 1}`;
-    const input = $<HTMLInputElement>('in-tab-rename');
+  if (stkState.tabEditMode === 'rename') {
+    stkEl('label-tab-rename').textContent = `Rename Tab ${idx + 1}`;
+    const input = stkEl<HTMLInputElement>('in-tab-rename');
     input.value = active.name;
     window.setTimeout(() => {
       input.focus();
@@ -891,57 +890,57 @@ function openTabRenameBar(): void {
 }
 
 function submitTabRename(rawName: string): void {
-  if (state.sharedPreview) return;
+  if (stkState.sharedPreview) return;
   const active = getActiveTab();
   const idx = getActiveTabIndex();
   active.name = rawName.trim().slice(0, 32);
   active.updatedAt = Date.now();
-  state.tabEditMode = 'none';
+  stkState.tabEditMode = 'none';
   saveWorkspaceNow(true);
   renderAll();
-  showToast(active.name ? `Renamed Tab ${idx + 1} to "${active.name}".` : `Reset Tab ${idx + 1} label.`);
+  stkShowToast(active.name ? `Renamed Tab ${idx + 1} to "${active.name}".` : `Reset Tab ${idx + 1} label.`);
 }
 
 function requestDeleteActiveTab(): void {
-  if (state.sharedPreview || state.tabs.length <= 1) return;
+  if (stkState.sharedPreview || stkState.tabs.length <= 1) return;
   const active = getActiveTab();
   if (active.holdings.length === 0) {
     confirmDeleteActiveTab();
     return;
   }
-  state.tabEditMode = state.tabEditMode === 'delete' ? 'none' : 'delete';
+  stkState.tabEditMode = stkState.tabEditMode === 'delete' ? 'none' : 'delete';
   renderPortfolioTabsBar();
 }
 
 function confirmDeleteActiveTab(): void {
-  if (state.sharedPreview || state.tabs.length <= 1) return;
+  if (stkState.sharedPreview || stkState.tabs.length <= 1) return;
   const idx = getActiveTabIndex();
-  const removed = state.tabs[idx];
+  const removed = stkState.tabs[idx];
   const label = getTabLabel(removed, idx);
-  state.tabs.splice(idx, 1);
+  stkState.tabs.splice(idx, 1);
   const nextIdx = Math.max(0, idx - 1);
-  state.activeTabId = state.tabs[nextIdx].id;
+  stkState.activeTabId = stkState.tabs[nextIdx].id;
   resetTransientViewState();
   syncStateFromActiveView();
   saveWorkspaceNow(true);
   renderAll();
-  showToast(`Deleted ${label}.`);
-  if (state.holdings.length > 0) {
+  stkShowToast(`Deleted ${label}.`);
+  if (stkState.holdings.length > 0) {
     void refreshPortfolioQuotes(false);
   }
 }
 
 function enterSharedPreview(payload: SharedPortfolioPayload, showNotification = true): void {
-  state.sharedPreview = { payload, activePreviewIdx: 0 };
+  stkState.sharedPreview = { payload, activePreviewIdx: 0 };
   resetTransientViewState();
   syncStateFromActiveView();
-  state.screen = 'portfolio';
-  $('screen-portfolio').hidden = false;
-  $('screen-manage').hidden = true;
-  $('tab-screen-portfolio').classList.add('active');
-  $('tab-screen-portfolio').setAttribute('aria-selected', 'true');
-  $('tab-screen-manage').classList.remove('active');
-  $('tab-screen-manage').setAttribute('aria-selected', 'false');
+  stkState.screen = 'portfolio';
+  stkEl('screen-portfolio').hidden = false;
+  stkEl('screen-manage').hidden = true;
+  stkEl('tab-screen-portfolio').classList.add('active');
+  stkEl('tab-screen-portfolio').setAttribute('aria-selected', 'true');
+  stkEl('tab-screen-manage').classList.remove('active');
+  stkEl('tab-screen-manage').setAttribute('aria-selected', 'false');
   renderAll();
 
   // Fetch quotes for every symbol across all shared tabs
@@ -957,75 +956,75 @@ function enterSharedPreview(payload: SharedPortfolioPayload, showNotification = 
       payload.tabs.length > 1
         ? `Previewing ${payload.tabs.length} shared portfolios.`
         : `Previewing shared portfolio (${payload.tabs[0].holdings.length} holdings).`;
-    showToast(label);
+    stkShowToast(label);
   }
 }
 
 function saveSharedPreviewToTabs(): void {
-  if (!state.sharedPreview) return;
-  const { payload, activePreviewIdx } = state.sharedPreview;
-  const reuseEmptyFirst = state.tabs.length === 1 && state.tabs[0].holdings.length === 0;
-  let targetTabId = state.activeTabId;
+  if (!stkState.sharedPreview) return;
+  const { payload, activePreviewIdx } = stkState.sharedPreview;
+  const reuseEmptyFirst = stkState.tabs.length === 1 && stkState.tabs[0].holdings.length === 0;
+  let targetTabId = stkState.activeTabId;
   let savedCount = 0;
 
   payload.tabs.forEach((sharedTab, i) => {
     const holdingsCopy = sharedTab.holdings.map((h) => ({ ...h }));
     if (reuseEmptyFirst && i === 0) {
-      state.tabs[0].name = sharedTab.name;
-      state.tabs[0].displayCurrency = sharedTab.displayCurrency;
-      state.tabs[0].holdings = holdingsCopy;
-      state.tabs[0].updatedAt = Date.now();
-      if (i === activePreviewIdx) targetTabId = state.tabs[0].id;
+      stkState.tabs[0].name = sharedTab.name;
+      stkState.tabs[0].displayCurrency = sharedTab.displayCurrency;
+      stkState.tabs[0].holdings = holdingsCopy;
+      stkState.tabs[0].updatedAt = Date.now();
+      if (i === activePreviewIdx) targetTabId = stkState.tabs[0].id;
     } else {
       const created = createPortfolioTab({
         name: sharedTab.name,
         holdings: holdingsCopy,
         displayCurrency: sharedTab.displayCurrency
       });
-      state.tabs.push(created);
+      stkState.tabs.push(created);
       if (i === activePreviewIdx || i === 0) targetTabId = created.id;
     }
     savedCount++;
   });
 
-  state.sharedPreview = null;
-  state.activeTabId = targetTabId;
+  stkState.sharedPreview = null;
+  stkState.activeTabId = targetTabId;
   clearUrlHash();
   resetTransientViewState();
   syncStateFromActiveView();
   saveWorkspaceNow(true);
   renderAll();
   const activeIdx = getActiveTabIndex();
-  showToast(
+  stkShowToast(
     savedCount > 1
       ? `Saved ${savedCount} shared portfolios into your tabs.`
       : `Saved shared portfolio to ${getTabLabel(getActiveTab(), activeIdx)}.`
   );
-  if (state.holdings.length > 0) {
+  if (stkState.holdings.length > 0) {
     void refreshPortfolioQuotes(false);
   }
 }
 
 function dismissSharedPreview(): void {
-  if (!state.sharedPreview) return;
-  state.sharedPreview = null;
+  if (!stkState.sharedPreview) return;
+  stkState.sharedPreview = null;
   clearUrlHash();
   resetTransientViewState();
   syncStateFromActiveView();
   renderAll();
-  showToast(`Returned to ${getTabLabel(getActiveTab(), getActiveTabIndex())}.`);
-  if (state.holdings.length > 0) {
+  stkShowToast(`Returned to ${getTabLabel(getActiveTab(), getActiveTabIndex())}.`);
+  if (stkState.holdings.length > 0) {
     void refreshPortfolioQuotes(false);
   }
 }
 
 function renderPortfolioTabsBar(): void {
-  const list = $('portfolio-tabs-list');
-  const inPreview = state.sharedPreview !== null;
+  const list = stkEl('portfolio-tabs-list');
+  const inPreview = stkState.sharedPreview !== null;
 
-  const tabsHtml = state.tabs
+  const tabsHtml = stkState.tabs
     .map((tab, idx) => {
-      const active = !inPreview && tab.id === state.activeTabId;
+      const active = !inPreview && tab.id === stkState.activeTabId;
       const num = idx + 1;
       const count = tab.holdings.length;
       const titleText = tab.name
@@ -1036,11 +1035,11 @@ function renderPortfolioTabsBar(): void {
         class="ptab-pill${active ? ' active' : ''}"
         role="tab"
         aria-selected="${active ? 'true' : 'false'}"
-        data-portfolio-tab="${escapeHtml(tab.id)}"
-        title="${escapeHtml(titleText)}"
+        data-portfolio-tab="${stkEscapeHtml(tab.id)}"
+        title="${stkEscapeHtml(titleText)}"
       >
         <span class="ptab-num">${num}</span>
-        ${tab.name ? `<span class="ptab-name">${escapeHtml(tab.name)}</span>` : ''}
+        ${tab.name ? `<span class="ptab-name">${stkEscapeHtml(tab.name)}</span>` : ''}
         ${count > 0 ? `<span class="ptab-count">${count}</span>` : ''}
       </button>`;
     })
@@ -1050,38 +1049,38 @@ function renderPortfolioTabsBar(): void {
     type="button"
     class="ptab-add-btn"
     id="btn-tab-add"
-    title="Add Portfolio Tab ${state.tabs.length + 1}"
-    aria-label="Add Portfolio Tab ${state.tabs.length + 1}"
+    title="Add Portfolio Tab ${stkState.tabs.length + 1}"
+    aria-label="Add Portfolio Tab ${stkState.tabs.length + 1}"
   >+</button>`;
 
-  $('btn-tab-rename').hidden = inPreview;
-  $('btn-tab-delete').hidden = inPreview || state.tabs.length <= 1;
+  stkEl('btn-tab-rename').hidden = inPreview;
+  stkEl('btn-tab-delete').hidden = inPreview || stkState.tabs.length <= 1;
 
-  $('tab-rename-row').hidden = inPreview || state.tabEditMode !== 'rename';
-  const deleteRow = $('tab-delete-row');
-  deleteRow.hidden = inPreview || state.tabEditMode !== 'delete';
+  stkEl('tab-rename-row').hidden = inPreview || stkState.tabEditMode !== 'rename';
+  const deleteRow = stkEl('tab-delete-row');
+  deleteRow.hidden = inPreview || stkState.tabEditMode !== 'delete';
   if (!deleteRow.hidden) {
     const idx = getActiveTabIndex();
     const active = getActiveTab();
-    $('tab-delete-prompt').textContent = `Delete ${getTabLabel(active, idx)} (${active.holdings.length} ${active.holdings.length === 1 ? 'holding' : 'holdings'})?`;
+    stkEl('tab-delete-prompt').textContent = `Delete ${getTabLabel(active, idx)} (${active.holdings.length} ${active.holdings.length === 1 ? 'holding' : 'holdings'})?`;
   }
 
   renderSharedPreviewBanner();
 }
 
 function renderSharedPreviewBanner(): void {
-  const banner = $('shared-preview-banner');
-  if (!state.sharedPreview) {
+  const banner = stkEl('shared-preview-banner');
+  if (!stkState.sharedPreview) {
     banner.hidden = true;
     return;
   }
 
   banner.hidden = false;
-  const { payload, activePreviewIdx } = state.sharedPreview;
+  const { payload, activePreviewIdx } = stkState.sharedPreview;
   const activeShared = payload.tabs[activePreviewIdx] ?? payload.tabs[0];
   const isMulti = payload.tabs.length > 1;
 
-  const privacyBadge = $('shared-privacy-badge');
+  const privacyBadge = stkEl('shared-privacy-badge');
   if (payload.privacyMode === 'noCost') {
     privacyBadge.hidden = false;
     privacyBadge.textContent = 'Cost Basis Hidden';
@@ -1092,31 +1091,31 @@ function renderSharedPreviewBanner(): void {
     privacyBadge.hidden = true;
   }
 
-  $('shared-banner-title').textContent = isMulti
+  stkEl('shared-banner-title').textContent = isMulti
     ? `Shared Workspace (${payload.tabs.length} Portfolios)${activeShared?.name ? ` · Viewing "${activeShared.name}"` : ''}`
     : activeShared?.name
     ? `Shared Portfolio: ${activeShared.name}`
     : `Shared Portfolio (${activeShared?.holdings.length ?? 0} holdings)`;
 
-  $('shared-banner-sub').textContent =
-    state.tabs.some((t) => t.holdings.length > 0)
+  stkEl('shared-banner-sub').textContent =
+    stkState.tabs.some((t) => t.holdings.length > 0)
       ? 'Viewing a shared link — your saved portfolio tabs are untouched until you save.'
       : 'Live quotes loaded from a shared link. Save to keep and edit it privately in your browser.';
 
-  const reuseEmptyFirst = state.tabs.length === 1 && state.tabs[0].holdings.length === 0;
-  $('btn-shared-save').textContent = isMulti
+  const reuseEmptyFirst = stkState.tabs.length === 1 && stkState.tabs[0].holdings.length === 0;
+  stkEl('btn-shared-save').textContent = isMulti
     ? `+ Save All ${payload.tabs.length} Tabs`
     : reuseEmptyFirst
     ? 'Save to Tab 1'
-    : `+ Save as Tab ${state.tabs.length + 1}`;
+    : `+ Save as Tab ${stkState.tabs.length + 1}`;
 
-  const tabsStrip = $('shared-preview-tabs');
+  const tabsStrip = stkEl('shared-preview-tabs');
   if (isMulti) {
     tabsStrip.hidden = false;
     tabsStrip.innerHTML = payload.tabs
       .map((t, i) => {
         const active = i === activePreviewIdx ? ' active' : '';
-        const lbl = t.name ? `${i + 1} · ${escapeHtml(t.name)}` : `Tab ${i + 1}`;
+        const lbl = t.name ? `${i + 1} · ${stkEscapeHtml(t.name)}` : `Tab ${i + 1}`;
         return `<button type="button" class="shared-tab-chip${active}" data-shared-preview-idx="${i}">
           <span>${lbl}</span>
           <span class="ptab-count">${t.holdings.length}</span>
@@ -1131,7 +1130,7 @@ function renderSharedPreviewBanner(): void {
 
 /* ================= Share Portfolio Modal Controller ================= */
 
-const SHARE_PRIVACY_DESCRIPTIONS: Record<SharePrivacyMode, string> = {
+const STK_SHARE_PRIVACY_DESCRIPTIONS: Record<SharePrivacyMode, string> = {
   full: 'Shares tickers, share quantities, and average cost basis so recipients see live value, weights, and unrealized gains.',
   noCost: 'Shares tickers and share quantities while omitting your average cost basis, book cost, and unrealized returns.',
   tickersOnly: 'Shares only your stock picks (1 share each, no cost basis) — ideal for sharing watchlists and P/E valuations privately.'
@@ -1147,12 +1146,12 @@ function getShareableContext(): {
   extraTabs: number;
 } {
   const originPath = `${window.location.origin}${window.location.pathname}`;
-  const privacy = state.sharePrivacy;
+  const privacy = stkState.sharePrivacy;
 
-  if (state.sharedPreview) {
-    const tabs = state.sharedPreview.payload.tabs;
-    const activeShared = tabs[state.sharedPreview.activePreviewIdx] ?? tabs[0];
-    const useAll = state.shareScope === 'all' && tabs.length > 1;
+  if (stkState.sharedPreview) {
+    const tabs = stkState.sharedPreview.payload.tabs;
+    const activeShared = tabs[stkState.sharedPreview.activePreviewIdx] ?? tabs[0];
+    const useAll = stkState.shareScope === 'all' && tabs.length > 1;
     const hash = useAll
       ? encodeWorkspaceHash(tabs, privacy)
       : encodePortfolioHash(activeShared.holdings, {
@@ -1163,39 +1162,57 @@ function getShareableContext(): {
     const totalHoldings = useAll
       ? tabs.reduce((sum, t) => sum + t.holdings.length, 0)
       : activeShared.holdings.length;
+    const allSharedHoldings = useAll ? tabs.flatMap((t) => t.holdings) : activeShared.holdings;
+    const summaryForText = useAll
+      ? computePortfolioSummary(allSharedHoldings, stkState.quotes, {
+          isDark: getThemeLevel() >= 4,
+          sortBy: stkState.sortBy,
+          sortDir: stkState.sortDir,
+          displayCurrency: stkState.displayCurrency,
+          usdToCadRate: stkState.usdToCadRate
+        })
+      : getCurrentSummary();
     return {
-      title: useAll ? `Shared Workspace (${tabs.length} Tabs)` : activeShared.name || 'Shared Portfolio',
+      title: useAll ? 'Shared Workspace' : activeShared.name || 'Shared Portfolio',
       hash,
       url: `${originPath}${hash}`,
       holdingCount: totalHoldings,
       tabCount: useAll ? tabs.length : 1,
-      summaryForText: getCurrentSummary(),
+      summaryForText,
       extraTabs: useAll ? tabs.length - 1 : 0
     };
   }
 
-  const nonEmptyTabs = state.tabs.filter((t) => t.holdings.length > 0);
+  const nonEmptyTabs = stkState.tabs.filter((t) => t.holdings.length > 0);
   const activeTab = getActiveTab();
   const activeIdx = getActiveTabIndex();
   const activeLabel = getTabLabel(activeTab, activeIdx);
-  const useAll = (state.shareScope === 'all' || activeTab.holdings.length === 0) && nonEmptyTabs.length > 1;
+  const useAll = (stkState.shareScope === 'all' || activeTab.holdings.length === 0) && nonEmptyTabs.length > 1;
 
   if (useAll) {
     const hash = encodeWorkspaceHash(nonEmptyTabs, privacy);
     const totalHoldings = nonEmptyTabs.reduce((sum, t) => sum + t.holdings.length, 0);
+    const allHoldings = nonEmptyTabs.flatMap((t) => t.holdings);
+    const summaryForText = computePortfolioSummary(allHoldings, stkState.quotes, {
+      isDark: getThemeLevel() >= 4,
+      sortBy: stkState.sortBy,
+      sortDir: stkState.sortDir,
+      displayCurrency: stkState.displayCurrency,
+      usdToCadRate: stkState.usdToCadRate
+    });
     return {
-      title: `${nonEmptyTabs.length} Portfolio Tabs`,
+      title: 'All Portfolio Tabs',
       hash,
       url: `${originPath}${hash}`,
       holdingCount: totalHoldings,
       tabCount: nonEmptyTabs.length,
-      summaryForText: getCurrentSummary(),
+      summaryForText,
       extraTabs: nonEmptyTabs.length - 1
     };
   }
 
   const targetTab = activeTab.holdings.length > 0 ? activeTab : nonEmptyTabs[0] ?? activeTab;
-  const targetIdx = state.tabs.findIndex((t) => t.id === targetTab.id);
+  const targetIdx = stkState.tabs.findIndex((t) => t.id === targetTab.id);
   const targetLabel = targetIdx >= 0 ? getTabLabel(targetTab, targetIdx) : activeLabel;
   const hash = encodePortfolioHash(targetTab.holdings, {
     name: targetTab.name,
@@ -1205,12 +1222,12 @@ function getShareableContext(): {
   const summaryForText =
     targetTab.id === activeTab.id
       ? getCurrentSummary()
-      : computePortfolioSummary(targetTab.holdings, state.quotes, {
+      : computePortfolioSummary(targetTab.holdings, stkState.quotes, {
           isDark: isDarkTheme(),
-          sortBy: state.sortBy,
-          sortDir: state.sortDir,
+          sortBy: stkState.sortBy,
+          sortDir: stkState.sortDir,
           displayCurrency: targetTab.displayCurrency,
-          usdToCadRate: state.usdToCadRate
+          usdToCadRate: stkState.usdToCadRate
         });
 
   return {
@@ -1225,74 +1242,74 @@ function getShareableContext(): {
 }
 
 function openShareModal(): void {
-  const hasAny = state.sharedPreview
-    ? state.sharedPreview.payload.tabs.some((t) => t.holdings.length > 0)
-    : state.tabs.some((t) => t.holdings.length > 0);
+  const hasAny = stkState.sharedPreview
+    ? stkState.sharedPreview.payload.tabs.some((t) => t.holdings.length > 0)
+    : stkState.tabs.some((t) => t.holdings.length > 0);
 
   if (!hasAny) {
-    showToast('Add at least one stock before sharing.');
+    stkShowToast('Add at least one stock before sharing.');
     return;
   }
 
-  const nonEmptyCount = state.sharedPreview
-    ? state.sharedPreview.payload.tabs.length
-    : state.tabs.filter((t) => t.holdings.length > 0).length;
+  const nonEmptyCount = stkState.sharedPreview
+    ? stkState.sharedPreview.payload.tabs.length
+    : stkState.tabs.filter((t) => t.holdings.length > 0).length;
 
-  const activeEmpty = state.holdings.length === 0;
-  state.shareScope = activeEmpty && nonEmptyCount > 1 ? 'all' : 'current';
-  state.shareModalOpen = true;
-  $('share-modal-backdrop').hidden = false;
+  const activeEmpty = stkState.holdings.length === 0;
+  stkState.shareScope = activeEmpty && nonEmptyCount > 1 ? 'all' : 'current';
+  stkState.shareModalOpen = true;
+  stkEl('share-modal-backdrop').hidden = false;
   renderShareModal();
-  window.setTimeout(() => $('btn-share-copy-link').focus(), 20);
+  window.setTimeout(() => stkEl('btn-share-copy-link').focus(), 20);
 }
 
 function closeShareModal(): void {
-  if (!state.shareModalOpen) return;
-  state.shareModalOpen = false;
-  $('share-modal-backdrop').hidden = true;
+  if (!stkState.shareModalOpen) return;
+  stkState.shareModalOpen = false;
+  stkEl('share-modal-backdrop').hidden = true;
 }
 
 function renderShareModal(): void {
-  if (!state.shareModalOpen) return;
+  if (!stkState.shareModalOpen) return;
 
-  const nonEmptyTabs = state.sharedPreview
-    ? state.sharedPreview.payload.tabs
-    : state.tabs.filter((t) => t.holdings.length > 0);
+  const nonEmptyTabs = stkState.sharedPreview
+    ? stkState.sharedPreview.payload.tabs
+    : stkState.tabs.filter((t) => t.holdings.length > 0);
   const showScope = nonEmptyTabs.length > 1;
-  $('share-scope-field').hidden = !showScope;
+  stkEl('share-scope-field').hidden = !showScope;
 
   if (showScope) {
-    const activeHasHoldings = state.holdings.length > 0;
-    const curBtn = $<HTMLButtonElement>('btn-share-scope-current');
-    const allBtn = $<HTMLButtonElement>('btn-share-scope-all');
-    const activeNum = state.sharedPreview
-      ? state.sharedPreview.activePreviewIdx + 1
+    const activeHasHoldings = stkState.holdings.length > 0;
+    const curBtn = stkEl<HTMLButtonElement>('btn-share-scope-current');
+    const allBtn = stkEl<HTMLButtonElement>('btn-share-scope-all');
+    const activeNum = stkState.sharedPreview
+      ? stkState.sharedPreview.activePreviewIdx + 1
       : getActiveTabIndex() + 1;
-    curBtn.textContent = `Tab ${activeNum} (${state.holdings.length})`;
+    curBtn.textContent = `Tab ${activeNum} (${stkState.holdings.length})`;
     curBtn.disabled = !activeHasHoldings;
     allBtn.textContent = `All Saved Tabs (${nonEmptyTabs.length})`;
   }
 
   document.querySelectorAll<HTMLButtonElement>('[data-share-scope]').forEach((btn) => {
-    const active = btn.dataset.shareScope === state.shareScope;
+    const active = btn.dataset.shareScope === stkState.shareScope;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', active ? 'true' : 'false');
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-share-privacy]').forEach((btn) => {
-    const active = btn.dataset.sharePrivacy === state.sharePrivacy;
+    const active = btn.dataset.sharePrivacy === stkState.sharePrivacy;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', active ? 'true' : 'false');
   });
 
   const ctx = getShareableContext();
-  $('share-modal-title').textContent = `${ctx.title} · ${ctx.holdingCount} ${ctx.holdingCount === 1 ? 'Holding' : 'Holdings'}`;
-  $('share-privacy-desc').textContent = SHARE_PRIVACY_DESCRIPTIONS[state.sharePrivacy];
-  $<HTMLInputElement>('in-share-url').value = ctx.url;
-  $('share-url-meta').textContent =
+  stkEl('share-modal-title').textContent = `${ctx.title} · ${ctx.holdingCount} ${ctx.holdingCount === 1 ? 'Holding' : 'Holdings'}`;
+  stkEl('share-privacy-desc').textContent = STK_SHARE_PRIVACY_DESCRIPTIONS[stkState.sharePrivacy];
+  stkEl<HTMLInputElement>('in-share-url').value = ctx.url;
+  stkEl('share-url-meta').textContent =
     `${ctx.holdingCount} ${ctx.holdingCount === 1 ? 'holding' : 'holdings'}${ctx.tabCount > 1 ? ` across ${ctx.tabCount} tabs` : ''} · 100% private client-side link — opens live without overwriting saved tabs.`;
 
-  const nativeBtn = $('btn-share-native');
+  const nativeBtn = stkEl('btn-share-native');
   nativeBtn.hidden = typeof navigator.share !== 'function';
 }
 
@@ -1323,22 +1340,23 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
    ========================================================================= */
 
 function switchScreen(mode: ScreenMode, prefillSymbol?: string, preferredPosMode?: PositionActionMode): void {
-  state.screen = mode;
+  stkState.screen = mode;
   const isPortfolio = mode === 'portfolio';
-  $('screen-portfolio').hidden = !isPortfolio;
-  $('screen-manage').hidden = isPortfolio;
+  stkEl('screen-portfolio').hidden = !isPortfolio;
+  stkEl('screen-manage').hidden = isPortfolio;
 
-  $('tab-screen-portfolio').classList.toggle('active', isPortfolio);
-  $('tab-screen-portfolio').setAttribute('aria-selected', isPortfolio ? 'true' : 'false');
-  $('tab-screen-manage').classList.toggle('active', !isPortfolio);
-  $('tab-screen-manage').setAttribute('aria-selected', !isPortfolio ? 'true' : 'false');
+  stkEl('tab-screen-portfolio').classList.toggle('active', isPortfolio);
+  stkEl('tab-screen-portfolio').setAttribute('aria-selected', isPortfolio ? 'true' : 'false');
+  stkEl('tab-screen-manage').classList.toggle('active', !isPortfolio);
+  stkEl('tab-screen-manage').setAttribute('aria-selected', !isPortfolio ? 'true' : 'false');
 
   if (!isPortfolio) {
+    destroyExpandedChart();
     renderDeskList();
     if (prefillSymbol) {
       selectStockForComposer(prefillSymbol, preferredPosMode);
     } else if (!window.matchMedia('(max-width: 760px)').matches) {
-      window.setTimeout(() => $('in-stock-search').focus(), 40);
+      window.setTimeout(() => stkEl('in-stock-search').focus(), 40);
     }
   } else {
     renderPortfolioScreen();
@@ -1350,79 +1368,90 @@ function switchScreen(mode: ScreenMode, prefillSymbol?: string, preferredPosMode
    ========================================================================= */
 
 function updateFeedStatusUI(): void {
-  const dot = $('feed-dot');
-  const txt = $('feed-text');
-  const cd = $('auto-refresh-countdown');
-  const refreshBtn = $('btn-refresh-header');
+  const dot = stkEl('feed-dot');
+  const txt = stkEl('feed-text');
+  const cd = stkEl('auto-refresh-countdown');
+  const refreshBtn = stkEl('btn-refresh-header');
 
-  refreshBtn.classList.toggle('is-loading', state.isRefreshing);
+  refreshBtn.classList.toggle('is-loading', stkState.isRefreshing);
   dot.classList.remove('is-live', 'is-syncing', 'is-warn');
 
-  if (state.isRefreshing) {
+  if (stkState.isRefreshing) {
     dot.classList.add('is-syncing');
     txt.textContent = 'Refreshing live market quotes…';
-  } else if (state.lastFeedError) {
+  } else if (stkState.lastFeedError) {
     dot.classList.add('is-warn');
-    txt.textContent = state.lastUpdatedAt
-      ? `Cached prices (${formatTimeShort(state.lastUpdatedAt)}) · Offline fallback`
-      : state.lastFeedError;
-  } else if (state.lastUpdatedAt) {
+    txt.textContent = stkState.lastUpdatedAt
+      ? `Cached prices (${formatTimeShort(stkState.lastUpdatedAt)}) · Offline fallback`
+      : stkState.lastFeedError;
+  } else if (stkState.lastUpdatedAt) {
     dot.classList.add('is-live');
-    const provider = state.lastFeedSource.startsWith('yahoo') ? 'Yahoo Finance' : 'Live Market Feed';
-    txt.textContent = `Live · ${provider} · ${formatTimeShort(state.lastUpdatedAt)}`;
-  } else if (state.holdings.length === 0) {
+    const provider = stkState.lastFeedSource.startsWith('yahoo') ? 'Yahoo Finance' : 'Live Market Feed';
+    txt.textContent = `Live · ${provider} · ${formatTimeShort(stkState.lastUpdatedAt)}`;
+  } else if (stkState.holdings.length === 0) {
     txt.textContent = 'Live Market Feed Ready';
   } else {
     txt.textContent = 'Awaiting live quote…';
   }
 
-  cd.textContent = state.autoRefresh ? `${state.countdown}s` : 'Off';
-  cd.style.opacity = state.autoRefresh ? '1' : '0.45';
+  cd.textContent = stkState.autoRefresh ? `${stkState.countdown}s` : 'Off';
+  cd.style.opacity = stkState.autoRefresh ? '1' : '0.45';
 }
 
+let stkPendingRefreshRequest: { manual: boolean; extraSymbols: Set<string> } | null = null;
+
 async function refreshPortfolioQuotes(manual = false, extraSymbols?: readonly string[]): Promise<void> {
-  const symbols = new Set(state.holdings.map((h) => h.symbol.toUpperCase()));
-  if (state.selectedSuggestion) symbols.add(state.selectedSuggestion.symbol.toUpperCase());
+  const symbols = new Set(stkState.holdings.map((h) => h.symbol.toUpperCase()));
+  if (stkState.selectedSuggestion) symbols.add(stkState.selectedSuggestion.symbol.toUpperCase());
   if (extraSymbols) {
     for (const s of extraSymbols) symbols.add(s.toUpperCase());
   }
 
   if (symbols.size === 0) {
-    state.lastUpdatedAt = Date.now();
-    state.lastFeedError = null;
+    stkState.lastFeedError = null;
     updateFeedStatusUI();
     return;
   }
 
-  if (state.isRefreshing) return;
-  state.isRefreshing = true;
+  if (stkState.isRefreshing) {
+    if (!stkPendingRefreshRequest) {
+      stkPendingRefreshRequest = { manual, extraSymbols: new Set(extraSymbols ?? []) };
+    } else {
+      stkPendingRefreshRequest.manual = stkPendingRefreshRequest.manual || manual;
+      if (extraSymbols) {
+        for (const s of extraSymbols) stkPendingRefreshRequest.extraSymbols.add(s.toUpperCase());
+      }
+    }
+    return;
+  }
+  stkState.isRefreshing = true;
   updateFeedStatusUI();
 
   // Snapshot previous prices for subtle tick flash animations
-  for (const [sym, q] of state.quotes.entries()) {
-    state.prevPrices.set(sym, q.price);
+  for (const [sym, q] of stkState.quotes.entries()) {
+    stkState.prevPrices.set(sym, q.price);
   }
 
   // Always fetch live USD/CAD FX rate alongside North American stock quotes
-  symbols.add(FX_SYMBOL_USDCAD);
+  symbols.add(STK_FX_SYMBOL_USDCAD);
 
   try {
     const res = await fetchLiveQuotes(Array.from(symbols));
     for (const q of res.quotes) {
       const symKey = q.symbol.toUpperCase();
-      if (symKey === FX_SYMBOL_USDCAD && q.price > 0.8 && q.price < 2.2) {
-        state.usdToCadRate = q.price;
+      if (symKey === STK_FX_SYMBOL_USDCAD && q.price > 0.8 && q.price < 2.2) {
+        stkState.usdToCadRate = q.price;
         saveCachedUsdCadRate(q.price);
         continue;
       }
-      state.quotes.set(symKey, q);
+      stkState.quotes.set(symKey, q);
     }
-    saveCachedQuotes(state.quotes);
+    saveCachedQuotes(stkState.quotes);
 
-    // Enrich holdings with better exchange/name/currency/last-known price and persist client-side
+    // Enrich missing metadata (exchange/currency/name) once — never clobber manualPrice or ping-pong storage on price ticks
     let mutated = false;
-    for (const h of state.holdings) {
-      const q = state.quotes.get(h.symbol.toUpperCase());
+    for (const h of stkState.holdings) {
+      const q = stkState.quotes.get(h.symbol.toUpperCase());
       if (q) {
         if (!h.exchange && q.exchange) {
           h.exchange = q.exchange;
@@ -1436,42 +1465,48 @@ async function refreshPortfolioQuotes(manual = false, extraSymbols?: readonly st
           h.name = q.name;
           mutated = true;
         }
-        if (q.price > 0 && h.manualPrice !== q.price) {
-          h.manualPrice = q.price;
-          mutated = true;
-        }
       }
     }
-    if (mutated && !state.sharedPreview) persistActiveTab(false);
+    if (mutated && !stkState.sharedPreview) persistActiveTab(false);
 
-    if (state.selectedSuggestion) {
-      const selQ = state.quotes.get(state.selectedSuggestion.symbol.toUpperCase());
-      if (selQ) state.selectedQuote = selQ;
+    if (stkState.selectedSuggestion) {
+      const selQ = stkState.quotes.get(stkState.selectedSuggestion.symbol.toUpperCase());
+      if (selQ) stkState.selectedQuote = selQ;
     }
 
-    state.lastUpdatedAt = res.timestamp;
-    state.lastFeedSource = res.source;
-    state.lastFeedError = null;
-    state.countdown = AUTO_REFRESH_SECONDS;
-    const stockQuoteCount = res.quotes.filter((q) => q.symbol.toUpperCase() !== FX_SYMBOL_USDCAD).length;
-    if (manual) showToast(`Updated ${stockQuoteCount} live stock quotes.`);
+    const stockQuoteCount = res.quotes.filter((q) => q.symbol.toUpperCase() !== STK_FX_SYMBOL_USDCAD).length;
+    if (stockQuoteCount > 0) {
+      stkState.lastUpdatedAt = res.timestamp;
+      stkState.lastFeedSource = res.source;
+      stkState.lastFeedError = null;
+      stkState.countdown = STK_AUTO_REFRESH_SECONDS;
+      if (manual) stkShowToast(`Updated ${stockQuoteCount} live stock quotes.`);
+    } else {
+      stkState.lastFeedError = 'No live stock quotes returned';
+      if (manual) stkShowToast('No live quotes returned — displaying cached/manual prices.');
+    }
   } catch (err) {
-    state.lastFeedError = err instanceof Error ? err.message : 'Unable to reach market feed';
-    if (manual) showToast('Could not reach live quote proxy — displaying cached/manual prices.');
+    stkState.lastFeedError = err instanceof Error ? err.message : 'Unable to reach market feed';
+    if (manual) stkShowToast('Could not reach live quote feed — displaying cached/manual prices.');
   } finally {
-    state.isRefreshing = false;
+    stkState.isRefreshing = false;
     updateFeedStatusUI();
     renderAll(true);
+    if (stkPendingRefreshRequest) {
+      const next = stkPendingRefreshRequest;
+      stkPendingRefreshRequest = null;
+      void refreshPortfolioQuotes(next.manual, Array.from(next.extraSymbols));
+    }
   }
 }
 
 function startAutoRefreshClock(): void {
-  if (countdownTimer !== null) window.clearInterval(countdownTimer);
-  countdownTimer = window.setInterval(() => {
-    if (!state.autoRefresh || document.hidden || state.holdings.length === 0) return;
-    state.countdown -= 1;
-    if (state.countdown <= 0) {
-      state.countdown = AUTO_REFRESH_SECONDS;
+  if (stkCountdownTimer !== null) window.clearInterval(stkCountdownTimer);
+  stkCountdownTimer = window.setInterval(() => {
+    if (!stkState.autoRefresh || document.hidden || stkState.holdings.length === 0) return;
+    stkState.countdown -= 1;
+    if (stkState.countdown <= 0) {
+      stkState.countdown = STK_AUTO_REFRESH_SECONDS;
       void refreshPortfolioQuotes(false);
     }
     updateFeedStatusUI();
@@ -1483,19 +1518,19 @@ function startAutoRefreshClock(): void {
    ========================================================================= */
 
 function getCurrentSummary(): PortfolioSummary {
-  return computePortfolioSummary(state.holdings, state.quotes, {
+  return computePortfolioSummary(stkState.holdings, stkState.quotes, {
     isDark: isDarkTheme(),
-    sortBy: state.sortBy,
-    sortDir: state.sortDir,
-    displayCurrency: state.displayCurrency,
-    usdToCadRate: state.usdToCadRate
+    sortBy: stkState.sortBy,
+    sortDir: stkState.sortDir,
+    displayCurrency: stkState.displayCurrency,
+    usdToCadRate: stkState.usdToCadRate
   });
 }
 
 function renderPortfolioScreen(flashPriceTicks = false): void {
   const summary = getCurrentSummary();
   const dispCur = summary.displayCurrency;
-  $('tab-count-badge').textContent = String(summary.holdingCount);
+  stkEl('tab-count-badge').textContent = String(summary.holdingCount);
 
   // Sync USD / CAD Display Currency Switcher
   document.querySelectorAll<HTMLButtonElement>('[data-display-cur]').forEach((btn) => {
@@ -1505,11 +1540,11 @@ function renderPortfolioScreen(flashPriceTicks = false): void {
   });
 
   // Hero Card
-  $('out-market-value').textContent = formatMoney(summary.totalMarketValue, dispCur, 2);
-  $('out-currency-tag').textContent = dispCur;
-  $('out-holdings-pill').textContent = `${summary.holdingCount} ${summary.holdingCount === 1 ? 'Holding' : 'Holdings'}`;
+  stkEl('out-market-value').textContent = stkFormatMoney(summary.totalMarketValue, dispCur, 2);
+  stkEl('out-currency-tag').textContent = dispCur;
+  stkEl('out-holdings-pill').textContent = `${summary.holdingCount} ${summary.holdingCount === 1 ? 'Holding' : 'Holdings'}`;
 
-  const fxPill = $('out-fx-pill');
+  const fxPill = stkEl('out-fx-pill');
   if (summary.hasMixedCurrencies || dispCur === 'CAD') {
     fxPill.hidden = false;
     fxPill.textContent = `FX 1 USD = ${summary.usdToCadRate.toFixed(3)} CAD`;
@@ -1517,36 +1552,44 @@ function renderPortfolioScreen(flashPriceTicks = false): void {
     fxPill.hidden = true;
   }
 
-  const dayPill = $('out-day-pill');
-  dayPill.textContent = `Today ${formatSignedMoney(summary.totalDayChange, dispCur)} (${formatSignedPercent(summary.totalDayChangePct)})`;
+  const dayPill = stkEl('out-day-pill');
+  dayPill.textContent = `Today ${stkFormatSignedMoney(summary.totalDayChange, dispCur)} (${formatSignedPercent(summary.totalDayChangePct)})`;
   dayPill.classList.toggle('is-negative', summary.totalDayChange < -0.005);
 
   if (summary.holdingCount === 0) {
-    $('out-hero-sub').textContent = 'Add stocks from the S&P 500, Canadian TSX (.TO), or any North American exchange to track live value.';
+    stkEl('out-hero-sub').textContent = 'Add stocks from the S&P 500, Canadian TSX (.TO), or any North American exchange to track live value.';
   } else if (summary.topWinner && summary.topLoser && summary.holdingCount > 1) {
     const winPct = summary.topWinner.unrealizedGainLossPct ?? summary.topWinner.dayChangePercent;
-    $('out-hero-sub').textContent = `Top performer: ${summary.topWinner.holding.symbol} (${formatSignedPercent(winPct)}) · Click any row to open interactive chart & fundamentals.`;
+    stkEl('out-hero-sub').textContent = `Top performer: ${summary.topWinner.holding.symbol} (${formatSignedPercent(winPct)}) · Click any row to open interactive chart & fundamentals.`;
   } else {
-    $('out-hero-sub').textContent = 'Click any stock row to expand its live chart, volume, fundamentals, and analyst consensus.';
+    stkEl('out-hero-sub').textContent = 'Click any stock row to expand its live chart, volume, fundamentals, and analyst consensus.';
   }
 
-  const activeLabel = state.sharedPreview
-    ? state.sharedPreview.payload.tabs[state.sharedPreview.activePreviewIdx]?.name || 'Shared Portfolio'
+  const activeLabel = stkState.sharedPreview
+    ? stkState.sharedPreview.payload.tabs[stkState.sharedPreview.activePreviewIdx]?.name || 'Shared Portfolio'
     : getTabLabel(getActiveTab(), getActiveTabIndex());
-  $('out-print-meta').textContent = `${activeLabel} · Generated ${formatMarketTimestamp(Date.now())} · ${summary.holdingCount} holdings (${dispCur}) · Source: Yahoo Finance`;
+  const feedLabel = stkState.lastFeedSource.startsWith('yahoo') ? 'Yahoo Finance' : 'Live Market Feed';
+  stkEl('out-print-meta').textContent = `${activeLabel} · Generated ${formatMarketTimestamp(Date.now())} · ${summary.holdingCount} holdings (${dispCur}) · Source: ${feedLabel}`;
+  const srEl = document.getElementById('sr-summary');
+  if (srEl) {
+    srEl.textContent =
+      summary.holdingCount === 0
+        ? 'Empty portfolio. Add stocks to begin tracking.'
+        : `${activeLabel}: ${stkFormatMoney(summary.totalMarketValue, dispCur)} ${dispCur} across ${summary.holdingCount} holdings, today ${stkFormatSignedMoney(summary.totalDayChange, dispCur)} (${formatSignedPercent(summary.totalDayChangePct)}).`;
+  }
 
   // 3 Executive Metric Cards
-  const totalShares = state.holdings.reduce((acc, h) => acc + h.shares, 0);
-  $('out-book-cost').textContent = summary.hasAnyBookCost ? formatMoney(summary.totalBookCost, dispCur) : '—';
-  $('out-book-cost-sub').textContent = summary.hasAnyBookCost
+  const totalShares = stkState.holdings.reduce((acc, h) => acc + h.shares, 0);
+  stkEl('out-book-cost').textContent = summary.hasAnyBookCost ? stkFormatMoney(summary.totalBookCost, dispCur) : '—';
+  stkEl('out-book-cost-sub').textContent = summary.hasAnyBookCost
     ? `${formatShares(totalShares)} total shares across ${summary.holdingCount} tickers`
     : 'Enter Avg Cost to track cost basis';
 
-  const glEl = $('out-unrealized-gl');
-  const glPctEl = $('out-unrealized-pct');
+  const glEl = stkEl('out-unrealized-gl');
+  const glPctEl = stkEl('out-unrealized-pct');
   glEl.classList.remove('is-gain', 'is-loss');
   if (summary.hasAnyBookCost) {
-    glEl.textContent = formatSignedMoney(summary.totalUnrealizedGainLoss, dispCur);
+    glEl.textContent = stkFormatSignedMoney(summary.totalUnrealizedGainLoss, dispCur);
     if (summary.totalUnrealizedGainLoss > 0.005) glEl.classList.add('is-gain');
     else if (summary.totalUnrealizedGainLoss < -0.005) glEl.classList.add('is-loss');
     glPctEl.textContent = `${formatSignedPercent(summary.totalUnrealizedGainLossPct)} unrealized return`;
@@ -1556,12 +1599,12 @@ function renderPortfolioScreen(flashPriceTicks = false): void {
   }
 
   // Portfolio P/E & Dividend Yield Card
-  const peSlot = $('out-portfolio-pe-bubble');
+  const peSlot = stkEl('out-portfolio-pe-bubble');
   const b = summary.weightedPEBubble;
-  peSlot.innerHTML = `<span class="pe-bubble pe-bubble-sm" title="${escapeHtml(b.tooltip)}" style="background:${b.bgColor};border-color:${b.borderColor};color:${b.textColor}">${escapeHtml(b.label)}</span>`;
-  $('out-div-yield').textContent =
+  peSlot.innerHTML = `<span class="pe-bubble pe-bubble-sm" title="${stkEscapeHtml(b.tooltip)}" style="background:${b.bgColor};border-color:${b.borderColor};color:${b.textColor}">${stkEscapeHtml(b.label)}</span>`;
+  stkEl('out-div-yield').textContent =
     summary.weightedDividendYield !== null ? `${summary.weightedDividendYield.toFixed(2)}% Yield` : summary.weightedPE !== null ? `${summary.weightedPE.toFixed(1)}× P/E` : '—';
-  $('out-portfolio-pe-sub').textContent =
+  stkEl('out-portfolio-pe-sub').textContent =
     summary.weightedPE !== null
       ? `${b.tierText} (S&P 500 avg ~${b.benchmarkPE.toFixed(0)}×)`
       : 'Earnings-weighted vs S&P 500';
@@ -1571,8 +1614,8 @@ function renderPortfolioScreen(flashPriceTicks = false): void {
 
   // Holdings Table or Empty State
   const isEmpty = summary.holdingCount === 0;
-  $('holdings-table-wrap').hidden = isEmpty;
-  $('empty-state').hidden = !isEmpty;
+  stkEl('holdings-table-wrap').hidden = isEmpty;
+  stkEl('empty-state').hidden = !isEmpty;
   if (isEmpty) {
     destroyExpandedChart();
     return;
@@ -1583,39 +1626,39 @@ function renderPortfolioScreen(flashPriceTicks = false): void {
 }
 
 function renderAllocationRibbon(summary: PortfolioSummary): void {
-  const card = $('allocation-card');
+  const card = stkEl('allocation-card');
   if (summary.sectorAllocations.length === 0 || summary.totalMarketValue <= 0) {
     card.hidden = true;
     return;
   }
   card.hidden = false;
-  $('btn-clear-sector').hidden = !state.sectorFilter;
-  $('allocation-sub').textContent = state.sectorFilter
-    ? `Filtering by ${state.sectorFilter}`
+  stkEl('btn-clear-sector').hidden = !stkState.sectorFilter;
+  stkEl('allocation-sub').textContent = stkState.sectorFilter
+    ? `Filtering by ${stkState.sectorFilter}`
     : `${summary.sectorAllocations.length} ${summary.sectorAllocations.length === 1 ? 'sector' : 'sectors'} · click any pill to filter`;
 
-  const bar = $('allocation-bar');
+  const bar = stkEl('allocation-bar');
   bar.innerHTML = summary.sectorAllocations
     .map((sec) => {
-      const dimmed = state.sectorFilter && state.sectorFilter !== sec.sector ? ' is-dimmed' : '';
-      return `<div class="alloc-seg${dimmed}" data-sector-filter="${escapeHtml(sec.sector)}" style="width:${sec.weightPct.toFixed(2)}%;background:${sec.color}" title="${escapeHtml(sec.sector)}: ${sec.weightPct.toFixed(1)}% (${formatMoney(sec.marketValue, summary.displayCurrency, 0)})"></div>`;
+      const dimmed = stkState.sectorFilter && stkState.sectorFilter !== sec.sector ? ' is-dimmed' : '';
+      return `<div class="alloc-seg${dimmed}" data-sector-filter="${stkEscapeHtml(sec.sector)}" style="width:${sec.weightPct.toFixed(2)}%;background:${sec.color}" title="${stkEscapeHtml(sec.sector)}: ${sec.weightPct.toFixed(1)}% (${stkFormatMoney(sec.marketValue, summary.displayCurrency, 0)})"></div>`;
     })
     .join('');
 
-  const legend = $('allocation-legend');
+  const legend = stkEl('allocation-legend');
   legend.innerHTML = summary.sectorAllocations
     .map((sec) => {
-      const active = state.sectorFilter === sec.sector ? ' is-active' : '';
-      return `<button type="button" class="alloc-chip${active}" data-sector-filter="${escapeHtml(sec.sector)}">
+      const active = stkState.sectorFilter === sec.sector ? ' is-active' : '';
+      return `<button type="button" class="alloc-chip${active}" data-sector-filter="${stkEscapeHtml(sec.sector)}">
         <span class="alloc-chip-dot" style="background:${sec.color}"></span>
-        <span>${escapeHtml(sec.sector)}</span>
+        <span>${stkEscapeHtml(sec.sector)}</span>
         <strong>${sec.weightPct.toFixed(1)}%</strong>
       </button>`;
     })
     .join('');
 }
 
-const MOBILE_SORT_LABELS: Record<SortColumn, string> = {
+const STK_MOBILE_SORT_LABELS: Record<SortColumn, string> = {
   marketValue: 'Mkt Value',
   gainLoss: 'Gain / Loss',
   gainLossPct: 'Return %',
@@ -1631,41 +1674,45 @@ const MOBILE_SORT_LABELS: Record<SortColumn, string> = {
 function updateSortHeaders(): void {
   document.querySelectorAll<HTMLButtonElement>('.sort-btn').forEach((btn) => {
     const col = btn.dataset.sort as SortColumn;
-    const isSorted = col === state.sortBy;
+    const isSorted = col === stkState.sortBy;
     btn.classList.toggle('is-sorted', isSorted);
+    const th = btn.closest('th');
+    if (th) {
+      th.setAttribute('aria-sort', isSorted ? (stkState.sortDir === 'asc' ? 'ascending' : 'descending') : 'none');
+    }
     const arrow = btn.querySelector('.sort-arrow');
     if (arrow) {
-      arrow.textContent = isSorted ? (state.sortDir === 'asc' ? '▲' : '▼') : '⇅';
+      arrow.textContent = isSorted ? (stkState.sortDir === 'asc' ? '▲' : '▼') : '⇅';
     }
   });
 
   const currentLbl = document.getElementById('mobile-sort-current');
   if (currentLbl) {
-    currentLbl.textContent = MOBILE_SORT_LABELS[state.sortBy] ?? 'Mkt Value';
+    currentLbl.textContent = STK_MOBILE_SORT_LABELS[stkState.sortBy] ?? 'Mkt Value';
   }
   document.querySelectorAll<HTMLButtonElement>('[data-mobile-sort]').forEach((opt) => {
-    const active = opt.dataset.mobileSort === state.sortBy;
+    const active = opt.dataset.mobileSort === stkState.sortBy;
     opt.classList.toggle('active', active);
     opt.setAttribute('aria-checked', active ? 'true' : 'false');
   });
   const dirIcon = document.getElementById('mobile-sort-dir-icon');
   if (dirIcon) {
-    dirIcon.textContent = state.sortDir === 'asc' ? '▲' : '▼';
+    dirIcon.textContent = stkState.sortDir === 'asc' ? '▲' : '▼';
   }
   const dirBtn = document.getElementById('btn-mobile-sort-dir');
   if (dirBtn) {
-    const label = state.sortDir === 'asc' ? 'Ascending (low to high)' : 'Descending (high to low)';
+    const label = stkState.sortDir === 'asc' ? 'Ascending (low to high)' : 'Descending (high to low)';
     dirBtn.title = label;
     dirBtn.setAttribute('aria-label', `Sort direction: ${label}. Click to toggle.`);
   }
 }
 
 function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean): void {
-  const tbody = $('holdings-tbody');
-  const q = state.filterQuery.trim().toLowerCase();
+  const tbody = stkEl('holdings-tbody');
+  const q = stkState.filterQuery.trim().toLowerCase();
 
   const filtered = summary.rows.filter((r) => {
-    if (state.sectorFilter && r.holding.sector !== state.sectorFilter) return false;
+    if (stkState.sectorFilter && r.holding.sector !== stkState.sectorFilter) return false;
     if (!q) return true;
     return (
       r.holding.symbol.toLowerCase().includes(q) ||
@@ -1686,7 +1733,7 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
 
   if (filtered.length === 0) {
     destroyExpandedChart();
-    tbody.innerHTML = `<tr class="empty-filter-row"><td colspan="9" style="text-align:center;padding:28px;color:var(--muted);font-size:0.84rem;">No tracked holdings match your current filter.</td></tr>`;
+    tbody.innerHTML = `<tr class="empty-filter-row"><td colspan="9" style="text-align:center;padding:28px;color:var(--stk-muted);font-size:0.84rem;">No tracked holdings match your current filter.</td></tr>`;
     return;
   }
 
@@ -1697,8 +1744,8 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
 
   for (const row of filtered) {
     const sym = row.holding.symbol;
-    const isExpanded = state.expandedSymbol === sym;
-    const prevPrice = state.prevPrices.get(sym);
+    const isExpanded = stkState.expandedSymbol === sym;
+    const prevPrice = stkState.prevPrices.get(sym);
     let flashCls = '';
     if (flashPriceTicks && prevPrice && row.price > 0 && Math.abs(row.price - prevPrice) > 0.0001) {
       flashCls = row.price > prevPrice ? ' flash-up' : ' flash-down';
@@ -1718,23 +1765,23 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
     const currency = row.nativeCurrency;
     const showCurBadge = summary.hasMixedCurrencies || currency !== summary.displayCurrency;
     const curBadgeHtml = showCurBadge
-      ? `<span class="cur-pill${currency === 'CAD' ? ' is-cad' : ''}" title="Trades in ${escapeHtml(currency)}">${escapeHtml(currency)}</span>`
+      ? `<span class="cur-pill${currency === 'CAD' ? ' is-cad' : ''}" title="Trades in ${stkEscapeHtml(currency)}">${stkEscapeHtml(currency)}</span>`
       : '';
     const convertedHint =
       currency !== summary.displayCurrency
-        ? `title="≈ ${formatMoney(row.marketValueDisplay, summary.displayCurrency)} ${summary.displayCurrency}"`
+        ? `title="≈ ${stkFormatMoney(row.marketValueDisplay, summary.displayCurrency)} ${summary.displayCurrency}"`
         : '';
 
     const glHtml =
       row.unrealizedGainLoss !== null
         ? `<div class="gl-stack">
-             <span class="gl-amt ${glCls}">${formatSignedMoney(row.unrealizedGainLoss, currency)}</span>
+             <span class="gl-amt ${glCls}">${stkFormatSignedMoney(row.unrealizedGainLoss, currency)}</span>
              <span class="gl-pct ${glCls}">${formatSignedPercent(row.unrealizedGainLossPct)}</span>
            </div>`
         : `<span class="val-muted">—</span>`;
 
     htmlParts.push(`
-      <tr class="holding-row${isExpanded ? ' is-expanded' : ''}${flashCls}" data-symbol="${escapeHtml(sym)}" tabindex="0" aria-expanded="${isExpanded ? 'true' : 'false'}">
+      <tr class="holding-row${isExpanded ? ' is-expanded' : ''}${flashCls}" data-symbol="${stkEscapeHtml(sym)}" tabindex="0" aria-expanded="${isExpanded ? 'true' : 'false'}">
         <td class="col-name">
           <div class="cell-identity">
             <span class="expand-caret" aria-hidden="true">
@@ -1746,16 +1793,16 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
             <div class="identity-text">
               <span class="ticker-line">
                 <span class="country-flag" aria-hidden="true">${countryFlag(row.holding.country)}</span>
-                <span class="ticker-sym">${escapeHtml(sym)}</span>
+                <span class="ticker-sym">${stkEscapeHtml(sym)}</span>
                 ${curBadgeHtml}
-                ${row.holding.assetType !== 'Stock' ? `<span class="asset-type-pill">${escapeHtml(row.holding.assetType)}</span>` : ''}
+                ${row.holding.assetType !== 'Stock' ? `<span class="asset-type-pill">${stkEscapeHtml(row.holding.assetType)}</span>` : ''}
               </span>
-              <span class="company-sub" title="${escapeHtml(row.holding.name)}">${escapeHtml(row.holding.name)}</span>
+              <span class="company-sub" title="${stkEscapeHtml(row.holding.name)}">${stkEscapeHtml(row.holding.name)}</span>
             </div>
           </div>
         </td>
         <td class="col-pe" data-label="Valuation">
-          <span class="pe-bubble" title="${escapeHtml(pe.tooltip)}" style="background:${pe.bgColor};border-color:${pe.borderColor};color:${pe.textColor}">${escapeHtml(pe.label)}</span>
+          <span class="pe-bubble" title="${stkEscapeHtml(pe.tooltip)}" style="background:${pe.bgColor};border-color:${pe.borderColor};color:${pe.textColor}">${stkEscapeHtml(pe.label)}</span>
         </td>
         <td class="col-qty num" data-label="Qty">${formatShares(row.holding.shares)}</td>
         <td class="col-price num" data-label="Price">
@@ -1765,8 +1812,8 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
           </div>
         </td>
         <td class="col-avg num hide-sm" data-label="Avg Cost">${formatAvgCost(row.holding.avgCost, currency)}</td>
-        <td class="col-mkt num val-strong" data-label="Mkt Value" ${convertedHint}>${formatMoney(row.marketValue, currency)}</td>
-        <td class="col-book num hide-md" data-label="Book Cost">${row.bookCost !== null ? formatMoney(row.bookCost, currency) : '<span class="val-muted">—</span>'}</td>
+        <td class="col-mkt num val-strong" data-label="Mkt Value" ${convertedHint}>${stkFormatMoney(row.marketValue, currency)}</td>
+        <td class="col-book num hide-md" data-label="Book Cost">${row.bookCost !== null ? stkFormatMoney(row.bookCost, currency) : '<span class="val-muted">—</span>'}</td>
         <td class="col-gl num" data-label="Gain / Loss">${glHtml}</td>
         <td class="col-weight num hide-sm" data-label="Weight">
           <div class="weight-cell">
@@ -1786,8 +1833,8 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
 
   tbody.innerHTML = htmlParts.join('');
 
-  if (state.expandedSymbol) {
-    const expandedRow = filtered.find((r) => r.holding.symbol === state.expandedSymbol);
+  if (stkState.expandedSymbol) {
+    const expandedRow = filtered.find((r) => r.holding.symbol === stkState.expandedSymbol);
     if (expandedRow) {
       mountExpandedChartIfReady(expandedRow);
     }
@@ -1823,8 +1870,8 @@ function renderRangeMeterHtml(
 function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
   const sym = row.holding.symbol;
   const q = row.quote;
-  const d = state.expandedDetail && state.expandedDetail.symbol === sym ? state.expandedDetail : null;
-  const currency = d?.currency || q?.currency || 'USD';
+  const d = stkState.expandedDetail && stkState.expandedDetail.symbol === sym ? stkState.expandedDetail : null;
+  const currency = d?.currency || q?.currency || row.nativeCurrency;
   const exchange = d?.exchange || q?.exchange || row.holding.exchange || 'US';
   const sector = d?.sector || row.holding.sector;
   const industry = d?.industry || row.holding.industry;
@@ -1849,21 +1896,26 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
     ['candle', 'Candle']
   ];
 
-  // Period return readout
+  // Period return readout (require matching range so a failed range switch never mislabels stale series)
   let periodReadoutHtml = `<span class="chart-readout-period">Interactive price &amp; volume</span>`;
-  if (state.expandedSeries && state.expandedSeries.symbol === sym && state.expandedSeries.points.length >= 2) {
-    const pts = state.expandedSeries.points;
+  const hasMatchingSeries =
+    stkState.expandedSeries &&
+    stkState.expandedSeries.symbol === sym &&
+    stkState.expandedSeries.range === stkState.expandedRange &&
+    stkState.expandedSeries.points.length >= 2;
+  if (stkState.expandedError) {
+    periodReadoutHtml = `<span class="is-down">${stkEscapeHtml(stkState.expandedError)}</span>`;
+  } else if (hasMatchingSeries && stkState.expandedSeries) {
+    const pts = stkState.expandedSeries.points;
     const base =
-      state.expandedSeries.range === '1d' && state.expandedSeries.previousClose
-        ? state.expandedSeries.previousClose
+      stkState.expandedSeries.range === '1d' && stkState.expandedSeries.previousClose
+        ? stkState.expandedSeries.previousClose
         : pts[0].close;
     const last = pts[pts.length - 1].close;
     const diff = last - base;
     const pct = base > 0 ? (diff / base) * 100 : 0;
     const cls = diff >= 0 ? 'is-up' : 'is-down';
-    periodReadoutHtml = `<span class="chart-readout-period ${cls}">${state.expandedRange.toUpperCase()} Change: ${formatSignedMoney(diff, currency)} (${formatSignedPercent(pct)})</span>`;
-  } else if (state.expandedError) {
-    periodReadoutHtml = `<span class="is-down">${escapeHtml(state.expandedError)}</span>`;
+    periodReadoutHtml = `<span class="chart-readout-period ${cls}">${stkState.expandedRange.toUpperCase()} Change: ${stkFormatSignedMoney(diff, currency)} (${formatSignedPercent(pct)})</span>`;
   }
 
   // Right Panel Content (Quote vs Fundamentals)
@@ -1908,7 +1960,7 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
       <div class="analyst-card">
         <div class="analyst-head">
           <span class="analyst-eye">Analyst Consensus</span>
-          <span class="analyst-overall">${escapeHtml(a.overallLabel)}</span>
+          <span class="analyst-overall">${stkEscapeHtml(a.overallLabel)}</span>
         </div>
         <div class="analyst-bar-wrap">
           <span class="analyst-pointer" style="left:${pointerPct.toFixed(1)}%" aria-hidden="true"></span>
@@ -1934,15 +1986,15 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
         }
       </div>
     `;
-  } else if (state.expandedLoadingDetail) {
-    analystHtml = `<div class="analyst-card"><span style="font-size:0.74rem;color:var(--muted);">Loading Yahoo Finance fundamentals &amp; analyst consensus…</span></div>`;
+  } else if (stkState.expandedLoadingDetail) {
+    analystHtml = `<div class="analyst-card"><span style="font-size:0.74rem;color:var(--stk-muted);">Loading Yahoo Finance fundamentals &amp; analyst consensus…</span></div>`;
   }
 
   // Quote Tab HTML
   const quoteTabHtml = `
     <div class="quote-hero-row">
       <span class="quote-hero-price">${formatPrice(price, currency)}</span>
-      <span class="quote-hero-change ${chgCls}">${formatSignedMoney(dayChg, currency)} (${formatSignedPercent(dayPct)})</span>
+      <span class="quote-hero-change ${chgCls}">${stkFormatSignedMoney(dayChg, currency)} (${formatSignedPercent(dayPct)})</span>
     </div>
     <div class="info-ledger">
       ${
@@ -1971,14 +2023,14 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
       </div>
       <div class="info-ledger-row">
         <span class="info-ledger-key">Market Cap</span>
-        <span class="info-ledger-val">${formatCompactMoney(mktCap, currency)}</span>
+        <span class="info-ledger-val">${stkFormatCompactMoney(mktCap, currency)}</span>
       </div>
       ${renderRangeMeterHtml('Day Range', dayLow, dayHigh, price, currency)}
       ${renderRangeMeterHtml('52-Week Range', w52Low, w52High, price, currency)}
     </div>
     ${analystHtml}
     <div class="quote-timestamp">
-      ${q?.marketTime ? `As of ${formatMarketTimestamp(q.marketTime)} · ${state.lastFeedSource.startsWith('yahoo') ? 'Yahoo Finance' : 'Live Market Data'}` : 'Live Market Data'}
+      ${q?.marketTime ? `As of ${formatMarketTimestamp(q.marketTime)} · ${stkState.lastFeedSource.startsWith('yahoo') ? 'Yahoo Finance' : 'Live Market Data'}` : 'Live Market Data'}
     </div>
   `;
 
@@ -1988,8 +2040,8 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
   const fundamentalsTabHtml = `
     <div class="pe-spectrum-card">
       <div class="pe-spectrum-head">
-        <span class="pe-spectrum-title">P/E vs ${escapeHtml(peEval.benchmarkLabel)}</span>
-        <span class="pe-bubble pe-bubble-sm" style="background:${peEval.bgColor};border-color:${peEval.borderColor};color:${peEval.textColor}">${escapeHtml(peEval.label)}</span>
+        <span class="pe-spectrum-title">P/E vs ${stkEscapeHtml(peEval.benchmarkLabel)}</span>
+        <span class="pe-bubble pe-bubble-sm" style="background:${peEval.bgColor};border-color:${peEval.borderColor};color:${peEval.textColor}">${stkEscapeHtml(peEval.label)}</span>
       </div>
       <div class="pe-spectrum-track" aria-hidden="true">
         <span class="pe-spectrum-mid" title="Industry Avg ~${peEval.benchmarkPE.toFixed(1)}"></span>
@@ -2008,15 +2060,21 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
       </div>
       <div class="info-ledger-row">
         <span class="info-ledger-key">EPS (TTM) / PEG</span>
-        <span class="info-ledger-val">${d?.epsTTM !== null && d?.epsTTM !== undefined ? formatPrice(d.epsTTM, currency) : q?.epsTTM ? formatPrice(q.epsTTM, currency) : '—'} / ${d?.pegRatio ? d.pegRatio.toFixed(2) : '—'}</span>
+        <span class="info-ledger-val">${
+          d?.epsTTM !== null && d?.epsTTM !== undefined
+            ? stkFormatMoney(d.epsTTM, currency, 2)
+            : q?.epsTTM !== null && q?.epsTTM !== undefined
+              ? stkFormatMoney(q.epsTTM, currency, 2)
+              : '—'
+        } / ${d?.pegRatio !== null && d?.pegRatio !== undefined ? d.pegRatio.toFixed(2) : '—'}</span>
       </div>
       <div class="info-ledger-row">
         <span class="info-ledger-key">Price / Book · Price / Sales</span>
-        <span class="info-ledger-val">${(d?.priceToBook ?? q?.priceToBook) ? (d?.priceToBook ?? q?.priceToBook)!.toFixed(2) : '—'} · ${d?.priceToSales ? d.priceToSales.toFixed(2) : '—'}</span>
+        <span class="info-ledger-val">${(d?.priceToBook ?? q?.priceToBook) !== null && (d?.priceToBook ?? q?.priceToBook) !== undefined ? (d?.priceToBook ?? q?.priceToBook)!.toFixed(2) : '—'} · ${d?.priceToSales !== null && d?.priceToSales !== undefined ? d.priceToSales.toFixed(2) : '—'}</span>
       </div>
       <div class="info-ledger-row">
         <span class="info-ledger-key">Dividend Yield · Beta</span>
-        <span class="info-ledger-val">${divYield ? `${divYield.toFixed(2)}%` : '—'} · ${d?.beta ? d.beta.toFixed(2) : '—'}</span>
+        <span class="info-ledger-val">${divYield ? `${divYield.toFixed(2)}%` : '—'} · ${d?.beta !== null && d?.beta !== undefined ? d.beta.toFixed(2) : '—'}</span>
       </div>
       <div class="info-ledger-row">
         <span class="info-ledger-key">Profit / Operating Margin</span>
@@ -2028,24 +2086,24 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
       </div>
       <div class="info-ledger-row">
         <span class="info-ledger-key">Enterprise Value</span>
-        <span class="info-ledger-val">${formatCompactMoney(d?.enterpriseValue, currency)}</span>
+        <span class="info-ledger-val">${stkFormatCompactMoney(d?.enterpriseValue, currency)}</span>
       </div>
     </div>
-    ${d?.summary ? `<p class="company-overview-box" title="${escapeHtml(d.summary)}">${escapeHtml(d.summary)}</p>` : ''}
+    ${d?.summary ? `<p class="company-overview-box" title="${stkEscapeHtml(d.summary)}">${stkEscapeHtml(d.summary)}</p>` : ''}
   `;
 
   return `
-    <tr class="detail-row" data-detail-for="${escapeHtml(sym)}">
+    <tr class="detail-row" data-detail-for="${stkEscapeHtml(sym)}">
       <td colspan="9">
         <div class="detail-drawer">
           <div class="detail-header">
             <div class="detail-title-group">
-              <span class="detail-title">${escapeHtml(fullName)}</span>
-              <span class="detail-exchange">${escapeHtml(exchange)} : ${escapeHtml(sym)}</span>
-              <span class="detail-sector-tag">${escapeHtml(sector)}${industry && industry !== sector ? ` · ${escapeHtml(industry)}` : ''}</span>
+              <span class="detail-title">${stkEscapeHtml(fullName)}</span>
+              <span class="detail-exchange">${stkEscapeHtml(exchange)} : ${stkEscapeHtml(sym)}</span>
+              <span class="detail-sector-tag">${stkEscapeHtml(sector)}${industry && industry !== sector ? ` · ${stkEscapeHtml(industry)}` : ''}</span>
             </div>
             <div class="detail-header-actions">
-              <button type="button" class="btn-subtle" data-drawer-adjust="${escapeHtml(sym)}">Adjust Shares (+/−)</button>
+              <button type="button" class="btn-subtle" data-drawer-adjust="${stkEscapeHtml(sym)}">Adjust Shares (+/−)</button>
               <button type="button" class="btn-subtle" data-drawer-close="1" aria-label="Collapse stock details">Close</button>
             </div>
           </div>
@@ -2057,7 +2115,7 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
                   ${ranges
                     .map(
                       ([rVal, rLbl]) =>
-                        `<button type="button" class="range-btn${state.expandedRange === rVal ? ' active' : ''}" data-chart-range="${rVal}">${rLbl}</button>`
+                        `<button type="button" class="range-btn${stkState.expandedRange === rVal ? ' active' : ''}" data-chart-range="${rVal}">${rLbl}</button>`
                     )
                     .join('')}
                 </div>
@@ -2065,7 +2123,7 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
                   ${styles
                     .map(
                       ([sVal, sLbl]) =>
-                        `<button type="button" class="style-btn${state.expandedChartStyle === sVal ? ' active' : ''}" data-chart-style="${sVal}">${sLbl}</button>`
+                        `<button type="button" class="style-btn${stkState.expandedChartStyle === sVal ? ' active' : ''}" data-chart-style="${sVal}">${sLbl}</button>`
                     )
                     .join('')}
                 </div>
@@ -2079,8 +2137,8 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
               <div class="chart-canvas-stage">
                 <div id="expanded-chart-mount" style="width:100%;height:100%;"></div>
                 ${
-                  state.expandedLoadingChart
-                    ? `<div class="chart-loading-overlay"><span class="mini-spinner"></span><span>Loading ${state.expandedRange.toUpperCase()} chart…</span></div>`
+                  stkState.expandedLoadingChart
+                    ? `<div class="chart-loading-overlay"><span class="mini-spinner"></span><span>Loading ${stkState.expandedRange.toUpperCase()} chart…</span></div>`
                     : ''
                 }
               </div>
@@ -2088,18 +2146,18 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
               <div class="detail-position-foot">
                 <span>Your Position: <strong>${formatShares(row.holding.shares)} shares</strong></span>
                 <span>Avg Cost: <strong>${formatAvgCost(row.holding.avgCost, currency)}</strong></span>
-                <span>Book Cost: <strong>${row.bookCost !== null ? formatMoney(row.bookCost, currency) : '—'}</strong></span>
+                <span>Book Cost: <strong>${row.bookCost !== null ? stkFormatMoney(row.bookCost, currency) : '—'}</strong></span>
                 <span>Portfolio Weight: <strong>${formatPercent(row.weightPct, 2)}</strong></span>
               </div>
             </div>
 
             <div class="detail-info-pane">
               <div class="info-tabs" role="tablist">
-                <button type="button" class="info-tab-btn${state.expandedInfoTab === 'quote' ? ' active' : ''}" data-info-tab="quote" role="tab" aria-selected="${state.expandedInfoTab === 'quote'}">Quote</button>
-                <button type="button" class="info-tab-btn${state.expandedInfoTab === 'fundamentals' ? ' active' : ''}" data-info-tab="fundamentals" role="tab" aria-selected="${state.expandedInfoTab === 'fundamentals'}">Fundamentals</button>
+                <button type="button" class="info-tab-btn${stkState.expandedInfoTab === 'quote' ? ' active' : ''}" data-info-tab="quote" role="tab" aria-selected="${stkState.expandedInfoTab === 'quote'}">Quote</button>
+                <button type="button" class="info-tab-btn${stkState.expandedInfoTab === 'fundamentals' ? ' active' : ''}" data-info-tab="fundamentals" role="tab" aria-selected="${stkState.expandedInfoTab === 'fundamentals'}">Fundamentals</button>
               </div>
               <div class="info-tab-panel">
-                ${state.expandedInfoTab === 'quote' ? quoteTabHtml : fundamentalsTabHtml}
+                ${stkState.expandedInfoTab === 'quote' ? quoteTabHtml : fundamentalsTabHtml}
               </div>
             </div>
           </div>
@@ -2110,23 +2168,30 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
 }
 
 function destroyExpandedChart(): void {
-  if (activeChartInstance) {
-    activeChartInstance.destroy();
-    activeChartInstance = null;
+  if (stkActiveChartInstance) {
+    stkActiveChartInstance.destroy();
+    stkActiveChartInstance = null;
   }
 }
 
 function mountExpandedChartIfReady(row: HoldingValuation): void {
   const mount = document.getElementById('expanded-chart-mount');
   if (!mount) return;
-  if (!state.expandedSeries || state.expandedSeries.symbol !== row.holding.symbol) return;
+  if (
+    !stkState.expandedSeries ||
+    stkState.expandedSeries.symbol !== row.holding.symbol ||
+    stkState.expandedSeries.range !== stkState.expandedRange ||
+    stkState.expandedError
+  ) {
+    return;
+  }
 
   const hoverEl = document.getElementById('chart-hover-ohlcv');
-  const currency = state.expandedSeries.currency || row.quote?.currency || 'USD';
+  const currency = stkState.expandedSeries.currency || row.quote?.currency || row.nativeCurrency;
 
-  activeChartInstance = new StockChartInstance(mount, {
-    series: state.expandedSeries,
-    style: state.expandedChartStyle,
+  stkActiveChartInstance = new StockChartInstance(mount, {
+    series: stkState.expandedSeries,
+    style: stkState.expandedChartStyle,
     avgCost: row.holding.avgCost,
     onHover: (info) => {
       if (!hoverEl) return;
@@ -2136,7 +2201,7 @@ function mountExpandedChartIfReady(row: HoldingValuation): void {
       }
       const p = info.point;
       hoverEl.innerHTML = `
-        <span><strong>${escapeHtml(info.dateLabel)}</strong></span>
+        <span><strong>${stkEscapeHtml(info.dateLabel)}</strong></span>
         <span>O ${formatPrice(p.open, currency)}</span>
         <span>H ${formatPrice(p.high, currency)}</span>
         <span>L ${formatPrice(p.low, currency)}</span>
@@ -2149,66 +2214,68 @@ function mountExpandedChartIfReady(row: HoldingValuation): void {
 
 async function toggleExpandSymbol(symbol: string): Promise<void> {
   const sym = symbol.toUpperCase();
-  if (state.expandedSymbol === sym) {
-    state.expandedSymbol = null;
+  if (stkState.expandedSymbol === sym) {
+    stkState.expandedSymbol = null;
     destroyExpandedChart();
     renderPortfolioScreen();
     return;
   }
 
-  state.expandedSymbol = sym;
-  state.expandedSeries = null;
-  state.expandedDetail = null;
-  state.expandedError = null;
-  state.expandedLoadingChart = true;
-  state.expandedLoadingDetail = true;
+  stkState.expandedSymbol = sym;
+  stkState.expandedSeries = null;
+  stkState.expandedDetail = null;
+  stkState.expandedError = null;
+  stkState.expandedLoadingChart = true;
+  stkState.expandedLoadingDetail = true;
   renderPortfolioScreen();
 
   // Fetch chart and fundamentals in parallel on opening!
-  void loadExpandedChart(sym, state.expandedRange);
+  void loadExpandedChart(sym, stkState.expandedRange);
   void loadExpandedDetail(sym);
 }
 
 async function loadExpandedChart(symbol: string, range: ChartRange): Promise<void> {
-  state.expandedRange = range;
-  state.expandedLoadingChart = true;
-  state.expandedError = null;
+  stkState.expandedRange = range;
+  stkState.expandedSeries = null;
+  stkState.expandedLoadingChart = true;
+  stkState.expandedError = null;
   renderPortfolioScreen();
 
   try {
-    const series = await fetchStockChart(symbol, range);
-    if (state.expandedSymbol !== symbol || state.expandedRange !== range) return;
-    state.expandedSeries = series;
+    const knownPrevClose = stkState.quotes.get(symbol.toUpperCase())?.previousClose ?? null;
+    const series = await fetchStockChart(symbol, range, undefined, knownPrevClose);
+    if (stkState.expandedSymbol !== symbol || stkState.expandedRange !== range) return;
+    stkState.expandedSeries = series;
   } catch (err) {
-    if (state.expandedSymbol !== symbol) return;
-    state.expandedError = err instanceof Error ? err.message : 'Chart data unavailable';
+    if (stkState.expandedSymbol !== symbol || stkState.expandedRange !== range) return;
+    stkState.expandedError = err instanceof Error ? err.message : 'Chart data unavailable';
   } finally {
-    if (state.expandedSymbol === symbol && state.expandedRange === range) {
-      state.expandedLoadingChart = false;
+    if (stkState.expandedSymbol === symbol && stkState.expandedRange === range) {
+      stkState.expandedLoadingChart = false;
       renderPortfolioScreen();
     }
   }
 }
 
 async function loadExpandedDetail(symbol: string): Promise<void> {
-  state.expandedLoadingDetail = true;
+  stkState.expandedLoadingDetail = true;
   try {
     const detail = await fetchStockDetail(symbol);
-    if (state.expandedSymbol !== symbol) return;
-    state.expandedDetail = detail;
+    if (stkState.expandedSymbol !== symbol) return;
+    stkState.expandedDetail = detail;
 
     // Enrich holding's sector & industry if improved by live Yahoo profile
-    const h = state.holdings.find((item) => item.symbol === symbol);
+    const h = stkState.holdings.find((item) => item.symbol === symbol);
     if (h && detail.sector && detail.sector !== 'Other' && h.sector === 'Other') {
       h.sector = detail.sector;
       h.industry = detail.industry;
-      if (!state.sharedPreview) persistActiveTab(false);
+      if (!stkState.sharedPreview) persistActiveTab(false);
     }
   } catch {
     // Graceful fallback: Quote tab already displays all v7 quote fields
   } finally {
-    if (state.expandedSymbol === symbol) {
-      state.expandedLoadingDetail = false;
+    if (stkState.expandedSymbol === symbol) {
+      stkState.expandedLoadingDetail = false;
       renderPortfolioScreen();
     }
   }
@@ -2219,29 +2286,29 @@ async function loadExpandedDetail(symbol: string): Promise<void> {
    ========================================================================= */
 
 function getHeldSymbolsSet(): Set<string> {
-  return new Set(state.holdings.map((h) => h.symbol.toUpperCase()));
+  return new Set(stkState.holdings.map((h) => h.symbol.toUpperCase()));
 }
 
 function updateAutocomplete(query: string, openDropdown = true): void {
   const held = getHeldSymbolsSet();
   const local = searchLocalCatalog(query, held, 12);
-  state.suggestions = local;
-  state.activeSuggestionIdx = local.length > 0 ? 0 : -1;
-  state.dropdownOpen = openDropdown;
+  stkState.suggestions = local;
+  stkState.activeSuggestionIdx = local.length > 0 ? 0 : -1;
+  stkState.dropdownOpen = openDropdown;
   renderAutocompleteDropdown(query);
 
   // Trigger debounced Yahoo Finance global search when user types >= 2 chars
-  if (remoteSearchTimer !== null) window.clearTimeout(remoteSearchTimer);
+  if (stkRemoteSearchTimer !== null) window.clearTimeout(stkRemoteSearchTimer);
   const trimmed = query.trim();
   if (trimmed.length >= 2) {
-    const token = ++latestRemoteSearchToken;
-    remoteSearchTimer = window.setTimeout(async () => {
+    const token = ++stkLatestRemoteSearchToken;
+    stkRemoteSearchTimer = window.setTimeout(async () => {
       const remote = await searchRemoteSymbols(trimmed, getHeldSymbolsSet());
-      if (token !== latestRemoteSearchToken) return;
-      if (!state.dropdownOpen) return;
-      state.suggestions = mergeSearchSuggestions(searchLocalCatalog(trimmed, getHeldSymbolsSet(), 10), remote, 14);
-      if (state.activeSuggestionIdx >= state.suggestions.length) {
-        state.activeSuggestionIdx = state.suggestions.length > 0 ? 0 : -1;
+      if (token !== stkLatestRemoteSearchToken) return;
+      if (!stkState.dropdownOpen) return;
+      stkState.suggestions = mergeSearchSuggestions(searchLocalCatalog(trimmed, getHeldSymbolsSet(), 10), remote, 14);
+      if (stkState.activeSuggestionIdx >= stkState.suggestions.length) {
+        stkState.activeSuggestionIdx = stkState.suggestions.length > 0 ? 0 : -1;
       }
       renderAutocompleteDropdown(trimmed);
     }, 200);
@@ -2249,23 +2316,23 @@ function updateAutocomplete(query: string, openDropdown = true): void {
 }
 
 function renderAutocompleteDropdown(query: string): void {
-  const dropdown = $('autocomplete-list');
-  const input = $<HTMLInputElement>('in-stock-search');
-  const prefillEl = $('prefill-hint');
-  const prefillTxt = $('prefill-hint-text');
+  const dropdown = stkEl('autocomplete-list');
+  const input = stkEl<HTMLInputElement>('in-stock-search');
+  const prefillEl = stkEl('prefill-hint');
+  const prefillTxt = stkEl('prefill-hint-text');
 
-  $('btn-search-clear').hidden = !query.trim();
+  stkEl('btn-search-clear').hidden = !query.trim();
 
-  const top = state.suggestions[0];
+  const top = stkState.suggestions[0];
   const hint = getInlinePrefillHint(query, top);
-  if (hint && query.trim() && (!state.selectedSuggestion || state.selectedSuggestion.symbol !== top?.symbol)) {
+  if (hint && query.trim() && (!stkState.selectedSuggestion || stkState.selectedSuggestion.symbol !== top?.symbol)) {
     prefillTxt.textContent = hint;
     prefillEl.hidden = false;
   } else {
     prefillEl.hidden = true;
   }
 
-  if (!state.dropdownOpen) {
+  if (!stkState.dropdownOpen) {
     dropdown.hidden = true;
     input.setAttribute('aria-expanded', 'false');
     return;
@@ -2274,23 +2341,23 @@ function renderAutocompleteDropdown(query: string): void {
   dropdown.hidden = false;
   input.setAttribute('aria-expanded', 'true');
 
-  if (state.suggestions.length === 0) {
-    dropdown.innerHTML = `<div class="ac-empty">No matches yet for "${escapeHtml(query)}". Press Enter to look up exact ticker on Yahoo Finance.</div>`;
+  if (stkState.suggestions.length === 0) {
+    dropdown.innerHTML = `<div class="ac-empty">No matches yet for "${stkEscapeHtml(query)}". Press Enter to look up exact ticker on Yahoo Finance.</div>`;
     return;
   }
 
-  dropdown.innerHTML = state.suggestions
+  dropdown.innerHTML = stkState.suggestions
     .map((item, idx) => {
-      const active = idx === state.activeSuggestionIdx ? ' is-active' : '';
+      const active = idx === stkState.activeSuggestionIdx ? ' is-active' : '';
       const exchBadge = item.isTsx
-        ? `<span class="ac-tsx-badge">${escapeHtml(item.exchange || 'TSX')} · CAD</span>`
+        ? `<span class="ac-tsx-badge">${stkEscapeHtml(item.exchange || 'TSX')} · CAD</span>`
         : item.isSp500
         ? `<span class="ac-sp-badge">S&amp;P 500</span>`
         : item.exchange
-        ? `<span class="ac-sp-badge">${escapeHtml(item.exchange)}${item.currency ? ` · ${escapeHtml(item.currency)}` : ''}</span>`
+        ? `<span class="ac-sp-badge">${stkEscapeHtml(item.exchange)}${item.currency ? ` · ${stkEscapeHtml(item.currency)}` : ''}</span>`
         : '';
       return `
-        <button type="button" class="ac-item${active}" role="option" id="ac-opt-${idx}" aria-selected="${idx === state.activeSuggestionIdx}" data-ac-idx="${idx}">
+        <button type="button" class="ac-item${active}" role="option" id="ac-opt-${idx}" aria-selected="${idx === stkState.activeSuggestionIdx}" data-ac-idx="${idx}">
           ${renderMicroLogoHtml(item.symbol, 'sm')}
           <span class="ac-body">
             <span class="ac-top">
@@ -2302,7 +2369,7 @@ function renderAutocompleteDropdown(query: string): void {
             </span>
             <span class="ac-name">${highlightMatch(item.name, query)}</span>
           </span>
-          <span class="ac-sector">${escapeHtml(item.sector)}</span>
+          <span class="ac-sector">${stkEscapeHtml(item.sector)}</span>
         </button>
       `;
     })
@@ -2319,8 +2386,8 @@ async function selectStockForComposer(
     const rawSym = symbolOrSuggestion.trim().toUpperCase();
     // Preserve exchange suffixes (.TO, .V, .NE, .L, .AX) while normalizing US class-share dots (BRK.B -> BRK-B)
     const sym = /\.(TO|V|NE|L|AX|PA|DE)$/.test(rawSym) ? rawSym : rawSym.replace(/\./g, '-');
-    const existing = state.holdings.find((h) => h.symbol === sym);
-    const cat = CATALOG_BY_SYMBOL.get(sym);
+    const existing = stkState.holdings.find((h) => h.symbol === sym);
+    const cat = STK_CATALOG_BY_SYMBOL.get(sym);
     const isTsx = Boolean(cat?.isTsx) || /\.(TO|V|NE)$/.test(sym);
     suggestion = {
       symbol: sym,
@@ -2341,48 +2408,60 @@ async function selectStockForComposer(
     suggestion = symbolOrSuggestion;
   }
 
-  state.selectedSuggestion = suggestion;
-  state.selectedQuote = state.quotes.get(suggestion.symbol) ?? null;
-  state.dropdownOpen = false;
+  stkState.selectedSuggestion = suggestion;
+  stkState.selectedQuote = stkState.quotes.get(suggestion.symbol) ?? null;
+  stkState.dropdownOpen = false;
 
-  const searchInput = $<HTMLInputElement>('in-stock-search');
+  const searchInput = stkEl<HTMLInputElement>('in-stock-search');
   searchInput.value = `${suggestion.symbol} — ${suggestion.name}`;
-  $('autocomplete-list').hidden = true;
-  $('prefill-hint').hidden = true;
-  $('btn-search-clear').hidden = false;
+  stkEl('autocomplete-list').hidden = true;
+  stkEl('in-stock-search').setAttribute('aria-expanded', 'false');
+  stkEl('prefill-hint').hidden = true;
+  stkEl('btn-search-clear').hidden = false;
 
-  const existing = state.holdings.find((h) => h.symbol === suggestion.symbol);
+  const existing = stkState.holdings.find((h) => h.symbol === suggestion.symbol);
   if (preferredMode) {
     setComposerMode(preferredMode);
   } else {
     setComposerMode('add');
   }
 
-  // Pre-fill existing avgCost in Set Exact mode for ergonomic editing
-  if (state.composerMode === 'set' && existing) {
-    $<HTMLInputElement>('in-shares').value = String(existing.shares);
-    $<HTMLInputElement>('in-cost').value = existing.avgCost !== null ? String(existing.avgCost) : '';
+  // Pre-fill existing cost in Set Exact mode matching active costEntryMode (perShare vs total invested)
+  if (stkState.composerMode === 'set' && existing) {
+    stkEl<HTMLInputElement>('in-shares').value = String(existing.shares);
+    if (existing.avgCost !== null) {
+      const prefillCost =
+        stkState.costEntryMode === 'total'
+          ? Math.round(existing.avgCost * existing.shares * 100) / 100
+          : existing.avgCost;
+      stkEl<HTMLInputElement>('in-cost').value = String(prefillCost);
+    } else {
+      stkEl<HTMLInputElement>('in-cost').value = '';
+    }
   } else {
-    $<HTMLInputElement>('in-shares').value = '';
-    if (state.composerMode === 'add' && state.selectedQuote) {
-      $<HTMLInputElement>('in-cost').placeholder = `Live: ${state.selectedQuote.price.toFixed(2)} (optional)`;
+    stkEl<HTMLInputElement>('in-shares').value = '';
+    stkEl<HTMLInputElement>('in-cost').value = '';
+    if (stkState.composerMode === 'add' && stkState.selectedQuote) {
+      const pFmt = stkState.selectedQuote.price < 1 ? stkState.selectedQuote.price.toFixed(4) : stkState.selectedQuote.price.toFixed(2);
+      stkEl<HTMLInputElement>('in-cost').placeholder =
+        stkState.costEntryMode === 'total' ? 'Total cost invested (optional)' : `Live: ${pFmt} (optional)`;
     }
   }
 
   renderSelectedStockBanner();
   renderComposerPreview();
-  window.setTimeout(() => $<HTMLInputElement>('in-shares').focus(), 20);
+  window.setTimeout(() => stkEl<HTMLInputElement>('in-shares').focus(), 20);
 
   // Fetch fresh live quote for the selected ticker immediately
   try {
     const res = await fetchLiveQuotes([suggestion.symbol]);
     const q = res.quotes[0];
-    if (q && state.selectedSuggestion?.symbol === suggestion.symbol) {
-      state.quotes.set(q.symbol.toUpperCase(), q);
-      saveCachedQuotes(state.quotes);
-      state.selectedQuote = q;
+    if (q && stkState.selectedSuggestion?.symbol === suggestion.symbol) {
+      stkState.quotes.set(q.symbol.toUpperCase(), q);
+      saveCachedQuotes(stkState.quotes);
+      stkState.selectedQuote = q;
       if (suggestion.name === suggestion.symbol && q.name) {
-        state.selectedSuggestion = { ...suggestion, name: q.name, exchange: q.exchange };
+        stkState.selectedSuggestion = { ...suggestion, name: q.name, exchange: q.exchange };
       }
       renderSelectedStockBanner();
       renderComposerPreview();
@@ -2393,16 +2472,16 @@ async function selectStockForComposer(
 }
 
 function setComposerMode(mode: PositionActionMode): void {
-  state.composerMode = mode;
+  stkState.composerMode = mode;
   document.querySelectorAll<HTMLButtonElement>('[data-pos-mode]').forEach((btn) => {
     const active = btn.dataset.posMode === mode;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', active ? 'true' : 'false');
   });
 
-  const sharesLabel = $('label-shares');
-  const costGroup = $('cost-field-group');
-  const pillsContainer = $('shares-quick-pills');
+  const sharesLabel = stkEl('label-shares');
+  const costGroup = stkEl('cost-field-group');
+  const pillsContainer = stkEl('shares-quick-pills');
 
   if (mode === 'add') {
     sharesLabel.textContent = 'Shares to add';
@@ -2429,12 +2508,18 @@ function setComposerMode(mode: PositionActionMode): void {
     pillsContainer.innerHTML = [10, 25, 50, 100, 250]
       .map((n) => `<button type="button" class="micro-pill" data-quick-qty="${n}">${n}</button>`)
       .join('');
-    const existing = state.selectedSuggestion
-      ? state.holdings.find((h) => h.symbol === state.selectedSuggestion!.symbol)
+    const existing = stkState.selectedSuggestion
+      ? stkState.holdings.find((h) => h.symbol === stkState.selectedSuggestion!.symbol)
       : null;
-    if (existing && !$<HTMLInputElement>('in-shares').value) {
-      $<HTMLInputElement>('in-shares').value = String(existing.shares);
-      if (existing.avgCost !== null) $<HTMLInputElement>('in-cost').value = String(existing.avgCost);
+    if (existing && !stkEl<HTMLInputElement>('in-shares').value) {
+      stkEl<HTMLInputElement>('in-shares').value = String(existing.shares);
+      if (existing.avgCost !== null) {
+        const prefillCost =
+          stkState.costEntryMode === 'total'
+            ? Math.round(existing.avgCost * existing.shares * 100) / 100
+            : existing.avgCost;
+        stkEl<HTMLInputElement>('in-cost').value = String(prefillCost);
+      }
     }
   }
 
@@ -2442,9 +2527,9 @@ function setComposerMode(mode: PositionActionMode): void {
 }
 
 function renderSelectedStockBanner(): void {
-  const banner = $('selected-stock-banner');
-  const note = $('existing-holding-note');
-  const sel = state.selectedSuggestion;
+  const banner = stkEl('selected-stock-banner');
+  const note = stkEl('existing-holding-note');
+  const sel = stkState.selectedSuggestion;
 
   if (!sel) {
     banner.hidden = true;
@@ -2453,52 +2538,52 @@ function renderSelectedStockBanner(): void {
   }
 
   banner.hidden = false;
-  $('selected-logo-slot').innerHTML = renderMicroLogoHtml(sel.symbol, 'md');
-  $('selected-flag').innerHTML = countryFlag(sel.country);
-  $('selected-symbol').textContent = sel.symbol;
-  $('selected-name').textContent = sel.name;
-  const q = state.selectedQuote ?? state.quotes.get(sel.symbol) ?? null;
+  stkEl('selected-logo-slot').innerHTML = renderMicroLogoHtml(sel.symbol, 'md');
+  stkEl('selected-flag').innerHTML = countryFlag(sel.country);
+  stkEl('selected-symbol').textContent = sel.symbol;
+  stkEl('selected-name').textContent = sel.name;
+  const q = stkState.selectedQuote ?? stkState.quotes.get(sel.symbol) ?? null;
   const selCur = q?.currency || sel.currency || inferCurrency(sel.symbol);
   const exchTag = sel.exchange ? `${sel.exchange} · ${selCur}` : selCur;
-  $('selected-sector').textContent = `${exchTag} · ${sel.sector}${sel.industry && sel.industry !== sel.sector ? ` · ${sel.industry}` : ''}`;
-  $('selected-pe-slot').innerHTML = renderPeBubbleHtml(q?.trailingPE ?? null, sel.sector, sel.industry, true);
+  stkEl('selected-sector').textContent = `${exchTag} · ${sel.sector}${sel.industry && sel.industry !== sel.sector ? ` · ${sel.industry}` : ''}`;
+  stkEl('selected-pe-slot').innerHTML = renderPeBubbleHtml(q?.trailingPE ?? null, sel.sector, sel.industry, true);
 
   if (q && q.price > 0) {
-    $('selected-price').textContent = `${formatPrice(q.price, selCur)} ${selCur}`;
-    const chgEl = $('selected-change');
-    chgEl.textContent = `${formatSignedMoney(q.dayChange, selCur)} (${formatSignedPercent(q.dayChangePercent)}) today`;
+    stkEl('selected-price').textContent = `${formatPrice(q.price, selCur)} ${selCur}`;
+    const chgEl = stkEl('selected-change');
+    chgEl.textContent = `${stkFormatSignedMoney(q.dayChange, selCur)} (${formatSignedPercent(q.dayChangePercent)}) today`;
     chgEl.className = `selected-change ${q.dayChange >= 0 ? 'is-up' : 'is-down'}`;
   } else {
-    $('selected-price').textContent = '—';
-    $('selected-change').textContent = `Trades in ${selCur} · Live quote pending`;
-    $('selected-change').className = 'selected-change';
+    stkEl('selected-price').textContent = '—';
+    stkEl('selected-change').textContent = `Trades in ${selCur} · Live quote pending`;
+    stkEl('selected-change').className = 'selected-change';
   }
 
-  const existing = state.holdings.find((h) => h.symbol === sel.symbol);
+  const existing = stkState.holdings.find((h) => h.symbol === sel.symbol);
   if (existing) {
     const val = (q?.price ?? existing.manualPrice ?? existing.avgCost ?? 0) * existing.shares;
     note.hidden = false;
-    note.innerHTML = `Currently in portfolio: <strong>${formatShares(existing.shares)} shares</strong>${existing.avgCost !== null ? ` · Avg cost <strong>${formatAvgCost(existing.avgCost, selCur)}</strong>` : ''}${val > 0 ? ` · Value <strong>${formatMoney(val, selCur)} ${selCur}</strong>` : ''}`;
+    note.innerHTML = `Currently in portfolio: <strong>${formatShares(existing.shares)} shares</strong>${existing.avgCost !== null ? ` · Avg cost <strong>${formatAvgCost(existing.avgCost, selCur)}</strong>` : ''}${val > 0 ? ` · Value <strong>${stkFormatMoney(val, selCur)} ${selCur}</strong>` : ''}`;
   } else {
     note.hidden = true;
   }
 }
 
 function computeComposerAvgCost(shares: number): number | null {
-  const rawCost = parseNumericInput($<HTMLInputElement>('in-cost').value);
+  const rawCost = parseNumericInput(stkEl<HTMLInputElement>('in-cost').value);
   if (!Number.isFinite(rawCost) || rawCost <= 0) return null;
-  if (state.costEntryMode === 'total') {
+  if (stkState.costEntryMode === 'total') {
     return shares > 0 ? rawCost / shares : null;
   }
   return rawCost;
 }
 
 function renderComposerPreview(): void {
-  const preview = $('composer-preview');
-  const submitBtn = $<HTMLButtonElement>('btn-submit-position');
-  const sel = state.selectedSuggestion;
+  const preview = stkEl('composer-preview');
+  const submitBtn = stkEl<HTMLButtonElement>('btn-submit-position');
+  const sel = stkState.selectedSuggestion;
 
-  submitBtn.classList.toggle('is-subtract', state.composerMode === 'subtract');
+  submitBtn.classList.toggle('is-subtract', stkState.composerMode === 'subtract');
 
   if (!sel) {
     preview.hidden = true;
@@ -2507,36 +2592,41 @@ function renderComposerPreview(): void {
     return;
   }
 
-  const existing = state.holdings.find((h) => h.symbol === sel.symbol);
-  const sharesInput = parseNumericInput($<HTMLInputElement>('in-shares').value);
+  const existing = stkState.holdings.find((h) => h.symbol === sel.symbol);
+  const rawSharesStr = stkEl<HTMLInputElement>('in-shares').value.trim();
+  const sharesInput = parseNumericInput(rawSharesStr);
   const validShares = Number.isFinite(sharesInput) && sharesInput > 0;
-  const livePrice = state.selectedQuote?.price ?? state.quotes.get(sel.symbol)?.price ?? existing?.manualPrice ?? 0;
+  const validZeroSet =
+    stkState.composerMode === 'set' && existing && rawSharesStr !== '' && Number.isFinite(sharesInput) && sharesInput === 0;
+  const livePrice = stkState.selectedQuote?.price ?? stkState.quotes.get(sel.symbol)?.price ?? existing?.manualPrice ?? 0;
 
-  if (state.composerMode === 'subtract' && !existing) {
+  if (stkState.composerMode === 'subtract' && !existing) {
     preview.hidden = true;
     submitBtn.disabled = true;
     submitBtn.textContent = `${sel.symbol} is not in your portfolio`;
     return;
   }
 
-  if (!validShares && state.composerMode !== 'set') {
+  if (!validShares && !validZeroSet) {
     preview.hidden = true;
     submitBtn.disabled = true;
     submitBtn.textContent =
-      state.composerMode === 'add'
+      stkState.composerMode === 'add'
         ? `Enter Shares to Add (${sel.symbol})`
-        : `Enter Shares to Subtract (${sel.symbol})`;
+        : stkState.composerMode === 'subtract'
+          ? `Enter Shares to Subtract (${sel.symbol})`
+          : `Enter Share Count (${sel.symbol})`;
     return;
   }
 
   const sharesVal = validShares ? sharesInput : 0;
-  const avgCostVal = state.composerMode === 'subtract' ? null : computeComposerAvgCost(sharesVal);
-  const simulated = mutateHoldings(state.holdings, {
+  const avgCostVal = stkState.composerMode === 'subtract' ? null : computeComposerAvgCost(sharesVal);
+  const simulated = mutateHoldings(stkState.holdings, {
     symbol: sel.symbol,
     name: sel.name,
     shares: sharesVal,
     avgCost: avgCostVal,
-    mode: state.composerMode,
+    mode: stkState.composerMode,
     sector: sel.sector,
     industry: sel.industry,
     country: sel.country,
@@ -2546,20 +2636,20 @@ function renderComposerPreview(): void {
   const nextHolding = simulated.holdings.find((h) => h.symbol === sel.symbol);
   const resultingShares = nextHolding?.shares ?? 0;
   const resultingAvg = nextHolding?.avgCost ?? null;
-  const selCur = state.selectedQuote?.currency || sel.currency || inferCurrency(sel.symbol);
+  const selCur = stkState.selectedQuote?.currency || sel.currency || inferCurrency(sel.symbol);
   const estVal = resultingShares * (livePrice || resultingAvg || 0);
 
   preview.hidden = false;
-  $('prev-qty').textContent = resultingShares > 0 ? `${formatShares(resultingShares)} sh` : 'Removed (0)';
-  $('prev-avg').textContent = formatAvgCost(resultingAvg, selCur);
-  $('prev-val').textContent = resultingShares > 0 ? `${formatMoney(estVal, selCur)} ${selCur}` : '$0.00';
+  stkEl('prev-qty').textContent = resultingShares > 0 ? `${formatShares(resultingShares)} sh` : 'Removed (0)';
+  stkEl('prev-avg').textContent = formatAvgCost(resultingAvg, selCur);
+  stkEl('prev-val').textContent = resultingShares > 0 ? `${stkFormatMoney(estVal, selCur)} ${selCur}` : '$0.00';
 
   submitBtn.disabled = false;
-  if (state.composerMode === 'add') {
+  if (stkState.composerMode === 'add') {
     submitBtn.textContent = existing
       ? `Add +${formatShares(sharesVal)} Shares to ${sel.symbol}`
       : `Add ${formatShares(sharesVal)} Shares of ${sel.symbol}`;
-  } else if (state.composerMode === 'subtract') {
+  } else if (stkState.composerMode === 'subtract') {
     submitBtn.textContent =
       resultingShares <= 0
         ? `Remove All ${sel.symbol} Shares`
@@ -2574,10 +2664,10 @@ function renderComposerPreview(): void {
 
 function renderDeskList(): void {
   const summary = getCurrentSummary();
-  $('desk-count').textContent = String(summary.holdingCount);
-  $('desk-total-pill').textContent = `${formatMoney(summary.totalMarketValue, summary.displayCurrency)} ${summary.displayCurrency}`;
+  stkEl('desk-count').textContent = String(summary.holdingCount);
+  stkEl('desk-total-pill').textContent = `${stkFormatMoney(summary.totalMarketValue, summary.displayCurrency)} ${summary.displayCurrency}`;
 
-  const list = $('desk-list');
+  const list = stkEl('desk-list');
   if (summary.rows.length === 0) {
     list.innerHTML = `<div class="desk-empty">No stocks tracked yet. Use the search box on the left to add any US (S&amp;P 500) or Canadian (TSX .TO / dual-listed) stock or ETF.</div>`;
     return;
@@ -2589,29 +2679,29 @@ function renderDeskList(): void {
       const cur = r.nativeCurrency;
       const pe = r.peBubble;
       return `
-        <div class="desk-row" data-desk-sym="${escapeHtml(sym)}">
+        <div class="desk-row" data-desk-sym="${stkEscapeHtml(sym)}">
           <div class="desk-row-left">
             ${renderMicroLogoHtml(sym, 'sm')}
             <div class="desk-row-info">
               <div class="desk-row-sym-line">
                 <span class="country-flag" aria-hidden="true">${countryFlag(r.holding.country)}</span>
-                <span class="desk-row-sym">${escapeHtml(sym)}</span>
-                <span class="cur-pill${cur === 'CAD' ? ' is-cad' : ''}">${escapeHtml(cur)}</span>
-                <span class="pe-bubble pe-bubble-sm" style="background:${pe.bgColor};border-color:${pe.borderColor};color:${pe.textColor}">${escapeHtml(pe.label)}</span>
+                <span class="desk-row-sym">${stkEscapeHtml(sym)}</span>
+                <span class="cur-pill${cur === 'CAD' ? ' is-cad' : ''}">${stkEscapeHtml(cur)}</span>
+                <span class="pe-bubble pe-bubble-sm" style="background:${pe.bgColor};border-color:${pe.borderColor};color:${pe.textColor}">${stkEscapeHtml(pe.label)}</span>
               </div>
               <div class="desk-row-sub">
-                ${formatMoney(r.marketValue, cur)} · ${formatPrice(r.price, cur)}${r.holding.avgCost !== null ? ` · Avg ${formatAvgCost(r.holding.avgCost, cur)}` : ''}
+                ${stkFormatMoney(r.marketValue, cur)} · ${formatPrice(r.price, cur)}${r.holding.avgCost !== null ? ` · Avg ${formatAvgCost(r.holding.avgCost, cur)}` : ''}
               </div>
             </div>
           </div>
           <div class="desk-row-controls">
-            <div class="desk-qty-stepper" aria-label="Quick adjust ${escapeHtml(sym)} shares">
-              <button type="button" class="step-btn" data-desk-step="-1" data-sym="${escapeHtml(sym)}" title="Subtract 1 share">−</button>
+            <div class="desk-qty-stepper" aria-label="Quick adjust ${stkEscapeHtml(sym)} shares">
+              <button type="button" class="step-btn" data-desk-step="-1" data-sym="${stkEscapeHtml(sym)}" title="Subtract 1 share">−</button>
               <span class="step-qty">${formatShares(r.holding.shares)}</span>
-              <button type="button" class="step-btn" data-desk-step="1" data-sym="${escapeHtml(sym)}" title="Add 1 share">+</button>
+              <button type="button" class="step-btn" data-desk-step="1" data-sym="${stkEscapeHtml(sym)}" title="Add 1 share">+</button>
             </div>
-            <button type="button" class="desk-icon-btn" data-desk-edit="${escapeHtml(sym)}" title="Edit or subtract ${escapeHtml(sym)} in composer">✎</button>
-            <button type="button" class="desk-icon-btn is-remove" data-desk-remove="${escapeHtml(sym)}" title="Remove ${escapeHtml(sym)} from portfolio">×</button>
+            <button type="button" class="desk-icon-btn" data-desk-edit="${stkEscapeHtml(sym)}" title="Edit or subtract ${stkEscapeHtml(sym)} in composer">✎</button>
+            <button type="button" class="desk-icon-btn is-remove" data-desk-remove="${stkEscapeHtml(sym)}" title="Remove ${stkEscapeHtml(sym)} from portfolio">×</button>
           </div>
         </div>
       `;
@@ -2622,50 +2712,50 @@ function renderDeskList(): void {
 function renderAll(flashPriceTicks = false): void {
   renderPortfolioTabsBar();
   renderPortfolioScreen(flashPriceTicks);
-  if (state.screen === 'manage') {
+  if (stkState.screen === 'manage') {
     renderSelectedStockBanner();
     renderComposerPreview();
     renderDeskList();
   }
-  if (state.shareModalOpen) {
+  if (stkState.shareModalOpen) {
     renderShareModal();
   }
 }
 
 function syncCostModeLabels(): void {
-  const isTotal = state.costEntryMode === 'total';
-  $('label-cost').innerHTML = isTotal
+  const isTotal = stkState.costEntryMode === 'total';
+  stkEl('label-cost').innerHTML = isTotal
     ? 'Total amount invested <span class="opt-tag">(optional)</span>'
     : 'Average cost per share <span class="opt-tag">(optional)</span>';
-  $('btn-cost-mode-toggle').textContent = isTotal ? 'Enter per-share' : 'Enter total $';
-  $<HTMLInputElement>('in-cost').placeholder = isTotal ? 'e.g. 5,000.00' : 'e.g. 220.50 (or leave blank)';
+  stkEl('btn-cost-mode-toggle').textContent = isTotal ? 'Enter per-share' : 'Enter total $';
+  stkEl<HTMLInputElement>('in-cost').placeholder = isTotal ? 'e.g. 5,000.00' : 'e.g. 220.50 (or leave blank)';
 }
 
 /* =========================================================================
    Event Binding
    ========================================================================= */
 
-function bindEvents(): void {
+function stkBindEvents(): void {
   // Display Currency Switch (USD <-> CAD)
   document.querySelectorAll<HTMLButtonElement>('[data-display-cur]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const cur = btn.dataset.displayCur as DisplayCurrency;
       if (cur !== 'USD' && cur !== 'CAD') return;
-      state.displayCurrency = cur;
-      if (state.sharedPreview) {
-        const curPreview = state.sharedPreview.payload.tabs[state.sharedPreview.activePreviewIdx];
+      stkState.displayCurrency = cur;
+      if (stkState.sharedPreview) {
+        const curPreview = stkState.sharedPreview.payload.tabs[stkState.sharedPreview.activePreviewIdx];
         if (curPreview) curPreview.displayCurrency = cur;
       } else {
         persistActiveTab(true);
       }
       saveUiPrefs();
       renderAll();
-      showToast(`Portfolio totals switched to ${cur}.`);
+      stkShowToast(`Portfolio totals switched to ${cur}.`);
     });
   });
 
   // Continuously Savable Portfolio Tabs Bar
-  $('portfolio-tabs-list').addEventListener('click', (e) => {
+  stkEl('portfolio-tabs-list').addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     if (target.closest('#btn-tab-add')) {
       addNewPortfolioTab();
@@ -2677,62 +2767,62 @@ function bindEvents(): void {
     }
   });
 
-  $('portfolio-tabs-list').addEventListener('dblclick', (e) => {
+  stkEl('portfolio-tabs-list').addEventListener('dblclick', (e) => {
     const tabBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-portfolio-tab]');
     if (tabBtn && tabBtn.dataset.portfolioTab) {
-      if (tabBtn.dataset.portfolioTab !== state.activeTabId || state.sharedPreview) {
+      if (tabBtn.dataset.portfolioTab !== stkState.activeTabId || stkState.sharedPreview) {
         switchToTab(tabBtn.dataset.portfolioTab);
       }
       openTabRenameBar();
     }
   });
 
-  $('btn-tab-rename').addEventListener('click', () => openTabRenameBar());
-  $('btn-tab-duplicate').addEventListener('click', () => duplicateActivePortfolioTab());
-  $('btn-tab-delete').addEventListener('click', () => requestDeleteActiveTab());
-  $('btn-tab-share').addEventListener('click', () => openShareModal());
+  stkEl('btn-tab-rename').addEventListener('click', () => openTabRenameBar());
+  stkEl('btn-tab-duplicate').addEventListener('click', () => duplicateActivePortfolioTab());
+  stkEl('btn-tab-delete').addEventListener('click', () => requestDeleteActiveTab());
+  stkEl('btn-tab-share').addEventListener('click', () => openShareModal());
 
-  $('tab-rename-row').addEventListener('submit', (e) => {
+  stkEl('tab-rename-row').addEventListener('submit', (e) => {
     e.preventDefault();
-    submitTabRename($<HTMLInputElement>('in-tab-rename').value);
+    submitTabRename(stkEl<HTMLInputElement>('in-tab-rename').value);
   });
 
-  $('btn-tab-rename-cancel').addEventListener('click', () => {
-    state.tabEditMode = 'none';
+  stkEl('btn-tab-rename-cancel').addEventListener('click', () => {
+    stkState.tabEditMode = 'none';
     renderPortfolioTabsBar();
   });
 
-  $('btn-tab-delete-confirm').addEventListener('click', () => confirmDeleteActiveTab());
-  $('btn-tab-delete-cancel').addEventListener('click', () => {
-    state.tabEditMode = 'none';
+  stkEl('btn-tab-delete-confirm').addEventListener('click', () => confirmDeleteActiveTab());
+  stkEl('btn-tab-delete-cancel').addEventListener('click', () => {
+    stkState.tabEditMode = 'none';
     renderPortfolioTabsBar();
   });
 
   // Shared Portfolio Preview Banner
-  $('btn-shared-save').addEventListener('click', () => saveSharedPreviewToTabs());
-  $('btn-shared-dismiss').addEventListener('click', () => dismissSharedPreview());
-  $('shared-preview-tabs').addEventListener('click', (e) => {
+  stkEl('btn-shared-save').addEventListener('click', () => saveSharedPreviewToTabs());
+  stkEl('btn-shared-dismiss').addEventListener('click', () => dismissSharedPreview());
+  stkEl('shared-preview-tabs').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-shared-preview-idx]');
-    if (!btn || !state.sharedPreview) return;
+    if (!btn || !stkState.sharedPreview) return;
     const idx = Number(btn.dataset.sharedPreviewIdx);
-    if (!Number.isFinite(idx) || idx < 0 || idx >= state.sharedPreview.payload.tabs.length) return;
-    state.sharedPreview.activePreviewIdx = idx;
+    if (!Number.isFinite(idx) || idx < 0 || idx >= stkState.sharedPreview.payload.tabs.length) return;
+    stkState.sharedPreview.activePreviewIdx = idx;
     resetTransientViewState();
     syncStateFromActiveView();
     renderAll();
   });
 
   // Atelier Share Modal
-  $('btn-share-close').addEventListener('click', () => closeShareModal());
-  $('share-modal-backdrop').addEventListener('click', (e) => {
-    if (e.target === $('share-modal-backdrop')) closeShareModal();
+  stkEl('btn-share-close').addEventListener('click', () => closeShareModal());
+  stkEl('share-modal-backdrop').addEventListener('click', (e) => {
+    if (e.target === stkEl('share-modal-backdrop')) closeShareModal();
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-share-scope]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const scope = btn.dataset.shareScope as 'current' | 'all';
       if (scope !== 'current' && scope !== 'all') return;
-      state.shareScope = scope;
+      stkState.shareScope = scope;
       renderShareModal();
     });
   });
@@ -2741,53 +2831,53 @@ function bindEvents(): void {
     btn.addEventListener('click', () => {
       const mode = btn.dataset.sharePrivacy as SharePrivacyMode;
       if (mode !== 'full' && mode !== 'noCost' && mode !== 'tickersOnly') return;
-      state.sharePrivacy = mode;
+      stkState.sharePrivacy = mode;
       renderShareModal();
     });
   });
 
-  $<HTMLInputElement>('in-share-url').addEventListener('click', (e) => {
+  stkEl<HTMLInputElement>('in-share-url').addEventListener('click', (e) => {
     (e.target as HTMLInputElement).select();
   });
 
-  $('btn-share-copy-link').addEventListener('click', async () => {
+  stkEl('btn-share-copy-link').addEventListener('click', async () => {
     const ctx = getShareableContext();
     const ok = await copyTextToClipboard(ctx.url);
-    const btn = $('btn-share-copy-link');
+    const btn = stkEl('btn-share-copy-link');
     if (ok) {
       btn.textContent = '✓ Copied';
       btn.classList.add('is-copied');
-      if (copyBtnTimer !== null) window.clearTimeout(copyBtnTimer);
-      copyBtnTimer = window.setTimeout(() => {
+      if (stkCopyBtnTimer !== null) window.clearTimeout(stkCopyBtnTimer);
+      stkCopyBtnTimer = window.setTimeout(() => {
         btn.textContent = 'Copy Link';
         btn.classList.remove('is-copied');
       }, 1800);
-      showToast('Shareable portfolio link copied.');
+      stkShowToast('Shareable portfolio link copied.');
     } else {
-      $<HTMLInputElement>('in-share-url').select();
-      showToast('Select and copy the link above.');
+      stkEl<HTMLInputElement>('in-share-url').select();
+      stkShowToast('Select and copy the link above.');
     }
   });
 
-  $('btn-share-copy-text').addEventListener('click', async () => {
+  stkEl('btn-share-copy-text').addEventListener('click', async () => {
     const ctx = getShareableContext();
     const summaryText = formatPortfolioShareText(ctx.summaryForText, {
       portfolioLabel: ctx.title,
       shareUrl: ctx.url,
-      privacyMode: state.sharePrivacy,
+      privacyMode: stkState.sharePrivacy,
       extraTabCount: ctx.extraTabs
     });
     const ok = await copyTextToClipboard(summaryText);
-    showToast(ok ? 'Portfolio summary & link copied.' : 'Unable to copy summary text.');
+    stkShowToast(ok ? 'Portfolio summary & link copied.' : 'Unable to copy summary text.');
   });
 
-  $('btn-share-native').addEventListener('click', async () => {
+  stkEl('btn-share-native').addEventListener('click', async () => {
     if (typeof navigator.share !== 'function') return;
     const ctx = getShareableContext();
     const summaryText = formatPortfolioShareText(ctx.summaryForText, {
       portfolioLabel: ctx.title,
       shareUrl: ctx.url,
-      privacyMode: state.sharePrivacy,
+      privacyMode: stkState.sharePrivacy,
       extraTabCount: ctx.extraTabs
     });
     try {
@@ -2803,9 +2893,9 @@ function bindEvents(): void {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (state.shareModalOpen) closeShareModal();
-      if (state.tabEditMode !== 'none') {
-        state.tabEditMode = 'none';
+      if (stkState.shareModalOpen) closeShareModal();
+      if (stkState.tabEditMode !== 'none') {
+        stkState.tabEditMode = 'none';
         renderPortfolioTabsBar();
       }
     }
@@ -2816,50 +2906,50 @@ function bindEvents(): void {
     btn.addEventListener('click', () => switchScreen(btn.dataset.screen as ScreenMode));
   });
 
-  $('btn-hero-manage').addEventListener('click', () => switchScreen('manage'));
-  $('btn-table-add').addEventListener('click', () => switchScreen('manage'));
-  $('btn-empty-add').addEventListener('click', () => switchScreen('manage'));
-  $('btn-back-portfolio').addEventListener('click', () => switchScreen('portfolio'));
+  stkEl('btn-hero-manage').addEventListener('click', () => switchScreen('manage'));
+  stkEl('btn-table-add').addEventListener('click', () => switchScreen('manage'));
+  stkEl('btn-empty-add').addEventListener('click', () => switchScreen('manage'));
+  stkEl('btn-back-portfolio').addEventListener('click', () => switchScreen('portfolio'));
 
   // Auto-Refresh 30s Switch
-  const autoToggle = $<HTMLInputElement>('toggle-auto-refresh');
-  autoToggle.checked = state.autoRefresh;
+  const autoToggle = stkEl<HTMLInputElement>('toggle-auto-refresh');
+  autoToggle.checked = stkState.autoRefresh;
   autoToggle.addEventListener('change', () => {
-    state.autoRefresh = autoToggle.checked;
-    state.countdown = AUTO_REFRESH_SECONDS;
+    stkState.autoRefresh = autoToggle.checked;
+    stkState.countdown = STK_AUTO_REFRESH_SECONDS;
     try {
-      localStorage.setItem(AUTO_REFRESH_STORAGE_KEY, state.autoRefresh ? '1' : '0');
+      localStorage.setItem(STK_AUTO_REFRESH_STORAGE_KEY, stkState.autoRefresh ? '1' : '0');
     } catch {
       // ignore
     }
     updateFeedStatusUI();
-    showToast(state.autoRefresh ? 'Auto-refresh enabled (every 30s).' : 'Auto-refresh paused.');
+    stkShowToast(stkState.autoRefresh ? 'Auto-refresh enabled (every 30s).' : 'Auto-refresh paused.');
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && state.autoRefresh && state.holdings.length > 0) {
-      if (!state.lastUpdatedAt || Date.now() - state.lastUpdatedAt > 28_000) {
+    if (!document.hidden && stkState.autoRefresh && stkState.holdings.length > 0) {
+      if (!stkState.lastUpdatedAt || Date.now() - stkState.lastUpdatedAt > 28_000) {
         void refreshPortfolioQuotes(false);
       }
     }
   });
 
   // Portfolio Filter & Sector Allocation Filter
-  $<HTMLInputElement>('in-portfolio-filter').addEventListener('input', (e) => {
-    state.filterQuery = (e.target as HTMLInputElement).value;
+  stkEl<HTMLInputElement>('in-portfolio-filter').addEventListener('input', (e) => {
+    stkState.filterQuery = (e.target as HTMLInputElement).value;
     renderPortfolioScreen();
   });
 
-  $('allocation-card').addEventListener('click', (e) => {
+  stkEl('allocation-card').addEventListener('click', (e) => {
     const target = (e.target as HTMLElement).closest<HTMLElement>('[data-sector-filter]');
     if (!target) return;
     const sec = target.dataset.sectorFilter || null;
-    state.sectorFilter = state.sectorFilter === sec ? null : sec;
+    stkState.sectorFilter = stkState.sectorFilter === sec ? null : sec;
     renderPortfolioScreen();
   });
 
-  $('btn-clear-sector').addEventListener('click', () => {
-    state.sectorFilter = null;
+  stkEl('btn-clear-sector').addEventListener('click', () => {
+    stkState.sectorFilter = null;
     renderPortfolioScreen();
   });
 
@@ -2867,20 +2957,20 @@ function bindEvents(): void {
   document.querySelectorAll<HTMLButtonElement>('.sort-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const col = btn.dataset.sort as SortColumn;
-      if (state.sortBy === col) {
-        state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+      if (stkState.sortBy === col) {
+        stkState.sortDir = stkState.sortDir === 'asc' ? 'desc' : 'asc';
       } else {
-        state.sortBy = col;
-        state.sortDir = col === 'symbol' ? 'asc' : 'desc';
+        stkState.sortBy = col;
+        stkState.sortDir = col === 'symbol' ? 'asc' : 'desc';
       }
       saveUiPrefs();
       renderPortfolioScreen();
     });
   });
 
-  const mobileSortWrap = $('mobile-sort-menu-wrap');
-  const mobileSortBtn = $('btn-mobile-sort');
-  const mobileSortPopover = $('mobile-sort-popover');
+  const mobileSortWrap = stkEl('mobile-sort-menu-wrap');
+  const mobileSortBtn = stkEl('btn-mobile-sort');
+  const mobileSortPopover = stkEl('mobile-sort-popover');
 
   const setMobileSortOpen = (open: boolean) => {
     mobileSortWrap.classList.toggle('is-open', open);
@@ -2897,11 +2987,11 @@ function bindEvents(): void {
     const opt = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-mobile-sort]');
     if (!opt || !opt.dataset.mobileSort) return;
     const col = opt.dataset.mobileSort as SortColumn;
-    if (state.sortBy === col) {
-      state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+    if (stkState.sortBy === col) {
+      stkState.sortDir = stkState.sortDir === 'asc' ? 'desc' : 'asc';
     } else {
-      state.sortBy = col;
-      state.sortDir = col === 'symbol' ? 'asc' : 'desc';
+      stkState.sortBy = col;
+      stkState.sortDir = col === 'symbol' ? 'asc' : 'desc';
     }
     setMobileSortOpen(false);
     saveUiPrefs();
@@ -2920,27 +3010,27 @@ function bindEvents(): void {
     }
   });
 
-  $('btn-mobile-sort-dir').addEventListener('click', () => {
-    state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+  stkEl('btn-mobile-sort-dir').addEventListener('click', () => {
+    stkState.sortDir = stkState.sortDir === 'asc' ? 'desc' : 'asc';
     saveUiPrefs();
     renderPortfolioScreen();
   });
 
   // Holdings Table Row Click (Expand/Collapse) & Expanded Drawer Controls
-  $('holdings-tbody').addEventListener('click', (e) => {
+  stkEl('holdings-tbody').addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
 
     const rangeBtn = target.closest<HTMLButtonElement>('[data-chart-range]');
-    if (rangeBtn && state.expandedSymbol) {
-      state.expandedRange = rangeBtn.dataset.chartRange as ChartRange;
+    if (rangeBtn && stkState.expandedSymbol) {
+      stkState.expandedRange = rangeBtn.dataset.chartRange as ChartRange;
       saveUiPrefs();
-      void loadExpandedChart(state.expandedSymbol, state.expandedRange);
+      void loadExpandedChart(stkState.expandedSymbol, stkState.expandedRange);
       return;
     }
 
     const styleBtn = target.closest<HTMLButtonElement>('[data-chart-style]');
-    if (styleBtn && state.expandedSymbol) {
-      state.expandedChartStyle = styleBtn.dataset.chartStyle as ChartStyle;
+    if (styleBtn && stkState.expandedSymbol) {
+      stkState.expandedChartStyle = styleBtn.dataset.chartStyle as ChartStyle;
       saveUiPrefs();
       renderPortfolioScreen();
       return;
@@ -2948,7 +3038,7 @@ function bindEvents(): void {
 
     const tabBtn = target.closest<HTMLButtonElement>('[data-info-tab]');
     if (tabBtn) {
-      state.expandedInfoTab = tabBtn.dataset.infoTab as 'quote' | 'fundamentals';
+      stkState.expandedInfoTab = tabBtn.dataset.infoTab as 'quote' | 'fundamentals';
       renderPortfolioScreen();
       return;
     }
@@ -2960,7 +3050,7 @@ function bindEvents(): void {
     }
 
     if (target.closest('[data-drawer-close]')) {
-      state.expandedSymbol = null;
+      stkState.expandedSymbol = null;
       destroyExpandedChart();
       renderPortfolioScreen();
       return;
@@ -2972,7 +3062,7 @@ function bindEvents(): void {
     }
   });
 
-  $('holdings-tbody').addEventListener('keydown', (e) => {
+  stkEl('holdings-tbody').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const rowEl = (e.target as HTMLElement).closest<HTMLTableRowElement>('tr.holding-row');
     if (rowEl && rowEl.dataset.symbol) {
@@ -2982,10 +3072,10 @@ function bindEvents(): void {
   });
 
   // CSV Export
-  $('btn-csv').addEventListener('click', () => {
+  stkEl('btn-csv').addEventListener('click', () => {
     const summary = getCurrentSummary();
     if (summary.holdingCount === 0) {
-      showToast('No holdings to export.');
+      stkShowToast('No holdings to export.');
       return;
     }
     const csv = exportPortfolioCsv(summary);
@@ -2993,84 +3083,87 @@ function bindEvents(): void {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    const slug = state.sharedPreview
+    const slug = stkState.sharedPreview
       ? 'shared'
       : `tab-${getActiveTabIndex() + 1}`;
     a.download = `true-stock-tracker-${slug}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Exported portfolio CSV.');
+    stkShowToast('Exported portfolio CSV.');
   });
 
   // Sample Portfolio Buttons
   const loadSample = () => {
-    state.holdings = createSamplePortfolio();
+    stkState.holdings = createSamplePortfolio();
     persistActiveTab(true);
-    state.expandedSymbol = null;
-    state.sectorFilter = null;
+    stkState.expandedSymbol = null;
+    stkState.sectorFilter = null;
     renderAll();
     void refreshPortfolioQuotes(false);
-    showToast(`Loaded sample portfolio into ${getTabLabel(getActiveTab(), getActiveTabIndex())}.`);
+    stkShowToast(`Loaded sample portfolio into ${getTabLabel(getActiveTab(), getActiveTabIndex())}.`);
   };
-  $('btn-empty-sample').addEventListener('click', loadSample);
-  $('btn-load-sample').addEventListener('click', loadSample);
+  stkEl('btn-empty-sample').addEventListener('click', loadSample);
+  stkEl('btn-load-sample').addEventListener('click', loadSample);
 
-  $('btn-clear-all').addEventListener('click', () => {
-    if (state.holdings.length === 0) return;
-    state.holdings = [];
+  stkEl('btn-clear-all').addEventListener('click', () => {
+    if (stkState.holdings.length === 0) return;
+    stkState.holdings = [];
     persistActiveTab(true);
-    state.expandedSymbol = null;
-    state.sectorFilter = null;
+    stkState.expandedSymbol = null;
+    stkState.sectorFilter = null;
     renderAll();
-    showToast(`Cleared all tracked positions in ${getTabLabel(getActiveTab(), getActiveTabIndex())}.`);
+    stkShowToast(`Cleared all tracked positions in ${getTabLabel(getActiveTab(), getActiveTabIndex())}.`);
   });
 
   // ================= SCREEN 2: AUTOCOMPLETE & COMPOSER =================
 
-  const searchInput = $<HTMLInputElement>('in-stock-search');
+  const searchInput = stkEl<HTMLInputElement>('in-stock-search');
 
   searchInput.addEventListener('focus', () => {
     const val = searchInput.value;
     // If input currently holds "AAPL — Apple Inc.", show clean suggestions on focus without erasing until typed
-    const queryForList = state.selectedSuggestion && val.startsWith(`${state.selectedSuggestion.symbol} —`) ? '' : val;
+    const queryForList = stkState.selectedSuggestion && val.startsWith(`${stkState.selectedSuggestion.symbol} —`) ? '' : val;
     updateAutocomplete(queryForList, true);
   });
 
   const onSearchChange = () => {
     const q = searchInput.value;
-    if (state.selectedSuggestion && !q.toUpperCase().startsWith(state.selectedSuggestion.symbol)) {
-      state.selectedSuggestion = null;
-      state.selectedQuote = null;
+    const upperQ = q.trim().toUpperCase();
+    const selSym = stkState.selectedSuggestion?.symbol;
+    if (selSym && upperQ !== selSym && !upperQ.startsWith(`${selSym} —`) && !upperQ.startsWith(`${selSym} `)) {
+      stkState.selectedSuggestion = null;
+      stkState.selectedQuote = null;
       renderSelectedStockBanner();
       renderComposerPreview();
     }
-    updateAutocomplete(q, true);
+    if (document.activeElement === searchInput) {
+      updateAutocomplete(q, true);
+    }
   };
   searchInput.addEventListener('input', onSearchChange);
-  searchInput.addEventListener('change', onSearchChange);
 
   searchInput.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (!state.dropdownOpen) updateAutocomplete(searchInput.value, true);
-      if (state.suggestions.length > 0) {
-        state.activeSuggestionIdx = (state.activeSuggestionIdx + 1) % state.suggestions.length;
+      if (!stkState.dropdownOpen) updateAutocomplete(searchInput.value, true);
+      if (stkState.suggestions.length > 0) {
+        stkState.activeSuggestionIdx = (stkState.activeSuggestionIdx + 1) % stkState.suggestions.length;
         renderAutocompleteDropdown(searchInput.value);
       }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (state.suggestions.length > 0) {
-        state.activeSuggestionIdx =
-          (state.activeSuggestionIdx - 1 + state.suggestions.length) % state.suggestions.length;
+      if (stkState.suggestions.length > 0) {
+        stkState.activeSuggestionIdx =
+          (stkState.activeSuggestionIdx - 1 + stkState.suggestions.length) % stkState.suggestions.length;
         renderAutocompleteDropdown(searchInput.value);
       }
-    } else if (e.key === 'Tab' && state.suggestions.length > 0 && state.dropdownOpen) {
+    } else if (e.key === 'Tab' && stkState.suggestions.length > 0 && stkState.dropdownOpen) {
       e.preventDefault();
-      const pick = state.suggestions[Math.max(0, state.activeSuggestionIdx)];
+      const pick = stkState.suggestions[Math.max(0, stkState.activeSuggestionIdx)];
       if (pick) void selectStockForComposer(pick);
-    } else if (e.key === 'Enter' && state.dropdownOpen) {
+    } else if (e.key === 'Enter' && stkState.dropdownOpen) {
       e.preventDefault();
-      const pick = state.suggestions[Math.max(0, state.activeSuggestionIdx)];
+      const pick = stkState.suggestions[Math.max(0, stkState.activeSuggestionIdx)];
       if (pick) {
         void selectStockForComposer(pick);
       } else if (searchInput.value.trim()) {
@@ -3078,36 +3171,38 @@ function bindEvents(): void {
         void selectStockForComposer(searchInput.value.trim().split(/\s+/)[0]);
       }
     } else if (e.key === 'Escape') {
-      state.dropdownOpen = false;
-      $('autocomplete-list').hidden = true;
+      stkState.dropdownOpen = false;
+      stkEl('autocomplete-list').hidden = true;
+      searchInput.setAttribute('aria-expanded', 'false');
     }
   });
 
-  $('autocomplete-list').addEventListener('mousedown', (e) => {
+  stkEl('autocomplete-list').addEventListener('mousedown', (e) => {
     // Use mousedown so selection happens before input blur
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ac-idx]');
     if (!btn) return;
     e.preventDefault();
-    const item = state.suggestions[Number(btn.dataset.acIdx)];
+    const item = stkState.suggestions[Number(btn.dataset.acIdx)];
     if (item) void selectStockForComposer(item);
   });
 
-  $('prefill-hint').addEventListener('click', () => {
-    const pick = state.suggestions[0];
+  stkEl('prefill-hint').addEventListener('click', () => {
+    const pick = stkState.suggestions[0];
     if (pick) void selectStockForComposer(pick);
   });
 
   document.addEventListener('click', (e) => {
-    if (!$('autocomplete-shell').contains(e.target as Node)) {
-      state.dropdownOpen = false;
-      $('autocomplete-list').hidden = true;
+    if (!stkEl('autocomplete-shell').contains(e.target as Node)) {
+      stkState.dropdownOpen = false;
+      stkEl('autocomplete-list').hidden = true;
+      searchInput.setAttribute('aria-expanded', 'false');
     }
   });
 
-  $('btn-search-clear').addEventListener('click', () => {
+  stkEl('btn-search-clear').addEventListener('click', () => {
     searchInput.value = '';
-    state.selectedSuggestion = null;
-    state.selectedQuote = null;
+    stkState.selectedSuggestion = null;
+    stkState.selectedQuote = null;
     renderSelectedStockBanner();
     renderComposerPreview();
     updateAutocomplete('', true);
@@ -3129,98 +3224,98 @@ function bindEvents(): void {
   });
 
   // Quick Share Quantity Pills
-  $('shares-quick-pills').addEventListener('click', (e) => {
+  stkEl('shares-quick-pills').addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     const qtyBtn = target.closest<HTMLButtonElement>('[data-quick-qty]');
     if (qtyBtn) {
       const n = Number(qtyBtn.dataset.quickQty);
-      const cur = parseNumericInput($<HTMLInputElement>('in-shares').value);
-      const nextVal = state.composerMode === 'add' && Number.isFinite(cur) && cur > 0 ? cur + n : n;
-      $<HTMLInputElement>('in-shares').value = String(nextVal);
+      const cur = parseNumericInput(stkEl<HTMLInputElement>('in-shares').value);
+      const nextVal = stkState.composerMode === 'add' && Number.isFinite(cur) && cur > 0 ? cur + n : n;
+      stkEl<HTMLInputElement>('in-shares').value = String(nextVal);
       renderComposerPreview();
       return;
     }
     const subBtn = target.closest<HTMLButtonElement>('[data-quick-sub]');
-    if (subBtn && state.selectedSuggestion) {
-      const existing = state.holdings.find((h) => h.symbol === state.selectedSuggestion!.symbol);
+    if (subBtn && stkState.selectedSuggestion) {
+      const existing = stkState.holdings.find((h) => h.symbol === stkState.selectedSuggestion!.symbol);
       const raw = subBtn.dataset.quickSub || '';
       if (raw.endsWith('%')) {
         if (!existing) return;
         const pct = Number(raw.replace('%', '')) / 100;
         const amt = Math.round(existing.shares * pct * 10000) / 10000;
-        $<HTMLInputElement>('in-shares').value = String(amt);
+        stkEl<HTMLInputElement>('in-shares').value = String(amt);
       } else {
         const n = Number(raw);
-        const cur = parseNumericInput($<HTMLInputElement>('in-shares').value);
+        const cur = parseNumericInput(stkEl<HTMLInputElement>('in-shares').value);
         const nextVal = Number.isFinite(cur) && cur > 0 ? cur + n : n;
-        $<HTMLInputElement>('in-shares').value = String(existing ? Math.min(existing.shares, nextVal) : nextVal);
+        stkEl<HTMLInputElement>('in-shares').value = String(existing ? Math.min(existing.shares, nextVal) : nextVal);
       }
       renderComposerPreview();
     }
   });
 
   // Cost Basis Mode Toggle (Per Share vs Total Book Cost) & Use Live Price
-  $('btn-cost-mode-toggle').addEventListener('click', () => {
-    state.costEntryMode = state.costEntryMode === 'perShare' ? 'total' : 'perShare';
+  stkEl('btn-cost-mode-toggle').addEventListener('click', () => {
+    stkState.costEntryMode = stkState.costEntryMode === 'perShare' ? 'total' : 'perShare';
     syncCostModeLabels();
     saveUiPrefs();
     renderComposerPreview();
   });
 
-  $('btn-fill-live-price').addEventListener('click', () => {
-    const sel = state.selectedSuggestion;
-    const q = sel ? state.selectedQuote ?? state.quotes.get(sel.symbol) : null;
+  stkEl('btn-fill-live-price').addEventListener('click', () => {
+    const sel = stkState.selectedSuggestion;
+    const q = sel ? stkState.selectedQuote ?? stkState.quotes.get(sel.symbol) : null;
     if (!q || q.price <= 0) {
-      showToast('No live price available yet for this ticker.');
+      stkShowToast('No live price available yet for this ticker.');
       return;
     }
-    const shares = parseNumericInput($<HTMLInputElement>('in-shares').value);
-    if (state.costEntryMode === 'total' && Number.isFinite(shares) && shares > 0) {
-      $<HTMLInputElement>('in-cost').value = (q.price * shares).toFixed(2);
+    const shares = parseNumericInput(stkEl<HTMLInputElement>('in-shares').value);
+    if (stkState.costEntryMode === 'total' && Number.isFinite(shares) && shares > 0) {
+      stkEl<HTMLInputElement>('in-cost').value = (q.price * shares).toFixed(2);
     } else {
-      state.costEntryMode = 'perShare';
+      stkState.costEntryMode = 'perShare';
       syncCostModeLabels();
       saveUiPrefs();
-      $<HTMLInputElement>('in-cost').value = q.price.toFixed(2);
+      stkEl<HTMLInputElement>('in-cost').value = q.price.toFixed(2);
     }
     renderComposerPreview();
   });
 
-  $<HTMLInputElement>('in-shares').addEventListener('input', renderComposerPreview);
-  $<HTMLInputElement>('in-cost').addEventListener('input', renderComposerPreview);
+  stkEl<HTMLInputElement>('in-shares').addEventListener('input', renderComposerPreview);
+  stkEl<HTMLInputElement>('in-cost').addEventListener('input', renderComposerPreview);
 
   // Composer Form Submit
-  $('position-form').addEventListener('submit', (e) => {
+  stkEl('position-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    const sel = state.selectedSuggestion;
+    const sel = stkState.selectedSuggestion;
     if (!sel) return;
 
-    const sharesVal = parseNumericInput($<HTMLInputElement>('in-shares').value);
+    const sharesVal = parseNumericInput(stkEl<HTMLInputElement>('in-shares').value);
     const cleanShares = Number.isFinite(sharesVal) ? sharesVal : 0;
-    const avgCostVal = state.composerMode === 'subtract' ? null : computeComposerAvgCost(cleanShares);
+    const avgCostVal = stkState.composerMode === 'subtract' ? null : computeComposerAvgCost(cleanShares);
 
-    const res = mutateHoldings(state.holdings, {
+    const res = mutateHoldings(stkState.holdings, {
       symbol: sel.symbol,
       name: sel.name,
       assetType: inferAssetType({ isEtf: sel.isEtf, sector: sel.sector, name: sel.name }),
-      currency: state.selectedQuote?.currency || sel.currency || inferCurrency(sel.symbol),
+      currency: stkState.selectedQuote?.currency || sel.currency || inferCurrency(sel.symbol),
       shares: cleanShares,
       avgCost: avgCostVal,
-      mode: state.composerMode,
+      mode: stkState.composerMode,
       sector: sel.sector,
       industry: sel.industry,
       country: sel.country,
       exchange: sel.exchange,
-      manualPrice: state.selectedQuote?.price
+      manualPrice: stkState.selectedQuote?.price
     });
 
     if (res.action === 'noop') return;
 
-    state.holdings = res.holdings;
+    stkState.holdings = res.holdings;
     persistActiveTab(true);
 
-    if (res.action === 'removed' && state.expandedSymbol === sel.symbol) {
-      state.expandedSymbol = null;
+    if (res.action === 'removed' && stkState.expandedSymbol === sel.symbol) {
+      stkState.expandedSymbol = null;
     }
 
     const verb =
@@ -3234,30 +3329,30 @@ function bindEvents(): void {
         ? `Updated ${sel.symbol} to ${formatShares(res.resultingShares)} shares.`
         : `Removed ${sel.symbol} from portfolio.`;
 
-    showToast(verb);
-    $<HTMLInputElement>('in-shares').value = '';
-    $<HTMLInputElement>('in-cost').value = '';
+    stkShowToast(verb);
+    stkEl<HTMLInputElement>('in-shares').value = '';
+    stkEl<HTMLInputElement>('in-cost').value = '';
     renderAll();
     void refreshPortfolioQuotes(false);
   });
 
   // Active Holdings Desk Steppers, Edit & Remove
-  $('desk-list').addEventListener('click', (e) => {
+  stkEl('desk-list').addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
 
     const stepBtn = target.closest<HTMLButtonElement>('[data-desk-step]');
     if (stepBtn && stepBtn.dataset.sym) {
       const sym = stepBtn.dataset.sym;
       const delta = Number(stepBtn.dataset.deskStep);
-      const existing = state.holdings.find((h) => h.symbol === sym);
+      const existing = stkState.holdings.find((h) => h.symbol === sym);
       if (!existing) return;
-      const res = mutateHoldings(state.holdings, {
+      const res = mutateHoldings(stkState.holdings, {
         symbol: sym,
         shares: Math.abs(delta),
         avgCost: existing.avgCost,
         mode: delta > 0 ? 'add' : 'subtract'
       });
-      state.holdings = res.holdings;
+      stkState.holdings = res.holdings;
       persistActiveTab(true);
       renderAll();
       return;
@@ -3272,32 +3367,32 @@ function bindEvents(): void {
     const remBtn = target.closest<HTMLButtonElement>('[data-desk-remove]');
     if (remBtn && remBtn.dataset.deskRemove) {
       const sym = remBtn.dataset.deskRemove;
-      state.holdings = removeHolding(state.holdings, sym);
+      stkState.holdings = removeHolding(stkState.holdings, sym);
       persistActiveTab(true);
-      if (state.expandedSymbol === sym) state.expandedSymbol = null;
+      if (stkState.expandedSymbol === sym) stkState.expandedSymbol = null;
       renderAll();
-      showToast(`Removed ${sym} from portfolio.`);
+      stkShowToast(`Removed ${sym} from portfolio.`);
     }
   });
 
   // Optional Data Source Config Drawer
-  $('btn-open-settings').addEventListener('click', () => {
-    const drawer = $('datasource-drawer');
+  stkEl('btn-open-settings').addEventListener('click', () => {
+    const drawer = stkEl('datasource-drawer');
     drawer.hidden = !drawer.hidden;
     if (!drawer.hidden) {
-      $<HTMLInputElement>('in-api-base').value = getApiBase();
+      stkEl<HTMLInputElement>('in-api-base').value = getApiBase();
     }
   });
 
-  $('btn-close-settings').addEventListener('click', () => {
-    $('datasource-drawer').hidden = true;
+  stkEl('btn-close-settings').addEventListener('click', () => {
+    stkEl('datasource-drawer').hidden = true;
   });
 
-  $('btn-save-api-base').addEventListener('click', () => {
-    const val = $<HTMLInputElement>('in-api-base').value;
+  stkEl('btn-save-api-base').addEventListener('click', () => {
+    const val = stkEl<HTMLInputElement>('in-api-base').value;
     setApiBaseOverride(val);
-    $('datasource-drawer').hidden = true;
-    showToast(val.trim() ? 'Saved custom market proxy URL.' : 'Reset to local market proxy.');
+    stkEl('datasource-drawer').hidden = true;
+    stkShowToast(val.trim() ? 'Saved custom market proxy URL.' : 'Reset to local market proxy.');
     void refreshPortfolioQuotes(true);
   });
 }
@@ -3307,39 +3402,39 @@ function bindEvents(): void {
    ========================================================================= */
 
 function init(): void {
-  $('catalog-count-pill').textContent = `${SP500_COUNT} US · ${CANADIAN_COUNT} CA · Global`;
+  stkEl('catalog-count-pill').textContent = `${STK_SP500_COUNT} US · ${STK_CANADIAN_COUNT} CA · Global`;
   bindLogoErrorFallback();
 
   // Restore user preferences (auto-refresh, sort order, chart style/range, cost entry mode, display currency)
   try {
-    const savedAuto = localStorage.getItem(AUTO_REFRESH_STORAGE_KEY);
-    if (savedAuto === '0') state.autoRefresh = false;
+    const savedAuto = localStorage.getItem(STK_AUTO_REFRESH_STORAGE_KEY);
+    if (savedAuto === '0') stkState.autoRefresh = false;
   } catch {
     // ignore
   }
   const prefs = loadUiPrefs();
-  if (prefs.sortBy) state.sortBy = prefs.sortBy;
-  if (prefs.sortDir) state.sortDir = prefs.sortDir;
-  if (prefs.expandedRange) state.expandedRange = prefs.expandedRange;
-  if (prefs.expandedChartStyle) state.expandedChartStyle = prefs.expandedChartStyle;
-  if (prefs.costEntryMode) state.costEntryMode = prefs.costEntryMode;
+  if (prefs.sortBy) stkState.sortBy = prefs.sortBy;
+  if (prefs.sortDir) stkState.sortDir = prefs.sortDir;
+  if (prefs.expandedRange) stkState.expandedRange = prefs.expandedRange;
+  if (prefs.expandedChartStyle) stkState.expandedChartStyle = prefs.expandedChartStyle;
+  if (prefs.costEntryMode) stkState.costEntryMode = prefs.costEntryMode;
   const prefCurrency: DisplayCurrency = prefs.displayCurrency === 'CAD' ? 'CAD' : 'USD';
 
   // Load cached quotes & USD/CAD FX rate immediately for zero-latency first paint
-  state.quotes = loadCachedQuotes();
-  state.usdToCadRate = loadCachedUsdCadRate();
+  stkState.quotes = loadCachedQuotes();
+  stkState.usdToCadRate = loadCachedUsdCadRate();
 
   // Load continuously saved multi-tab workspace (auto-migrating legacy holdings into Tab 1)
   const workspace = loadWorkspaceFromStorage(prefCurrency);
-  state.tabs = workspace.tabs;
-  state.activeTabId = workspace.activeTabId;
+  stkState.tabs = workspace.tabs;
+  stkState.activeTabId = workspace.activeTabId;
   syncStateFromActiveView();
   saveWorkspaceNow(false);
 
   // If opened via a shared portfolio link (#p=... or #ws=1&t=...), enter non-destructive preview mode
   const sharedFromHash = decodeSharedHash(window.location.hash);
   if (sharedFromHash && sharedFromHash.tabs.length > 0) {
-    state.sharedPreview = { payload: sharedFromHash, activePreviewIdx: 0 };
+    stkState.sharedPreview = { payload: sharedFromHash, activePreviewIdx: 0 };
     syncStateFromActiveView();
   }
 
@@ -3355,17 +3450,17 @@ function init(): void {
 
   // Keep open browser windows synchronized when any portfolio tab changes
   window.addEventListener('storage', (ev) => {
-    if (ev.key === PORTFOLIOS_STORAGE_KEY) {
+    if (ev.key === STK_PORTFOLIOS_STORAGE_KEY) {
       const updated = loadWorkspaceFromStorage(prefCurrency);
-      state.tabs = updated.tabs;
-      if (!state.tabs.some((t) => t.id === state.activeTabId)) {
-        state.activeTabId = updated.activeTabId;
+      stkState.tabs = updated.tabs;
+      if (!stkState.tabs.some((t) => t.id === stkState.activeTabId)) {
+        stkState.activeTabId = updated.activeTabId;
       }
-      if (!state.sharedPreview) {
+      if (!stkState.sharedPreview) {
         syncStateFromActiveView();
       }
       renderAll();
-      if (state.holdings.length > 0) {
+      if (stkState.holdings.length > 0) {
         void refreshPortfolioQuotes(false);
       }
     }
@@ -3373,24 +3468,24 @@ function init(): void {
 
   setComposerMode('add');
   syncCostModeLabels();
-  bindEvents();
+  stkBindEvents();
   updateFeedStatusUI();
   renderAll();
   startAutoRefreshClock();
 
-  if (state.sharedPreview) {
+  if (stkState.sharedPreview) {
     const allSyms = new Set<string>();
-    for (const t of state.sharedPreview.payload.tabs) {
+    for (const t of stkState.sharedPreview.payload.tabs) {
       for (const h of t.holdings) allSyms.add(h.symbol.toUpperCase());
     }
     void refreshPortfolioQuotes(false, Array.from(allSyms));
-    const count = state.sharedPreview.payload.tabs.length;
-    showToast(
+    const count = stkState.sharedPreview.payload.tabs.length;
+    stkShowToast(
       count > 1
         ? `Previewing ${count} shared portfolios — your saved tabs are untouched.`
-        : `Previewing shared portfolio (${state.holdings.length} holdings).`
+        : `Previewing shared portfolio (${stkState.holdings.length} holdings).`
     );
-  } else if (state.holdings.length > 0) {
+  } else if (stkState.holdings.length > 0) {
     void refreshPortfolioQuotes(false);
   }
 }

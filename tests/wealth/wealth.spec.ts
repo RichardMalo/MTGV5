@@ -2,27 +2,27 @@ import { describe, expect, it } from 'vitest';
 import {
   analyzeWealth,
   diffYearsExact,
-  parseDate,
-  parseUrlInputs,
+  wlthParseDate,
+  wlthParseUrlInputs,
   recurringContributionAt,
   runSimulation,
-  sanitizeInputs,
-  serializeUrlInputs
+  wlthSanitizeInputs,
+  wlthSerializeUrlInputs
 } from '../../wealth/src/core/wealth.js';
 import {
-  buildCsvFilename,
-  buildExecutiveSummary,
-  buildScheduleCsv,
-  formatCompactMoney,
-  formatLiveCurrencyInput,
-  parseCurrencyInput
+  wlthBuildCsvFilename,
+  wlthBuildExecutiveSummary,
+  wlthBuildScheduleCsv,
+  wlthFormatCompactMoney,
+  wlthFormatLiveCurrencyInput,
+  wlthParseCurrencyInput
 } from '../../wealth/src/core/format.js';
-import { DEFAULT_INPUTS } from '../../wealth/src/core/presets.js';
+import { WLTH_DEFAULT_INPUTS } from '../../wealth/src/core/presets.js';
 
 describe('TrueWealth Core Financial Engine', () => {
   it('compounds a pure lump sum identically across weekly, bi-weekly, monthly, and yearly under CAGR (effective) compounding', () => {
     const base = {
-      ...DEFAULT_INPUTS,
+      ...WLTH_DEFAULT_INPUTS,
       mode: 'age' as const,
       startAge: 20,
       endAge: 30,
@@ -45,7 +45,7 @@ describe('TrueWealth Core Financial Engine', () => {
 
   it('matches exact textbook ordinary annuity formula for monthly recurring contributions', () => {
     const sim = runSimulation({
-      ...DEFAULT_INPUTS,
+      ...WLTH_DEFAULT_INPUTS,
       mode: 'age',
       startAge: 18,
       endAge: 65, // 47 years = 564 months
@@ -68,7 +68,7 @@ describe('TrueWealth Core Financial Engine', () => {
 
   it('applies beginning-of-period contribution timing (annuity due = ordinary * (1 + r))', () => {
     const base = {
-      ...DEFAULT_INPUTS,
+      ...WLTH_DEFAULT_INPUTS,
       startAge: 25,
       endAge: 45,
       startingSum: 0,
@@ -85,7 +85,7 @@ describe('TrueWealth Core Financial Engine', () => {
 
   it('accurately models an 18-year-old investing to age 65 in S&P 500 (10.2%)', () => {
     const a = analyzeWealth({
-      ...DEFAULT_INPUTS,
+      ...WLTH_DEFAULT_INPUTS,
       startAge: 18,
       endAge: 65,
       startingSum: 1000,
@@ -106,9 +106,9 @@ describe('TrueWealth Core Financial Engine', () => {
   });
 
   it('supports exact calendar date horizons including fractional dates', () => {
-    expect(diffYearsExact(parseDate('2026-01-01'), parseDate('2066-01-01'))).toBeCloseTo(40, 6);
+    expect(diffYearsExact(wlthParseDate('2026-01-01'), wlthParseDate('2066-01-01'))).toBeCloseTo(40, 6);
     const a = analyzeWealth({
-      ...DEFAULT_INPUTS,
+      ...WLTH_DEFAULT_INPUTS,
       mode: 'date',
       startDate: '2026-01-01',
       endDate: '2056-07-01', // 30.5 years
@@ -124,7 +124,7 @@ describe('TrueWealth Core Financial Engine', () => {
 
   it('tracks exact fee drag against a zero-fee twin run and warns on high fees', () => {
     const aHighFee = analyzeWealth({
-      ...DEFAULT_INPUTS,
+      ...WLTH_DEFAULT_INPUTS,
       startAge: 25,
       endAge: 65,
       startingSum: 10_000,
@@ -133,7 +133,7 @@ describe('TrueWealth Core Financial Engine', () => {
       feeRate: 1.0
     });
     const aZeroFee = analyzeWealth({
-      ...DEFAULT_INPUTS,
+      ...WLTH_DEFAULT_INPUTS,
       startAge: 25,
       endAge: 65,
       startingSum: 10_000,
@@ -148,7 +148,7 @@ describe('TrueWealth Core Financial Engine', () => {
 
   it('correctly applies annual contribution escalation, yearly lump sums, and one-time windfalls', () => {
     const base = analyzeWealth({
-      ...DEFAULT_INPUTS,
+      ...WLTH_DEFAULT_INPUTS,
       startAge: 25,
       endAge: 45,
       startingSum: 5000,
@@ -158,7 +158,7 @@ describe('TrueWealth Core Financial Engine', () => {
       oneTimeBoost: 0
     });
     const accelerated = analyzeWealth({
-      ...DEFAULT_INPUTS,
+      ...WLTH_DEFAULT_INPUTS,
       startAge: 25,
       endAge: 45,
       startingSum: 5000,
@@ -167,14 +167,14 @@ describe('TrueWealth Core Financial Engine', () => {
       annualLumpSum: 2000,
       lumpSumTiming: 'start',
       oneTimeBoost: 10_000,
-      oneTimeBoostDate: DEFAULT_INPUTS.startDate
+      oneTimeBoostDate: WLTH_DEFAULT_INPUTS.startDate
     });
     expect(accelerated.plan.totalInvested).toBeGreaterThan(base.plan.totalInvested + 50_000);
     expect(accelerated.plan.endingBalance).toBeGreaterThan(base.plan.endingBalance);
   });
 
   it('round-trips inputs cleanly through URL query parameters', () => {
-    const custom = sanitizeInputs({
+    const custom = wlthSanitizeInputs({
       currency: 'CAD',
       mode: 'age',
       startAge: 22,
@@ -195,10 +195,10 @@ describe('TrueWealth Core Financial Engine', () => {
       safeWithdrawalRate: 3.5,
       showRealDollars: true
     });
-    const qs = serializeUrlInputs(custom);
-    const parsed = parseUrlInputs(qs);
+    const qs = wlthSerializeUrlInputs(custom);
+    const parsed = wlthParseUrlInputs(qs);
     expect(parsed).not.toBeNull();
-    const hydrated = sanitizeInputs(parsed!);
+    const hydrated = wlthSanitizeInputs(parsed!);
     expect(hydrated.currency).toBe('CAD');
     expect(hydrated.startAge).toBe(22);
     expect(hydrated.endAge).toBe(58);
@@ -210,28 +210,28 @@ describe('TrueWealth Core Financial Engine', () => {
   });
 
   it('formats compact money, live currency inputs, CSV exports, and executive summaries', () => {
-    expect(formatCompactMoney(950, 'USD')).toBe('$950');
-    expect(formatCompactMoney(125_000, 'USD')).toBe('$125k');
-    expect(formatCompactMoney(2_450_000, 'USD')).toBe('$2.45M');
-    expect(formatCompactMoney(1_200_000_000, 'GBP')).toBe('£1.2B');
+    expect(wlthFormatCompactMoney(950, 'USD')).toBe('$950');
+    expect(wlthFormatCompactMoney(125_000, 'USD')).toBe('$125k');
+    expect(wlthFormatCompactMoney(2_450_000, 'USD')).toBe('$2.45M');
+    expect(wlthFormatCompactMoney(1_200_000_000, 'GBP')).toBe('£1.2B');
 
-    const masked = formatLiveCurrencyInput('1250000', 7);
+    const masked = wlthFormatLiveCurrencyInput('1250000', 7);
     expect(masked.value).toBe('1,250,000');
     expect(masked.caret).toBe(9);
-    expect(parseCurrencyInput('$1,250,000.50')).toBe(1_250_000.5);
+    expect(wlthParseCurrencyInput('$1,250,000.50')).toBe(1_250_000.5);
 
-    const a = analyzeWealth(DEFAULT_INPUTS);
-    expect(buildCsvFilename(a, 'yearly')).toMatch(/^truewealth-USD-age18-65-10\.2pct-yearly\.csv$/);
-    const csv = buildScheduleCsv(a, 'yearly');
+    const a = analyzeWealth(WLTH_DEFAULT_INPUTS);
+    expect(wlthBuildCsvFilename(a, 'yearly')).toMatch(/^truewealth-USD-age18-65-10\.2pct-yearly\.csv$/);
+    const csv = wlthBuildScheduleCsv(a, 'yearly');
     expect(csv.split('\n').length).toBe(48); // header + 47 years
-    const brief = buildExecutiveSummary(a);
+    const brief = wlthBuildExecutiveSummary(a);
     expect(brief).toContain('TrueWealth — Executive Wealth Projection');
     expect(brief).toContain('Age 18 → Age 65');
   });
 
   it('steps up deposits to exact amounts by Age milestones and computes exact stepUpAdvantage', () => {
     const flat = analyzeWealth({
-      ...DEFAULT_INPUTS,
+      ...WLTH_DEFAULT_INPUTS,
       startAge: 18,
       endAge: 65,
       contributionAmount: 250,
@@ -239,7 +239,7 @@ describe('TrueWealth Core Financial Engine', () => {
       intervalStepEnabled: false
     });
     const stepped = analyzeWealth({
-      ...DEFAULT_INPUTS,
+      ...WLTH_DEFAULT_INPUTS,
       startAge: 18,
       endAge: 65,
       contributionAmount: 250,
@@ -270,8 +270,8 @@ describe('TrueWealth Core Financial Engine', () => {
   });
 
   it('steps up deposits every 1, 2, or 5 years by Time Frame and composes cleanly with Age milestones', () => {
-    const every2 = sanitizeInputs({
-      ...DEFAULT_INPUTS,
+    const every2 = wlthSanitizeInputs({
+      ...WLTH_DEFAULT_INPUTS,
       startAge: 18,
       endAge: 65,
       contributionAmount: 250,
@@ -285,8 +285,8 @@ describe('TrueWealth Core Financial Engine', () => {
     expect(recurringContributionAt(every2, 5, 18)).toBe(350); // after 4 years
     expect(recurringContributionAt(every2, 11, 18)).toBe(500); // after 10 years
 
-    const every5 = sanitizeInputs({
-      ...DEFAULT_INPUTS,
+    const every5 = wlthSanitizeInputs({
+      ...WLTH_DEFAULT_INPUTS,
       contributionAmount: 250,
       intervalStepEnabled: true,
       intervalStepYears: 5,
@@ -297,8 +297,8 @@ describe('TrueWealth Core Financial Engine', () => {
     expect(recurringContributionAt(every5, 11, 18)).toBe(550);
 
     // Combined Age + Time-Frame step-up resets interval steps cleanly at each age milestone
-    const combined = sanitizeInputs({
-      ...DEFAULT_INPUTS,
+    const combined = wlthSanitizeInputs({
+      ...WLTH_DEFAULT_INPUTS,
       startAge: 18,
       endAge: 40,
       contributionAmount: 250,
@@ -313,24 +313,24 @@ describe('TrueWealth Core Financial Engine', () => {
     expect(recurringContributionAt(combined, 10, 18)).toBe(650); // Age 27: $600 + $50
 
     // Round-trip URL serialization with both Age & Time-Frame step-ups
-    const qs = serializeUrlInputs(combined);
-    const parsed = parseUrlInputs(qs);
+    const qs = wlthSerializeUrlInputs(combined);
+    const parsed = wlthParseUrlInputs(qs);
     expect(parsed).not.toBeNull();
-    const hydrated = sanitizeInputs(parsed!);
+    const hydrated = wlthSanitizeInputs(parsed!);
     expect(hydrated.ageStepEnabled).toBe(true);
     expect(hydrated.ageStepMilestones).toEqual([{ age: 25, amount: 600 }]);
     expect(hydrated.intervalStepEnabled).toBe(true);
     expect(hydrated.intervalStepYears).toBe(2);
     expect(hydrated.intervalStepAmount).toBe(50);
 
-    const brief = buildExecutiveSummary(analyzeWealth(combined));
+    const brief = wlthBuildExecutiveSummary(analyzeWealth(combined));
     expect(brief).toContain('Age step-ups');
     expect(brief).toContain('every 2 yrs');
   });
 
   it('activates a valid plan even when startingSum and initial contribution are $0 if Age Step-Ups start later', () => {
     const delayedStart = analyzeWealth({
-      ...DEFAULT_INPUTS,
+      ...WLTH_DEFAULT_INPUTS,
       startAge: 18,
       endAge: 65,
       startingSum: 0,
@@ -341,5 +341,92 @@ describe('TrueWealth Core Financial Engine', () => {
     expect(delayedStart.hasPlan).toBe(true);
     expect(delayedStart.plan.totalInvested).toBeCloseTo(500 * 12 * 40, 2);
     expect(delayedStart.plan.endingBalance).toBeGreaterThan(2_000_000);
+  });
+
+  it('honors lumpSumTiming independently of contributionTiming, eliminates phantom real growth, and handles exact calendar month spans', () => {
+    // 1. contributionTiming: start must still honor lumpSumTiming: end on yearly frequency
+    const yearlyStartLump = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 30,
+      endAge: 31,
+      startingSum: 0,
+      contributionAmount: 0,
+      frequency: 'yearly',
+      annualReturn: 10,
+      feeRate: 0,
+      inflationRate: 0,
+      contributionTiming: 'start',
+      annualLumpSum: 10_000,
+      lumpSumTiming: 'start'
+    });
+    const yearlyEndLump = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 30,
+      endAge: 31,
+      startingSum: 0,
+      contributionAmount: 0,
+      frequency: 'yearly',
+      annualReturn: 10,
+      feeRate: 0,
+      inflationRate: 0,
+      contributionTiming: 'start',
+      annualLumpSum: 10_000,
+      lumpSumTiming: 'end'
+    });
+    expect(yearlyStartLump.endingBalance).toBeCloseTo(11_000, 2);
+    expect(yearlyEndLump.endingBalance).toBeCloseTo(10_000, 2);
+
+    // 2. Zero real return (annualReturn === inflationRate) yields zero phantom realTotalGrowth for oneTimeBoost
+    const flatReal = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 30,
+      endAge: 31,
+      startingSum: 0,
+      contributionAmount: 0,
+      frequency: 'yearly',
+      annualReturn: 2.5,
+      inflationRate: 2.5,
+      feeRate: 0,
+      contributionTiming: 'end',
+      oneTimeBoost: 10_000,
+      oneTimeBoostDate: ''
+    });
+    expect(flatReal.realEndingBalance).toBeCloseTo(10_000, 2);
+    expect(flatReal.realTotalGrowth).toBeCloseTo(0, 2);
+
+    // 3. Exact 6-month calendar spans in date mode produce exact 6 monthly deposits (no dropped deposit or duplicate stub)
+    const janToJul = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2025-01-01',
+      endDate: '2025-07-01',
+      startingSum: 0,
+      contributionAmount: 100,
+      frequency: 'monthly',
+      annualReturn: 0,
+      feeRate: 0,
+      inflationRate: 0
+    });
+    expect(janToJul.totalPeriods).toBe(6);
+    expect(janToJul.totalInvested).toBeCloseTo(600, 2);
+
+    const marToSep = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2025-03-01',
+      endDate: '2025-09-01',
+      startingSum: 0,
+      contributionAmount: 100,
+      frequency: 'monthly',
+      annualReturn: 0,
+      feeRate: 0,
+      inflationRate: 0
+    });
+    expect(marToSep.totalPeriods).toBe(6);
+    expect(marToSep.totalInvested).toBeCloseTo(600, 2);
+
+    // 4. Compact money threshold avoids "$1000k" / "$1000M"
+    expect(wlthFormatCompactMoney(999_600, 'USD')).toBe('$1M');
+    expect(wlthFormatCompactMoney(999_600_000, 'USD')).toBe('$1B');
   });
 });

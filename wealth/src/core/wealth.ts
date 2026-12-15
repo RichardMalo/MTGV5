@@ -4,13 +4,13 @@
  */
 
 import {
-  CURRENCIES,
-  DEFAULT_AGE_MILESTONES,
-  DEFAULT_INPUTS,
-  FREQUENCIES,
-  HYSA_BENCHMARK_RATE,
+  WLTH_CURRENCIES,
+  WLTH_DEFAULT_AGE_MILESTONES,
+  WLTH_DEFAULT_INPUTS,
+  WLTH_FREQUENCIES,
+  WLTH_HYSA_BENCHMARK_RATE,
   defaultEndDate,
-  defaultStartDate
+  wlthDefaultStartDate
 } from './presets.js';
 import {
   AgeStepMilestone,
@@ -18,7 +18,7 @@ import {
   ContributionFrequency,
   CurrencyCode,
   HorizonMode,
-  Note,
+  WlthNote,
   PeriodRow,
   SimulationResult,
   TimingMode,
@@ -27,12 +27,12 @@ import {
   YearlyRow
 } from './types.js';
 
-export const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v));
+export const wlthClamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v));
 
-export const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
+export const wlthRound2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 
 /** Parses YYYY-MM-DD as a local calendar Date without UTC timezone drift. */
-export const parseDate = (iso: string | undefined, fallback?: Date): Date => {
+export const wlthParseDate = (iso: string | undefined, fallback?: Date): Date => {
   if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
     const [y, m, d] = iso.split('-').map(Number);
     if (y && m && d) {
@@ -46,7 +46,7 @@ export const parseDate = (iso: string | undefined, fallback?: Date): Date => {
 };
 
 /** Adds whole months clamping the day to the target month's end (e.g. Jan 31 + 1m -> Feb 28). */
-export const addMonthsClamped = (date: Date, months: number): Date => {
+export const wlthAddMonthsClamped = (date: Date, months: number): Date => {
   const whole = Math.trunc(months);
   const targetYear = date.getFullYear();
   const targetMonth = date.getMonth() + whole;
@@ -63,20 +63,36 @@ export const toIsoDate = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /**
- * Computes exact calendar years between two local dates.
- * Exact anniversaries (e.g. 2026-12-01 to 2073-12-01) return exact integers (47).
+ * Computes exact calendar years between two local dates (DST-safe).
+ * Exact whole-month spans (e.g. 2025-01-01 → 2025-07-01 = 6 months, or 2026-12-01 → 2073-12-01 = 47 years)
+ * return exact fractions/integers (`months / 12`) so monthly/yearly deposits never drop or duplicate stubs.
  */
 export const diffYearsExact = (start: Date, end: Date): number => {
-  if (end.getTime() <= start.getTime()) return 0;
+  const startUtc = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+  const endUtc = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
+  if (endUtc <= startUtc) return 0;
+
+  const monthDiff = (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth());
+  if (monthDiff > 0) {
+    const snapped = wlthAddMonthsClamped(start, monthDiff);
+    const snappedUtc = Date.UTC(snapped.getFullYear(), snapped.getMonth(), snapped.getDate());
+    if (snappedUtc === endUtc) {
+      return monthDiff / 12;
+    }
+  }
+
   let wholeYears = end.getFullYear() - start.getFullYear();
-  const anniv = addMonthsClamped(start, wholeYears * 12);
-  if (anniv.getTime() > end.getTime()) {
+  const anniv = wlthAddMonthsClamped(start, wholeYears * 12);
+  const annivUtc = Date.UTC(anniv.getFullYear(), anniv.getMonth(), anniv.getDate());
+  if (annivUtc > endUtc) {
     wholeYears -= 1;
   }
-  const prevAnniv = addMonthsClamped(start, wholeYears * 12);
-  const nextAnniv = addMonthsClamped(start, (wholeYears + 1) * 12);
-  const spanMs = Math.max(1, nextAnniv.getTime() - prevAnniv.getTime());
-  const remMs = Math.max(0, end.getTime() - prevAnniv.getTime());
+  const prevAnniv = wlthAddMonthsClamped(start, wholeYears * 12);
+  const nextAnniv = wlthAddMonthsClamped(start, (wholeYears + 1) * 12);
+  const prevUtc = Date.UTC(prevAnniv.getFullYear(), prevAnniv.getMonth(), prevAnniv.getDate());
+  const nextUtc = Date.UTC(nextAnniv.getFullYear(), nextAnniv.getMonth(), nextAnniv.getDate());
+  const spanMs = Math.max(1, nextUtc - prevUtc);
+  const remMs = Math.max(0, endUtc - prevUtc);
   return wholeYears + remMs / spanMs;
 };
 
@@ -103,11 +119,11 @@ export const effectivePeriodRate = (ear: number, periodsPerYear: number): number
   return Math.pow(1 + ear, 1 / periodsPerYear) - 1;
 };
 
-const VALID_CURRENCIES = new Set<CurrencyCode>(['USD', 'CAD', 'GBP', 'EUR', 'AUD']);
-const VALID_MODES = new Set<HorizonMode>(['age', 'date']);
-const VALID_FREQS = new Set<ContributionFrequency>(['weekly', 'bi-weekly', 'monthly', 'yearly']);
-const VALID_COMPOUNDING = new Set<CompoundingMethod>(['effective', 'monthly', 'quarterly', 'daily']);
-const VALID_TIMING = new Set<TimingMode>(['start', 'end']);
+const WLTH_VALID_CURRENCIES = new Set<CurrencyCode>(['USD', 'CAD', 'GBP', 'EUR', 'AUD']);
+const WLTH_VALID_MODES = new Set<HorizonMode>(['age', 'date']);
+const WLTH_VALID_FREQS = new Set<ContributionFrequency>(['weekly', 'bi-weekly', 'monthly', 'yearly']);
+const WLTH_VALID_COMPOUNDING = new Set<CompoundingMethod>(['effective', 'monthly', 'quarterly', 'daily']);
+const WLTH_VALID_TIMING = new Set<TimingMode>(['start', 'end']);
 
 const numOr = (v: unknown, fallback: number): number => {
   const n = typeof v === 'number' ? v : typeof v === 'string' ? parseFloat(v) : NaN;
@@ -117,14 +133,14 @@ const numOr = (v: unknown, fallback: number): number => {
 /** Sanitizes an array of AgeStepMilestone entries while preserving user row order for smooth typing. */
 export const sanitizeAgeMilestones = (raw: unknown): AgeStepMilestone[] => {
   if (!Array.isArray(raw)) {
-    return DEFAULT_AGE_MILESTONES.map((m) => ({ ...m }));
+    return WLTH_DEFAULT_AGE_MILESTONES.map((m) => ({ ...m }));
   }
   const cleaned: AgeStepMilestone[] = [];
   for (const item of raw.slice(0, 12)) {
     if (!item || typeof item !== 'object') continue;
     const obj = item as Partial<AgeStepMilestone>;
-    const age = clamp(Math.round(numOr(obj.age, 25) * 10) / 10, 0, 105);
-    const amount = clamp(round2(numOr(obj.amount, 0)), 0, 10_000_000);
+    const age = wlthClamp(Math.round(numOr(obj.age, 25) * 10) / 10, 0, 105);
+    const amount = wlthClamp(wlthRound2(numOr(obj.amount, 0)), 0, 10_000_000);
     cleaned.push({ age, amount });
   }
   return cleaned;
@@ -161,35 +177,35 @@ export const recurringContributionAt = (
   }
 
   if (inp.annualEscalation > 0) {
-    activeBase *= Math.pow(1 + inp.annualEscalation / 100, elapsedStart);
+    activeBase *= Math.pow(1 + inp.annualEscalation / 100, yearsSinceBase);
   }
 
   return Math.max(0, activeBase);
 };
 
 /** Sanitizes and bounds partial/untrusted inputs into a clean WealthInputs object. */
-export const sanitizeInputs = (raw: Partial<WealthInputs> = {}): WealthInputs => {
+export const wlthSanitizeInputs = (raw: Partial<WealthInputs> = {}): WealthInputs => {
   const currency: CurrencyCode =
-    raw.currency && VALID_CURRENCIES.has(raw.currency) ? raw.currency : DEFAULT_INPUTS.currency;
-  const mode: HorizonMode = raw.mode && VALID_MODES.has(raw.mode) ? raw.mode : DEFAULT_INPUTS.mode;
+    raw.currency && WLTH_VALID_CURRENCIES.has(raw.currency) ? raw.currency : WLTH_DEFAULT_INPUTS.currency;
+  const mode: HorizonMode = raw.mode && WLTH_VALID_MODES.has(raw.mode) ? raw.mode : WLTH_DEFAULT_INPUTS.mode;
   const frequency: ContributionFrequency =
-    raw.frequency && VALID_FREQS.has(raw.frequency) ? raw.frequency : DEFAULT_INPUTS.frequency;
+    raw.frequency && WLTH_VALID_FREQS.has(raw.frequency) ? raw.frequency : WLTH_DEFAULT_INPUTS.frequency;
   const compounding: CompoundingMethod =
-    raw.compounding && VALID_COMPOUNDING.has(raw.compounding) ? raw.compounding : DEFAULT_INPUTS.compounding;
+    raw.compounding && WLTH_VALID_COMPOUNDING.has(raw.compounding) ? raw.compounding : WLTH_DEFAULT_INPUTS.compounding;
   const lumpSumTiming: TimingMode =
-    raw.lumpSumTiming && VALID_TIMING.has(raw.lumpSumTiming) ? raw.lumpSumTiming : DEFAULT_INPUTS.lumpSumTiming;
+    raw.lumpSumTiming && WLTH_VALID_TIMING.has(raw.lumpSumTiming) ? raw.lumpSumTiming : WLTH_DEFAULT_INPUTS.lumpSumTiming;
   const contributionTiming: TimingMode =
-    raw.contributionTiming && VALID_TIMING.has(raw.contributionTiming)
+    raw.contributionTiming && WLTH_VALID_TIMING.has(raw.contributionTiming)
       ? raw.contributionTiming
-      : DEFAULT_INPUTS.contributionTiming;
+      : WLTH_DEFAULT_INPUTS.contributionTiming;
 
-  const startAge = clamp(Math.round(numOr(raw.startAge, DEFAULT_INPUTS.startAge) * 10) / 10, 0, 95);
-  const endAge = clamp(Math.round(numOr(raw.endAge, DEFAULT_INPUTS.endAge) * 10) / 10, 1, 110);
+  const startAge = wlthClamp(Math.round(numOr(raw.startAge, WLTH_DEFAULT_INPUTS.startAge) * 10) / 10, 0, 95);
+  const endAge = wlthClamp(Math.round(numOr(raw.endAge, WLTH_DEFAULT_INPUTS.endAge) * 10) / 10, 1, 110);
 
-  const startDateObj = parseDate(raw.startDate || defaultStartDate());
+  const startDateObj = wlthParseDate(raw.startDate || wlthDefaultStartDate());
   const startDate = toIsoDate(startDateObj);
   const fallbackEnd = defaultEndDate(Math.max(1, Math.round(endAge - startAge) || 40), startDateObj);
-  const endDateObj = parseDate(raw.endDate || fallbackEnd);
+  const endDateObj = wlthParseDate(raw.endDate || fallbackEnd);
   const endDate = toIsoDate(endDateObj);
 
   const oneTimeBoostDate =
@@ -202,25 +218,25 @@ export const sanitizeInputs = (raw: Partial<WealthInputs> = {}): WealthInputs =>
     endAge,
     startDate,
     endDate,
-    startingSum: clamp(numOr(raw.startingSum, DEFAULT_INPUTS.startingSum), 0, 1_000_000_000),
-    contributionAmount: clamp(numOr(raw.contributionAmount, DEFAULT_INPUTS.contributionAmount), 0, 10_000_000),
+    startingSum: wlthClamp(numOr(raw.startingSum, WLTH_DEFAULT_INPUTS.startingSum), 0, 1_000_000_000),
+    contributionAmount: wlthClamp(numOr(raw.contributionAmount, WLTH_DEFAULT_INPUTS.contributionAmount), 0, 10_000_000),
     frequency,
-    annualReturn: clamp(numOr(raw.annualReturn, DEFAULT_INPUTS.annualReturn), -20, 40),
-    inflationRate: clamp(numOr(raw.inflationRate, DEFAULT_INPUTS.inflationRate), 0, 15),
-    feeRate: clamp(numOr(raw.feeRate, DEFAULT_INPUTS.feeRate), 0, 5),
-    annualEscalation: clamp(numOr(raw.annualEscalation, DEFAULT_INPUTS.annualEscalation), 0, 25),
+    annualReturn: wlthClamp(numOr(raw.annualReturn, WLTH_DEFAULT_INPUTS.annualReturn), -20, 40),
+    inflationRate: wlthClamp(numOr(raw.inflationRate, WLTH_DEFAULT_INPUTS.inflationRate), 0, 15),
+    feeRate: wlthClamp(numOr(raw.feeRate, WLTH_DEFAULT_INPUTS.feeRate), 0, 5),
+    annualEscalation: wlthClamp(numOr(raw.annualEscalation, WLTH_DEFAULT_INPUTS.annualEscalation), 0, 25),
     ageStepEnabled: Boolean(raw.ageStepEnabled),
     ageStepMilestones: sanitizeAgeMilestones(raw.ageStepMilestones),
     intervalStepEnabled: Boolean(raw.intervalStepEnabled),
-    intervalStepYears: clamp(Math.round(numOr(raw.intervalStepYears, DEFAULT_INPUTS.intervalStepYears)), 1, 30),
-    intervalStepAmount: clamp(numOr(raw.intervalStepAmount, DEFAULT_INPUTS.intervalStepAmount), 0, 1_000_000),
-    annualLumpSum: clamp(numOr(raw.annualLumpSum, DEFAULT_INPUTS.annualLumpSum), 0, 10_000_000),
+    intervalStepYears: wlthClamp(Math.round(numOr(raw.intervalStepYears, WLTH_DEFAULT_INPUTS.intervalStepYears)), 1, 30),
+    intervalStepAmount: wlthClamp(numOr(raw.intervalStepAmount, WLTH_DEFAULT_INPUTS.intervalStepAmount), 0, 1_000_000),
+    annualLumpSum: wlthClamp(numOr(raw.annualLumpSum, WLTH_DEFAULT_INPUTS.annualLumpSum), 0, 10_000_000),
     lumpSumTiming,
-    oneTimeBoost: clamp(numOr(raw.oneTimeBoost, DEFAULT_INPUTS.oneTimeBoost), 0, 100_000_000),
+    oneTimeBoost: wlthClamp(numOr(raw.oneTimeBoost, WLTH_DEFAULT_INPUTS.oneTimeBoost), 0, 100_000_000),
     oneTimeBoostDate,
     compounding,
     contributionTiming,
-    safeWithdrawalRate: clamp(numOr(raw.safeWithdrawalRate, DEFAULT_INPUTS.safeWithdrawalRate), 1, 10),
+    safeWithdrawalRate: wlthClamp(numOr(raw.safeWithdrawalRate, WLTH_DEFAULT_INPUTS.safeWithdrawalRate), 1, 10),
     showRealDollars: Boolean(raw.showRealDollars)
   };
 };
@@ -233,11 +249,11 @@ export const resolveHorizon = (inp: WealthInputs): {
   horizonMonths: number;
   baseAge: number;
 } => {
-  const startDate = parseDate(inp.startDate || defaultStartDate());
+  const startDate = wlthParseDate(inp.startDate || wlthDefaultStartDate());
   if (inp.mode === 'age') {
-    const horizonYears = Math.max(0, clamp(inp.endAge - inp.startAge, 0, 90));
+    const horizonYears = Math.max(0, wlthClamp(inp.endAge - inp.startAge, 0, 90));
     const horizonMonths = Math.round(horizonYears * 12);
-    const endDate = addMonthsClamped(startDate, horizonMonths);
+    const endDate = wlthAddMonthsClamped(startDate, horizonMonths);
     return {
       startDate,
       endDate,
@@ -247,13 +263,13 @@ export const resolveHorizon = (inp: WealthInputs): {
     };
   }
 
-  const endDate = parseDate(inp.endDate || defaultEndDate(30, startDate));
+  const endDate = wlthParseDate(inp.endDate || defaultEndDate(30, startDate));
   const rawYears = diffYearsExact(startDate, endDate);
-  const horizonYears = clamp(rawYears, 0, 90);
+  const horizonYears = wlthClamp(rawYears, 0, 90);
   const horizonMonths = Math.round(horizonYears * 12);
   return {
     startDate,
-    endDate: horizonYears < rawYears ? addMonthsClamped(startDate, horizonMonths) : endDate,
+    endDate: horizonYears < rawYears ? wlthAddMonthsClamped(startDate, horizonMonths) : endDate,
     horizonYears,
     horizonMonths,
     baseAge: inp.startAge
@@ -261,11 +277,22 @@ export const resolveHorizon = (inp: WealthInputs): {
 };
 
 const dateForPeriod = (startDate: Date, frequency: ContributionFrequency, periodIndex: number, elapsedYears: number): Date => {
-  if (frequency === 'monthly') return addMonthsClamped(startDate, periodIndex);
-  if (frequency === 'yearly') return addMonthsClamped(startDate, periodIndex * 12);
-  if (frequency === 'bi-weekly') return addDays(startDate, periodIndex * 14);
-  if (frequency === 'weekly') return addDays(startDate, periodIndex * 7);
-  return addDays(startDate, Math.round(elapsedYears * 365.2425));
+  if (frequency === 'monthly') return wlthAddMonthsClamped(startDate, periodIndex);
+  if (frequency === 'yearly') return wlthAddMonthsClamped(startDate, periodIndex * 12);
+  // Align weekly (52/yr) and bi-weekly (26/yr) dates to exact calendar years so long horizons never drift 2+ months early
+  if (Math.abs(elapsedYears - Math.round(elapsedYears)) < 1e-6) {
+    return wlthAddMonthsClamped(startDate, Math.round(elapsedYears) * 12);
+  }
+  const wholeYears = Math.floor(elapsedYears);
+  const yearStart = wlthAddMonthsClamped(startDate, wholeYears * 12);
+  const nextYearStart = wlthAddMonthsClamped(startDate, (wholeYears + 1) * 12);
+  const spanDays = Math.round(
+    (Date.UTC(nextYearStart.getFullYear(), nextYearStart.getMonth(), nextYearStart.getDate()) -
+      Date.UTC(yearStart.getFullYear(), yearStart.getMonth(), yearStart.getDate())) /
+      86_400_000
+  );
+  const frac = elapsedYears - wholeYears;
+  return addDays(yearStart, Math.round(frac * spanDays));
 };
 
 /**
@@ -280,9 +307,9 @@ export const runSimulation = (
     skipFeeTwin?: boolean;
   }
 ): SimulationResult => {
-  const inp = sanitizeInputs(rawInputs);
+  const inp = wlthSanitizeInputs(rawInputs);
   const { startDate, endDate, horizonYears, horizonMonths, baseAge } = resolveHorizon(inp);
-  const freq = FREQUENCIES[inp.frequency];
+  const freq = WLTH_FREQUENCIES[inp.frequency];
   const p = freq.perYear;
 
   const nominalPct = overrides?.annualReturn ?? inp.annualReturn;
@@ -295,12 +322,16 @@ export const runSimulation = (
 
   const doublingYears = ear > 1e-6 ? Math.log(2) / Math.log(1 + ear) : Infinity;
 
+  const hasActiveAgeStep =
+    inp.ageStepEnabled &&
+    inp.ageStepMilestones.some((m) => m.amount > 0 && m.age < baseAge + horizonYears - 1e-6);
+
   const hasScheduledDeposits =
     inp.startingSum > 0 ||
     inp.contributionAmount > 0 ||
     inp.annualLumpSum > 0 ||
     inp.oneTimeBoost > 0 ||
-    (inp.ageStepEnabled && inp.ageStepMilestones.some((m) => m.amount > 0)) ||
+    hasActiveAgeStep ||
     (inp.intervalStepEnabled && inp.intervalStepAmount > 0 && horizonYears > inp.intervalStepYears);
 
   if (horizonYears <= 0 || !hasScheduledDeposits) {
@@ -341,18 +372,33 @@ export const runSimulation = (
   const hasStub = stubFraction > 1e-4;
   const totalPeriods = fullPeriods + (hasStub ? 1 : 0);
 
-  // Resolve one-time boost target period (1-based), if active and within horizon
+  // Resolve one-time boost target period (1-based) and whether it lands at start vs end of that period
   let oneTimePeriod = -1;
+  let oneTimeBoostAtStart = true;
   if (inp.oneTimeBoost > 0) {
     if (!inp.oneTimeBoostDate) {
       oneTimePeriod = 1;
+      oneTimeBoostAtStart = true;
     } else {
-      const boostDt = parseDate(inp.oneTimeBoostDate, startDate);
+      const boostDt = wlthParseDate(inp.oneTimeBoostDate, startDate);
       if (boostDt.getTime() <= startDate.getTime()) {
         oneTimePeriod = 1;
-      } else if (boostDt.getTime() <= endDate.getTime()) {
+        oneTimeBoostAtStart = true;
+      } else if (boostDt.getTime() === endDate.getTime()) {
+        oneTimePeriod = totalPeriods;
+        oneTimeBoostAtStart = false;
+      } else if (boostDt.getTime() < endDate.getTime()) {
         const boostYears = diffYearsExact(startDate, boostDt);
-        oneTimePeriod = clamp(Math.ceil(boostYears * p), 1, totalPeriods);
+        const pos = boostYears * p;
+        const idx = Math.floor(pos + 1e-9);
+        const frac = pos - idx;
+        if (frac < 0.5 && idx < totalPeriods) {
+          oneTimePeriod = wlthClamp(idx + 1, 1, totalPeriods);
+          oneTimeBoostAtStart = true;
+        } else {
+          oneTimePeriod = wlthClamp(idx + 1, 1, totalPeriods);
+          oneTimeBoostAtStart = false;
+        }
       }
     }
   }
@@ -418,43 +464,32 @@ export const runSimulation = (
     const rStep = isStub ? Math.pow(1 + ear, periodFrac / p) - 1 : periodRate;
     const rGrossStep = isStub ? Math.pow(1 + grossEar, periodFrac / p) - 1 : grossPeriodRate;
 
-    let growth: number;
-    if (inp.contributionTiming === 'start') {
-      // Contributions deposited at beginning of period earn return immediately
-      const preGrowthBal = balance + totalContrib;
-      growth = preGrowthBal * rStep;
-      balance = preGrowthBal + growth;
-      if (trackFees) {
-        const preGross = grossBalance + totalContrib;
-        grossBalance = preGross * (1 + rGrossStep);
-      }
-    } else {
-      // Contributions deposited at end of period (ordinary annuity); lumpSumTiming==='start' earns immediately
-      const startDeposits = (inp.lumpSumTiming === 'start' ? lumpContrib : 0) + boostContrib;
-      const endDeposits = totalContrib - startDeposits;
-      const preGrowthBal = balance + startDeposits;
-      growth = preGrowthBal * rStep;
-      balance = preGrowthBal + growth + endDeposits;
-      if (trackFees) {
-        const preGross = grossBalance + startDeposits;
-        grossBalance = preGross * (1 + rGrossStep) + endDeposits;
-      }
+    // Respect each deposit stream's own timing independently (regular vs yearly bonus vs dated boost)
+    const startDeposits =
+      (inp.contributionTiming === 'start' ? regularContrib : 0) +
+      (inp.lumpSumTiming === 'start' ? lumpContrib : 0) +
+      (oneTimeBoostAtStart ? boostContrib : 0);
+    const endDeposits = totalContrib - startDeposits;
+
+    const preGrowthBal = balance + startDeposits;
+    const growth = preGrowthBal * rStep;
+    balance = preGrowthBal + growth + endDeposits;
+    if (trackFees) {
+      const preGross = grossBalance + startDeposits;
+      grossBalance = preGross * (1 + rGrossStep) + endDeposits;
     }
 
     const feeGap = trackFees ? Math.max(0, grossBalance - balance) : 0;
-    const periodFeeDrag = Math.max(0, feeGap - prevFeeGap);
+    const periodFeeDrag = feeGap - prevFeeGap;
     prevFeeGap = feeGap;
 
     cumulativeContributed += totalContrib;
     cumulativeGrowth += growth;
 
     const deflator = Math.pow(1 + inflationDec, elapsedYears);
+    const startDeflator = Math.pow(1 + inflationDec, Math.max(0, elapsedYears - periodFrac / p));
     const realBalance = balance / deflator;
-    const contribDeflator =
-      inp.contributionTiming === 'start'
-        ? Math.pow(1 + inflationDec, Math.max(0, elapsedYears - periodFrac / p))
-        : deflator;
-    realCumulativeContributed += totalContrib / contribDeflator;
+    realCumulativeContributed += startDeposits / startDeflator + endDeposits / deflator;
 
     const dt = isStub ? endDate : dateForPeriod(startDate, inp.frequency, n, elapsedYears);
     const age = baseAge + elapsedYears;
@@ -557,12 +592,12 @@ export const runSimulation = (
 
 /** Full wealth analysis: user plan, 4% HYSA baseline, 0% Cash baseline, and contextual notes. */
 export const analyzeWealth = (rawInputs: Partial<WealthInputs>): WealthAnalysis => {
-  const inputs = sanitizeInputs(rawInputs);
+  const inputs = wlthSanitizeInputs(rawInputs);
   const plan = runSimulation(inputs);
-  const hysaBaseline = runSimulation(inputs, { annualReturn: HYSA_BENCHMARK_RATE, feeRate: 0, skipFeeTwin: true });
+  const hysaBaseline = runSimulation(inputs, { annualReturn: WLTH_HYSA_BENCHMARK_RATE, feeRate: 0, skipFeeTwin: true });
   const cashBaseline = runSimulation(inputs, { annualReturn: 0, feeRate: 0, skipFeeTwin: true });
 
-  const freq = FREQUENCIES[inputs.frequency];
+  const freq = WLTH_FREQUENCIES[inputs.frequency];
   const annualContribution = inputs.contributionAmount * freq.perYear;
   const monthlyEquivalent = annualContribution / 12;
   const dailyEquivalent = annualContribution / 365.25;
@@ -572,13 +607,18 @@ export const analyzeWealth = (rawInputs: Partial<WealthInputs>): WealthAnalysis 
     (inputs.ageStepEnabled && inputs.ageStepMilestones.length > 0) ||
     (inputs.intervalStepEnabled && inputs.intervalStepAmount > 0);
 
+  const baseAgeResolved = resolveHorizon(inputs).baseAge;
+  const hasActiveAgeStep =
+    inputs.ageStepEnabled &&
+    inputs.ageStepMilestones.some((m) => m.amount > 0 && m.age < baseAgeResolved + plan.horizonYears - 1e-6);
+
   const hasPlan =
     plan.horizonYears > 0 &&
     (inputs.startingSum > 0 ||
       inputs.contributionAmount > 0 ||
       inputs.annualLumpSum > 0 ||
       inputs.oneTimeBoost > 0 ||
-      (inputs.ageStepEnabled && inputs.ageStepMilestones.some((m) => m.amount > 0)) ||
+      hasActiveAgeStep ||
       (inputs.intervalStepEnabled && inputs.intervalStepAmount > 0 && plan.horizonYears > inputs.intervalStepYears));
 
   const flatBaseline = hasStepUps && hasPlan
@@ -594,7 +634,7 @@ export const analyzeWealth = (rawInputs: Partial<WealthInputs>): WealthAnalysis 
     ? recurringContributionAt(inputs, lastYearIdx, resolveHorizon(inputs).baseAge)
     : inputs.contributionAmount;
 
-  const notes: Note[] = [];
+  const notes: WlthNote[] = [];
 
   if (plan.horizonYears <= 0) {
     notes.push({
@@ -612,8 +652,8 @@ export const analyzeWealth = (rawInputs: Partial<WealthInputs>): WealthAnalysis 
   } else {
     // High-fee warning with 1-click low-cost ETF optimization
     if (inputs.feeRate >= 0.4 && plan.totalFeeDrag >= 1000) {
-      const sym = CURRENCIES[inputs.currency].symbol;
-      const dragFormatted = `${sym}${Math.round(plan.totalFeeDrag).toLocaleString('en-US')}`;
+      const cfg = WLTH_CURRENCIES[inputs.currency];
+      const dragFormatted = `${cfg.symbol}${Math.round(plan.totalFeeDrag).toLocaleString(cfg.locale)}`;
       notes.push({
         level: 'warn',
         text: `A ${inputs.feeRate.toFixed(2)}% annual fee reduces your ending portfolio by ${dragFormatted} over ${plan.horizonYears.toFixed(
@@ -644,7 +684,7 @@ export const analyzeWealth = (rawInputs: Partial<WealthInputs>): WealthAnalysis 
 
     // Out-of-range one-time boost date notice
     if (inputs.oneTimeBoost > 0 && inputs.oneTimeBoostDate) {
-      const boostDt = parseDate(inputs.oneTimeBoostDate, plan.startDate);
+      const boostDt = wlthParseDate(inputs.oneTimeBoostDate, plan.startDate);
       if (boostDt.getTime() > plan.endDate.getTime()) {
         notes.push({
           level: 'warn',
@@ -653,17 +693,20 @@ export const analyzeWealth = (rawInputs: Partial<WealthInputs>): WealthAnalysis 
       }
     }
 
-    // First $100K vs $1M acceleration insight when applicable
+    // First 100K vs 1M acceleration insight when applicable (currency-aware & only when snowball truly accelerates)
+    const sym = WLTH_CURRENCIES[inputs.currency].symbol;
     const first100k = plan.rows.find((r) => r.balance >= 100_000);
     const first1m = plan.rows.find((r) => r.balance >= 1_000_000);
     const first2m = plan.rows.find((r) => r.balance >= 2_000_000);
     if (first100k && first1m && first2m && inputs.startingSum < 50_000) {
       const t100k = first100k.elapsedYears;
       const t1mTo2m = Math.max(0.1, first2m.elapsedYears - first1m.elapsedYears);
-      notes.push({
-        level: 'info',
-        text: `Compounding snowball: your first $100k takes ${t100k.toFixed(1)} yrs, while growing from $1M to $2M takes just ${t1mTo2m.toFixed(1)} yrs.`
-      });
+      if (t1mTo2m < t100k) {
+        notes.push({
+          level: 'info',
+          text: `Compounding snowball: your first ${sym}100k takes ${t100k.toFixed(1)} yrs, while growing from ${sym}1M to ${sym}2M takes just ${t1mTo2m.toFixed(1)} yrs.`
+        });
+      }
     }
   }
 
@@ -690,54 +733,56 @@ export const analyzeWealth = (rawInputs: Partial<WealthInputs>): WealthAnalysis 
 // URL query serialization (100% client-side shareable links)
 // ---------------------------------------------------------------------------
 
-export const serializeUrlInputs = (inp: WealthInputs): string => {
+export const wlthSerializeUrlInputs = (inp: WealthInputs): string => {
   const p = new URLSearchParams();
   p.set('cur', inp.currency);
   p.set('mode', inp.mode);
   if (inp.mode === 'age') {
     p.set('age', String(inp.startAge));
     p.set('to', String(inp.endAge));
+    if (inp.oneTimeBoost > 0 && inp.oneTimeBoostDate) p.set('start', inp.startDate);
   } else {
     p.set('start', inp.startDate);
     p.set('end', inp.endDate);
+    if (inp.ageStepEnabled) p.set('age', String(inp.startAge));
   }
-  p.set('init', String(round2(inp.startingSum)));
-  p.set('contrib', String(round2(inp.contributionAmount)));
+  p.set('init', String(wlthRound2(inp.startingSum)));
+  p.set('contrib', String(wlthRound2(inp.contributionAmount)));
   p.set('freq', inp.frequency);
-  p.set('ret', String(round2(inp.annualReturn)));
-  if (Math.abs(inp.inflationRate - DEFAULT_INPUTS.inflationRate) > 1e-4) p.set('inf', String(round2(inp.inflationRate)));
-  if (Math.abs(inp.feeRate - DEFAULT_INPUTS.feeRate) > 1e-4) p.set('fee', String(round2(inp.feeRate)));
-  if (inp.annualEscalation > 0) p.set('esc', String(round2(inp.annualEscalation)));
+  p.set('ret', String(wlthRound2(inp.annualReturn)));
+  if (Math.abs(inp.inflationRate - WLTH_DEFAULT_INPUTS.inflationRate) > 1e-4) p.set('inf', String(wlthRound2(inp.inflationRate)));
+  if (Math.abs(inp.feeRate - WLTH_DEFAULT_INPUTS.feeRate) > 1e-4) p.set('fee', String(wlthRound2(inp.feeRate)));
+  if (inp.annualEscalation > 0) p.set('esc', String(wlthRound2(inp.annualEscalation)));
   if (inp.ageStepEnabled && inp.ageStepMilestones.length > 0) {
     const encoded = inp.ageStepMilestones
       .slice()
       .sort((a, b) => a.age - b.age)
-      .map((m) => `${round2(m.age)}:${round2(m.amount)}`)
+      .map((m) => `${wlthRound2(m.age)}:${wlthRound2(m.amount)}`)
       .join(',');
     p.set('ageSteps', encoded);
   }
   if (inp.intervalStepEnabled && inp.intervalStepAmount > 0) {
     p.set('stepYrs', String(inp.intervalStepYears));
-    p.set('stepAmt', String(round2(inp.intervalStepAmount)));
+    p.set('stepAmt', String(wlthRound2(inp.intervalStepAmount)));
   }
   if (inp.annualLumpSum > 0) {
-    p.set('lump', String(round2(inp.annualLumpSum)));
+    p.set('lump', String(wlthRound2(inp.annualLumpSum)));
     if (inp.lumpSumTiming !== 'end') p.set('lumpAt', inp.lumpSumTiming);
   }
   if (inp.oneTimeBoost > 0) {
-    p.set('boost', String(round2(inp.oneTimeBoost)));
+    p.set('boost', String(wlthRound2(inp.oneTimeBoost)));
     if (inp.oneTimeBoostDate) p.set('boostDate', inp.oneTimeBoostDate);
   }
   if (inp.compounding !== 'effective') p.set('comp', inp.compounding);
   if (inp.contributionTiming !== 'end') p.set('timing', inp.contributionTiming);
-  if (Math.abs(inp.safeWithdrawalRate - DEFAULT_INPUTS.safeWithdrawalRate) > 1e-4) {
-    p.set('swr', String(round2(inp.safeWithdrawalRate)));
+  if (Math.abs(inp.safeWithdrawalRate - WLTH_DEFAULT_INPUTS.safeWithdrawalRate) > 1e-4) {
+    p.set('swr', String(wlthRound2(inp.safeWithdrawalRate)));
   }
   if (inp.showRealDollars) p.set('real', '1');
   return `?${p.toString()}`;
 };
 
-export const parseUrlInputs = (search: string): Partial<WealthInputs> | null => {
+export const wlthParseUrlInputs = (search: string): Partial<WealthInputs> | null => {
   if (!search || search === '?') return null;
   const p = new URLSearchParams(search);
   const keys = ['cur', 'mode', 'age', 'to', 'start', 'end', 'init', 'contrib', 'freq', 'ret'];
@@ -745,9 +790,9 @@ export const parseUrlInputs = (search: string): Partial<WealthInputs> | null => 
 
   const out: Partial<WealthInputs> = {};
   const cur = p.get('cur');
-  if (cur && VALID_CURRENCIES.has(cur as CurrencyCode)) out.currency = cur as CurrencyCode;
+  if (cur && WLTH_VALID_CURRENCIES.has(cur as CurrencyCode)) out.currency = cur as CurrencyCode;
   const mode = p.get('mode');
-  if (mode && VALID_MODES.has(mode as HorizonMode)) out.mode = mode as HorizonMode;
+  if (mode && WLTH_VALID_MODES.has(mode as HorizonMode)) out.mode = mode as HorizonMode;
   if (p.has('age')) out.startAge = parseFloat(p.get('age')!);
   if (p.has('to')) out.endAge = parseFloat(p.get('to')!);
   if (p.has('start')) out.startDate = p.get('start')!;
@@ -755,7 +800,7 @@ export const parseUrlInputs = (search: string): Partial<WealthInputs> | null => 
   if (p.has('init')) out.startingSum = parseFloat(p.get('init')!);
   if (p.has('contrib')) out.contributionAmount = parseFloat(p.get('contrib')!);
   const freq = p.get('freq');
-  if (freq && VALID_FREQS.has(freq as ContributionFrequency)) out.frequency = freq as ContributionFrequency;
+  if (freq && WLTH_VALID_FREQS.has(freq as ContributionFrequency)) out.frequency = freq as ContributionFrequency;
   if (p.has('ret')) out.annualReturn = parseFloat(p.get('ret')!);
   if (p.has('inf')) out.inflationRate = parseFloat(p.get('inf')!);
   if (p.has('fee')) out.feeRate = parseFloat(p.get('fee')!);
@@ -787,13 +832,13 @@ export const parseUrlInputs = (search: string): Partial<WealthInputs> | null => 
   }
   if (p.has('lump')) out.annualLumpSum = parseFloat(p.get('lump')!);
   const lumpAt = p.get('lumpAt');
-  if (lumpAt && VALID_TIMING.has(lumpAt as TimingMode)) out.lumpSumTiming = lumpAt as TimingMode;
+  if (lumpAt && WLTH_VALID_TIMING.has(lumpAt as TimingMode)) out.lumpSumTiming = lumpAt as TimingMode;
   if (p.has('boost')) out.oneTimeBoost = parseFloat(p.get('boost')!);
   if (p.has('boostDate')) out.oneTimeBoostDate = p.get('boostDate')!;
   const comp = p.get('comp');
-  if (comp && VALID_COMPOUNDING.has(comp as CompoundingMethod)) out.compounding = comp as CompoundingMethod;
+  if (comp && WLTH_VALID_COMPOUNDING.has(comp as CompoundingMethod)) out.compounding = comp as CompoundingMethod;
   const timing = p.get('timing');
-  if (timing && VALID_TIMING.has(timing as TimingMode)) out.contributionTiming = timing as TimingMode;
+  if (timing && WLTH_VALID_TIMING.has(timing as TimingMode)) out.contributionTiming = timing as TimingMode;
   if (p.has('swr')) out.safeWithdrawalRate = parseFloat(p.get('swr')!);
   if (p.get('real') === '1' || p.get('real') === 'true') out.showRealDollars = true;
 

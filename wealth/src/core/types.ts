@@ -186,16 +186,16 @@ export interface SimulationResult {
   realMonthlySafeWithdrawal: number; // today's dollars / 12
 }
 
-export interface NoteAction {
+export interface WlthNoteAction {
   label: string;
   patch: Partial<WealthInputs>;
   toast: string;
 }
 
-export interface Note {
+export interface WlthNote {
   level: 'info' | 'warn' | 'error';
   text: string;
-  action?: NoteAction;
+  action?: WlthNoteAction;
 }
 
 export interface WealthAnalysis {
@@ -225,5 +225,5 @@ export interface WealthAnalysis {
   dailyEquivalent: number;
   /** Whether the user has meaningful capital / horizon to chart */
   hasPlan: boolean;
-  notes: Note[];
+  notes: WlthNote[];
 }

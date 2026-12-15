@@ -9,31 +9,31 @@ import {
   effectiveAnnualRate,
   equivalentPreTaxRange,
   isLumpSumPeriod,
-  parseUrlInputs,
+  mtgParseUrlInputs,
   paymentDate,
   periodicRate,
-  sanitizeInputs,
-  serializeUrlInputs,
+  mtgSanitizeInputs,
+  mtgSerializeUrlInputs,
   simulateScheduleSummary
 } from '../src/core/mortgage';
-import { DEFAULT_INPUTS, detectCountry } from '../src/core/regions';
+import { MTG_DEFAULT_INPUTS, detectCountry } from '../src/core/regions';
 import {
-  buildCsvFilename,
-  buildExecutiveSummary,
-  buildScheduleCsv,
-  formatCurrencyInput,
-  formatDuration,
-  formatLiveCurrencyInput,
-  formatMoney,
-  formatMonthYear,
+  mtgBuildCsvFilename,
+  mtgBuildExecutiveSummary,
+  mtgBuildScheduleCsv,
+  mtgFormatCurrencyInput,
+  mtgFormatDuration,
+  mtgFormatLiveCurrencyInput,
+  mtgFormatMoney,
+  mtgFormatMonthYear,
   formatShortDate,
-  formatSignedMoney,
-  parseCurrencyInput
+  mtgFormatSignedMoney,
+  mtgParseCurrencyInput
 } from '../src/core/format';
 import { MortgageInputs } from '../src/core/types';
 
 const base = (patch: Partial<MortgageInputs> = {}): MortgageInputs => ({
-  ...DEFAULT_INPUTS,
+  ...MTG_DEFAULT_INPUTS,
   amortizationYears: 25,
   startDate: '2026-01-01',
   ...patch
@@ -238,7 +238,8 @@ describe('paying it off faster', () => {
     expect(zeroRateStart.plan.totalPaid).toBe(12_000);
     expect(zeroRateEnd.plan.numPayments).toBe(12);
 
-    // US PMI cancels right after Payment #1 when beginning-of-year lump sum drops LTV <= 78%
+    // US PMI: borrower-requested 80% LTV removal accelerates right after Payment #1 on a beginning-of-year lump sum,
+    // while HPA automatic 78% LTV termination follows the original schedule capped at early payoff.
     const pmiStart = analyzeMortgage(
       base({
         country: 'US',
@@ -264,7 +265,8 @@ describe('paying it off faster', () => {
       })
     );
     expect(pmiStart.insurance.pmiTotal).toBeLessThan(pmiEnd.insurance.pmiTotal);
-    expect(pmiStart.insurance.pmiEndDate).toEqual(pmiStart.plan.rows[1]!.date);
+    expect(pmiStart.insurance.pmiRequestDate).toEqual(pmiStart.plan.rows[1]!.date);
+    expect(pmiStart.insurance.pmiEndDate).toEqual(pmiStart.plan.payoffDate);
   });
 
   it('applies extra monthly payments at beginning vs end of month with exact accounting and parity with simulateScheduleSummary', () => {
@@ -475,7 +477,7 @@ describe('payment increase prepayment privilege (TD Payment Increase / RBC Doubl
   });
 
   it('sanitizes payment increase inputs', () => {
-    const s = sanitizeInputs({ paymentIncreaseEnabled: true as never, customPayment: -50 });
+    const s = mtgSanitizeInputs({ paymentIncreaseEnabled: true as never, customPayment: -50 });
     expect(s.paymentIncreaseEnabled).toBe(true);
     expect(s.customPayment).toBe(0);
   });
@@ -581,10 +583,10 @@ describe('housing costs', () => {
 
   it('formats money and dates consistently using cached Intl formatters', () => {
     const d = new Date(2026, 10, 15);
-    expect(formatMoney(1234.56, 'CA', false)).toContain('1,235');
-    expect(formatMoney(1234.56, 'CA', true)).toContain('1,234.56');
-    expect(formatMonthYear(d, 'US')).toContain('2026');
-    expect(formatMonthYear(null, 'US')).toBe('—');
+    expect(mtgFormatMoney(1234.56, 'CA', false)).toContain('1,235');
+    expect(mtgFormatMoney(1234.56, 'CA', true)).toContain('1,234.56');
+    expect(mtgFormatMonthYear(d, 'US')).toContain('2026');
+    expect(mtgFormatMonthYear(null, 'US')).toBe('—');
     expect(formatShortDate(d, 'CA', false)).toContain('Nov');
     expect(formatShortDate(d, 'CA', true)).toContain('15');
   });
@@ -592,7 +594,7 @@ describe('housing costs', () => {
 
 describe('inputs and dates', () => {
   it('sanitizes bad values and invalid calendar dates', () => {
-    const s = sanitizeInputs({
+    const s = mtgSanitizeInputs({
       homePrice: -5,
       downPayment: 1e12,
       annualRate: NaN,
@@ -602,23 +604,23 @@ describe('inputs and dates', () => {
     });
     expect(s.homePrice).toBe(0);
     expect(s.downPayment).toBe(0);
-    expect(s.annualRate).toBe(DEFAULT_INPUTS.annualRate);
+    expect(s.annualRate).toBe(MTG_DEFAULT_INPUTS.annualRate);
     expect(s.amortizationYears).toBe(40);
     expect(s.frequency).toBe('monthly');
-    expect(s.startDate).toBe(DEFAULT_INPUTS.startDate);
+    expect(s.startDate).toBe(MTG_DEFAULT_INPUTS.startDate);
     expect(s.extraMonthlyTiming).toBe('end');
-    expect(sanitizeInputs({ extraMonthlyTiming: 'start' }).extraMonthlyTiming).toBe('start');
-    expect(sanitizeInputs({ extraMonthlyTiming: 'middle' as never }).extraMonthlyTiming).toBe('end');
+    expect(mtgSanitizeInputs({ extraMonthlyTiming: 'start' }).extraMonthlyTiming).toBe('start');
+    expect(mtgSanitizeInputs({ extraMonthlyTiming: 'middle' as never }).extraMonthlyTiming).toBe('end');
     expect(s.lumpSumTiming).toBe('end');
-    expect(sanitizeInputs({ lumpSumTiming: 'start' }).lumpSumTiming).toBe('start');
-    expect(sanitizeInputs({ lumpSumTiming: 'middle' as never }).lumpSumTiming).toBe('end');
+    expect(mtgSanitizeInputs({ lumpSumTiming: 'start' }).lumpSumTiming).toBe('start');
+    expect(mtgSanitizeInputs({ lumpSumTiming: 'middle' as never }).lumpSumTiming).toBe('end');
 
     // Canada defaults to 25-year amortization for both purchase ("Buying a home") and existing ("I have a mortgage")
-    expect(DEFAULT_INPUTS.amortizationYears).toBe(25);
-    expect(sanitizeInputs({ country: 'CA', mode: 'purchase' }).amortizationYears).toBe(25);
-    expect(sanitizeInputs({ country: 'CA', mode: 'existing' }).amortizationYears).toBe(25);
-    expect(sanitizeInputs({ country: 'US' }).amortizationYears).toBe(30);
-    expect(sanitizeInputs({ country: 'AU' }).amortizationYears).toBe(30);
+    expect(MTG_DEFAULT_INPUTS.amortizationYears).toBe(25);
+    expect(mtgSanitizeInputs({ country: 'CA', mode: 'purchase' }).amortizationYears).toBe(25);
+    expect(mtgSanitizeInputs({ country: 'CA', mode: 'existing' }).amortizationYears).toBe(25);
+    expect(mtgSanitizeInputs({ country: 'US' }).amortizationYears).toBe(30);
+    expect(mtgSanitizeInputs({ country: 'AU' }).amortizationYears).toBe(30);
   });
 
   it('clamps month-end dates instead of overflowing', () => {
@@ -697,14 +699,14 @@ describe('inputs and dates', () => {
   });
 
   it('supports decimal amortization years (e.g. 12.5 years)', () => {
-    const s = sanitizeInputs({ amortizationYears: 12.5 });
+    const s = mtgSanitizeInputs({ amortizationYears: 12.5 });
     expect(s.amortizationYears).toBe(12.5);
     const a = analyzeMortgage(base({ amortizationYears: 12.5 }));
     expect(a.plan.numPayments).toBe(150);
   });
 
   it('rejects Object.prototype keys for country and frequency', () => {
-    const s = sanitizeInputs({
+    const s = mtgSanitizeInputs({
       country: 'toString' as never,
       frequency: 'constructor' as never
     });
@@ -713,8 +715,8 @@ describe('inputs and dates', () => {
   });
 
   it('round-trips URL query parameters and clamps customPayment to [basePayment, maxPayment]', () => {
-    expect(parseUrlInputs('')).toBeNull();
-    expect(parseUrlInputs('?foo=bar')).toBeNull();
+    expect(mtgParseUrlInputs('')).toBeNull();
+    expect(mtgParseUrlInputs('?foo=bar')).toBeNull();
 
     const raw = base({
       country: 'US',
@@ -735,8 +737,8 @@ describe('inputs and dates', () => {
       feesMonthly: 200
     });
 
-    const params = serializeUrlInputs(raw);
-    const parsed = parseUrlInputs(params.toString());
+    const params = mtgSerializeUrlInputs(raw);
+    const parsed = mtgParseUrlInputs(params.toString());
     expect(parsed).not.toBeNull();
 
     const expectedAnalysis = analyzeMortgage(raw);
@@ -761,22 +763,22 @@ describe('inputs and dates', () => {
     expect(params.get('lumpTiming')).toBe('start');
 
     // End-of-month / end-of-year (defaults) omit timing params and round-trip to 'end'
-    const endParams = serializeUrlInputs(
+    const endParams = mtgSerializeUrlInputs(
       base({ extraMonthly: 250, extraMonthlyTiming: 'end', annualLumpSum: 5000, lumpSumTiming: 'end' })
     );
     expect(endParams.has('extraTiming')).toBe(false);
     expect(endParams.has('lumpTiming')).toBe(false);
-    expect(sanitizeInputs(parseUrlInputs(endParams.toString())!).extraMonthlyTiming).toBe('end');
-    expect(sanitizeInputs(parseUrlInputs(endParams.toString())!).lumpSumTiming).toBe('end');
+    expect(mtgSanitizeInputs(mtgParseUrlInputs(endParams.toString())!).extraMonthlyTiming).toBe('end');
+    expect(mtgSanitizeInputs(mtgParseUrlInputs(endParams.toString())!).lumpSumTiming).toBe('end');
 
     // Existing mode URL serialization
-    const existingParams = serializeUrlInputs(
+    const existingParams = mtgSerializeUrlInputs(
       base({ mode: 'existing', currentBalance: 315_000, annualRate: 4.5, amortizationYears: 15 })
     );
     expect(existingParams.get('mode')).toBe('existing');
     expect(existingParams.get('balance')).toBe('315000');
     expect(existingParams.has('price')).toBe(false);
-    const parsedExisting = parseUrlInputs(existingParams.toString());
+    const parsedExisting = mtgParseUrlInputs(existingParams.toString());
     expect(parsedExisting?.mode).toBe('existing');
     expect(parsedExisting?.currentBalance).toBe(315_000);
   });
@@ -845,9 +847,9 @@ describe('inputs and dates', () => {
   });
 
   it('ignores non-positive or invalid custom URL parameters and rounds purchase loanAmount to cents', () => {
-    const parsedZero = parseUrlInputs('?price=500000&down=100000&custom=0');
+    const parsedZero = mtgParseUrlInputs('?price=500000&down=100000&custom=0');
     expect(parsedZero?.paymentIncreaseEnabled).toBeUndefined();
-    const parsedBad = parseUrlInputs('?price=500000&down=100000&custom=abc');
+    const parsedBad = mtgParseUrlInputs('?price=500000&down=100000&custom=abc');
     expect(parsedBad?.paymentIncreaseEnabled).toBeUndefined();
 
     const frac = analyzeMortgage(base({ homePrice: 500_000.123, downPayment: 100_000.456 }));
@@ -995,38 +997,38 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
   });
 
   it('formats and parses comma-formatted currency inputs with caret preservation', () => {
-    expect(parseCurrencyInput('770,000')).toBe(770_000);
-    expect(parseCurrencyInput('$1,250,500.75')).toBe(1_250_500.75);
-    expect(formatCurrencyInput(770_000)).toBe('770,000');
-    expect(formatCurrencyInput(3287.45, 2)).toBe('3,287.45');
+    expect(mtgParseCurrencyInput('770,000')).toBe(770_000);
+    expect(mtgParseCurrencyInput('$1,250,500.75')).toBe(1_250_500.75);
+    expect(mtgFormatCurrencyInput(770_000)).toBe('770,000');
+    expect(mtgFormatCurrencyInput(3287.45, 2)).toBe('3,287.45');
 
-    const live1 = formatLiveCurrencyInput('770000', 6);
+    const live1 = mtgFormatLiveCurrencyInput('770000', 6);
     expect(live1.value).toBe('770,000');
     expect(live1.caret).toBe(7);
 
     // Caret in middle of number stays aligned after comma insertion
-    const live2 = formatLiveCurrencyInput('154000', 3);
+    const live2 = mtgFormatLiveCurrencyInput('154000', 3);
     expect(live2.value).toBe('154,000');
     expect(live2.caret).toBe(3);
 
     // Preserves trailing decimal while typing
-    const live3 = formatLiveCurrencyInput('3287.', 5);
+    const live3 = mtgFormatLiveCurrencyInput('3287.', 5);
     expect(live3.value).toBe('3,287.');
     expect(live3.caret).toBe(6);
   });
 
   it('exports richer CSV with cumulative columns, descriptive filename, and executive summary brief', () => {
     const a = analyzeMortgage(base({ country: 'CA', homePrice: 770_000, downPayment: 154_000, annualRate: 5 }));
-    expect(buildCsvFilename(a)).toBe('truemortgagemath-CA-616k-5pct.csv');
+    expect(mtgBuildCsvFilename(a)).toBe('truemortgagemath-CA-616k-5pct.csv');
 
-    const csv = buildScheduleCsv(a);
+    const csv = mtgBuildScheduleCsv(a);
     const lines = csv.split('\n');
     expect(lines[0]).toContain('Cumulative Interest,Cumulative Principal / Equity');
     const lastCols = lines.at(-1)!.split(',');
     expect(parseFloat(lastCols[7]!)).toBeCloseTo(a.plan.totalInterest, 1);
     expect(parseFloat(lastCols[8]!)).toBeCloseTo(a.loanAmount, 1);
 
-    const brief = buildExecutiveSummary(a);
+    const brief = mtgBuildExecutiveSummary(a);
     expect(brief).toContain('True Mortgage Math — Executive Summary (Canada)');
     expect(brief).toContain('$616,000');
     expect(brief).toContain('repaid per');
@@ -1040,14 +1042,14 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
       oneTimeLumpSumDate: '2026-06-01',
       offsetBalance: 45_000
     });
-    const params = serializeUrlInputs(raw);
+    const params = mtgSerializeUrlInputs(raw);
     expect(params.get('term')).toBe('3');
     expect(params.get('once')).toBe('25000');
     expect(params.get('onceDate')).toBe('2026-06-01');
     expect(params.get('offset')).toBe('45000');
 
-    const parsed = parseUrlInputs(params.toString());
-    const sanitized = sanitizeInputs(parsed!);
+    const parsed = mtgParseUrlInputs(params.toString());
+    const sanitized = mtgSanitizeInputs(parsed!);
     expect(sanitized.termYears).toBe(3);
     expect(sanitized.oneTimeLumpSum).toBe(25_000);
     expect(sanitized.oneTimeLumpSumDate).toBe('2026-06-01');
@@ -1110,21 +1112,21 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
   });
 
   it('eliminates negative zero, guards invalid dates/durations, and keeps leading-decimal & zero-decimal caret formatting exact', () => {
-    expect(formatMoney(-0, 'CA')).toBe('$0');
-    expect(formatMoney(-0.4, 'US', false)).toBe('$0');
-    expect(formatMoney(-0.004, 'US', true)).toBe('$0.00');
-    expect(formatMoney(-0.4, 'UK', false)).toBe('£0');
-    expect(formatSignedMoney(-0.4, 'CA', false, '/mo')).toBe('+$0/mo');
-    expect(formatSignedMoney(-Infinity, 'US')).toBe('+$0');
-    expect(formatDuration(NaN)).toBe('0 mos');
-    expect(formatDuration(Infinity)).toBe('0 mos');
-    expect(formatMonthYear(new Date('invalid'), 'CA')).toBe('—');
+    expect(mtgFormatMoney(-0, 'CA')).toBe('$0');
+    expect(mtgFormatMoney(-0.4, 'US', false)).toBe('$0');
+    expect(mtgFormatMoney(-0.004, 'US', true)).toBe('$0.00');
+    expect(mtgFormatMoney(-0.4, 'UK', false)).toBe('£0');
+    expect(mtgFormatSignedMoney(-0.4, 'CA', false, '/mo')).toBe('+$0/mo');
+    expect(mtgFormatSignedMoney(-Infinity, 'US')).toBe('+$0');
+    expect(mtgFormatDuration(NaN)).toBe('0 mos');
+    expect(mtgFormatDuration(Infinity)).toBe('0 mos');
+    expect(mtgFormatMonthYear(new Date('invalid'), 'CA')).toBe('—');
     expect(formatShortDate(new Date('invalid'), 'CA')).toBe('—');
 
-    expect(formatLiveCurrencyInput('.', 1, 2)).toEqual({ value: '0.', caret: 2 });
-    expect(formatLiveCurrencyInput('.5', 2, 2)).toEqual({ value: '0.5', caret: 3 });
-    expect(formatLiveCurrencyInput('.5', 1, 2)).toEqual({ value: '0.5', caret: 2 });
-    expect(formatLiveCurrencyInput('1234.5', 6, 0)).toEqual({ value: '1,234', caret: 5 });
+    expect(mtgFormatLiveCurrencyInput('.', 1, 2)).toEqual({ value: '0.', caret: 2 });
+    expect(mtgFormatLiveCurrencyInput('.5', 2, 2)).toEqual({ value: '0.5', caret: 3 });
+    expect(mtgFormatLiveCurrencyInput('.5', 1, 2)).toEqual({ value: '0.5', caret: 2 });
+    expect(mtgFormatLiveCurrencyInput('1234.5', 6, 0)).toEqual({ value: '1,234', caret: 5 });
   });
 
   it('applies multiple scheduled lump sums across dates, sums same-period entries, and matches simulateScheduleSummary', () => {
@@ -1232,18 +1234,18 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     expect(sameYear.notes.some((n) => n.level === 'warn' && n.text.includes('Year-2 lump sums'))).toBe(true);
 
     // URL round-trip with multiple scheduled lump sums
-    const params = serializeUrlInputs(diffYears.inputs);
+    const params = mtgSerializeUrlInputs(diffYears.inputs);
     expect(params.get('once')).toBe('80000');
     expect(params.get('onceDate')).toBe('2027-07-01');
     expect(params.get('lumps')).toBe('80000_2029-07-01');
 
-    const hydrated = sanitizeInputs(parseUrlInputs(params.toString())!);
+    const hydrated = mtgSanitizeInputs(mtgParseUrlInputs(params.toString())!);
     expect(hydrated.oneTimeLumpSum).toBe(80_000);
     expect(hydrated.oneTimeLumpSumDate).toBe('2027-07-01');
     expect(hydrated.additionalLumpSums).toEqual([{ amount: 80_000, date: '2029-07-01' }]);
 
     // Executive summary reflects plural "Lump Sums"
-    const brief = buildExecutiveSummary(diffYears);
+    const brief = mtgBuildExecutiveSummary(diffYears);
     expect(brief).toContain('Lump Sums: $80,000 (2027-07-01), $80,000 (2029-07-01)');
   });
 
@@ -1274,7 +1276,7 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
   });
 
   it('supports New Zealand defaults, offset accounts, >80% LVR Low Equity Margin & cliff nudge, 5% cap, and URL round-trip', () => {
-    const defaults = sanitizeInputs({ country: 'NZ' });
+    const defaults = mtgSanitizeInputs({ country: 'NZ' });
     expect(defaults.country).toBe('NZ');
     expect(defaults.amortizationYears).toBe(30);
     expect(defaults.termYears).toBe(2);
@@ -1288,12 +1290,12 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     expect(nzOffset.interestSaved).toBeGreaterThan(50_000);
     expect(nzOffset.plan.numPayments).toBeLessThan(nzBase.plan.numPayments);
     expect(nzOffset.notes.some((n) => n.text.includes('Offset account active'))).toBe(true);
-    expect(buildExecutiveSummary(nzOffset)).toContain('Offset Account: $60,000');
+    expect(mtgBuildExecutiveSummary(nzOffset)).toContain('Offset Account: $60,000');
 
-    const params = serializeUrlInputs(nzOffset.inputs);
+    const params = mtgSerializeUrlInputs(nzOffset.inputs);
     expect(params.get('country')).toBe('NZ');
     expect(params.get('offset')).toBe('60000');
-    const hydrated = sanitizeInputs(parseUrlInputs(params.toString())!);
+    const hydrated = mtgSanitizeInputs(mtgParseUrlInputs(params.toString())!);
     expect(hydrated.country).toBe('NZ');
     expect(hydrated.offsetBalance).toBe(60_000);
     expect(hydrated.termYears).toBe(2);

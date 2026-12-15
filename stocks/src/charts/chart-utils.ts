@@ -3,13 +3,13 @@
  * Harmonized 1:1 with the MTG5 / TrueWealth 5-Scale Atelier Luminance Palette.
  */
 
-import type { ThemeLevel } from '../core/types.js';
+import type { StkThemeLevel } from '../core/types.js';
 
-export const FONT_STACK = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif';
-export const font = (size: number, weight: number | string = 400) => `${weight} ${size}px ${FONT_STACK}`;
+export const STK_FONT_STACK = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif';
+export const stkFont = (size: number, weight: number | string = 400) => `${weight} ${size}px ${STK_FONT_STACK}`;
 
-export interface ChartThemeColors {
-  level: ThemeLevel;
+export interface StkChartThemeColors {
+  level: StkThemeLevel;
   isDark: boolean;
   textColor: string;
   mutedColor: string;
@@ -30,7 +30,7 @@ export interface ChartThemeColors {
   prevCloseColor: string;
 }
 
-const THEME_PALETTES: Record<ThemeLevel, ChartThemeColors> = {
+const STK_THEME_PALETTES: Record<StkThemeLevel, StkChartThemeColors> = {
   1: {
     level: 1,
     isDark: false,
@@ -138,18 +138,18 @@ const THEME_PALETTES: Record<ThemeLevel, ChartThemeColors> = {
   }
 };
 
-export function getActiveThemeLevel(): ThemeLevel {
+export function stkGetActiveThemeLevel(): StkThemeLevel {
   if (typeof document === 'undefined') return 2;
   const raw = document.documentElement.getAttribute('data-theme-level');
   if (raw === '1' || raw === '2' || raw === '3' || raw === '4' || raw === '5') {
-    return Number(raw) as ThemeLevel;
+    return Number(raw) as StkThemeLevel;
   }
   const attr = document.documentElement.getAttribute('data-theme');
   return attr === 'dark' ? 5 : 2;
 }
 
-export function getChartColors(): ChartThemeColors {
-  return THEME_PALETTES[getActiveThemeLevel()];
+export function getChartColors(): StkChartThemeColors {
+  return STK_THEME_PALETTES[stkGetActiveThemeLevel()];
 }
 
 export function niceTicks(minVal: number, maxVal: number, targetCount = 5): number[] {

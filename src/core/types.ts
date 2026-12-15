@@ -116,16 +116,16 @@ export interface YearRow {
 
 export type NoteLevel = 'info' | 'warn' | 'error';
 
-export interface NoteAction {
+export interface MtgNoteAction {
   label: string;
   patch: Partial<MortgageInputs>;
   toastMessage?: string;
 }
 
-export interface Note {
+export interface MtgNote {
   level: NoteLevel;
   text: string;
-  action?: NoteAction;
+  action?: MtgNoteAction;
 }
 
 export interface MortgageInsurance {
@@ -171,7 +171,7 @@ export interface Analysis {
   /** Monthly housing cost: effective payment + extraMonthly + tax + insurance + fees + PMI (excludes lump sums). */
   monthlyHousingCost: number;
   years: YearRow[];
-  notes: Note[];
+  notes: MtgNote[];
   /** Base contractual payment before any prepayment increase */
   basePayment: number;
   /** Maximum payment allowed under the privilege (2× basePayment) */
@@ -181,6 +181,8 @@ export interface Analysis {
 }
 
 export interface ComparisonDelta {
+  /** True when both plans share the same currency code (false suppresses raw monetary subtraction). */
+  sameCurrency: boolean;
   /** Difference in monthly-equivalent mortgage payment (current − pinned). */
   monthlyPaymentDelta: number;
   /** Difference in total monthly housing cost (current − pinned). */

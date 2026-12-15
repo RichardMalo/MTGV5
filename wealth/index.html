@@ -19,28 +19,34 @@
     <link rel="manifest" href="/wealth/manifest.json" />
     <script>
       (function () {
-        var t = null;
+        var wlthStoredTheme = null;
         try {
-          t = localStorage.getItem('truemortgage:theme') || localStorage.getItem('truewealth:theme');
-        } catch (e) {}
-        var lvl = null;
-        if (t === '1' || t === '2' || t === '3' || t === '4' || t === '5') {
-          lvl = t;
-        } else if (t === 'dark') {
-          lvl = '5';
-        } else if (t === 'light') {
-          lvl = '2';
+          wlthStoredTheme = localStorage.getItem('atelier:theme') || localStorage.getItem('truewealth:theme');
+        } catch (wlthErr) {}
+        var wlthThemeLevel = null;
+        if (
+          wlthStoredTheme === '1' ||
+          wlthStoredTheme === '2' ||
+          wlthStoredTheme === '3' ||
+          wlthStoredTheme === '4' ||
+          wlthStoredTheme === '5'
+        ) {
+          wlthThemeLevel = wlthStoredTheme;
+        } else if (wlthStoredTheme === 'dark') {
+          wlthThemeLevel = '5';
+        } else if (wlthStoredTheme === 'light') {
+          wlthThemeLevel = '2';
         } else {
-          var prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          lvl = prefersDark ? '5' : '2';
+          var wlthPrefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          wlthThemeLevel = wlthPrefersDark ? '5' : '2';
         }
-        document.documentElement.setAttribute('data-theme-level', lvl);
-        document.documentElement.setAttribute('data-theme', Number(lvl) >= 4 ? 'dark' : 'light');
-        var layout = null;
+        document.documentElement.setAttribute('data-theme-level', wlthThemeLevel);
+        document.documentElement.setAttribute('data-theme', Number(wlthThemeLevel) >= 4 ? 'dark' : 'light');
+        var wlthStoredLayout = null;
         try {
-          layout = localStorage.getItem('truemortgage:layout');
-        } catch (e) {}
-        if (layout === 'wide') {
+          wlthStoredLayout = localStorage.getItem('atelier:layout') || localStorage.getItem('truewealth:layout');
+        } catch (wlthErr) {}
+        if (wlthStoredLayout === 'wide') {
           document.documentElement.setAttribute('data-layout', 'wide');
         }
       })();

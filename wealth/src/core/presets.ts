@@ -15,7 +15,7 @@ import {
   WealthInputs
 } from './types.js';
 
-export const CURRENCIES: Record<CurrencyCode, CurrencyConfig> = {
+export const WLTH_CURRENCIES: Record<CurrencyCode, CurrencyConfig> = {
   USD: { code: 'USD', name: 'US Dollar ($)', locale: 'en-US', symbol: '$' },
   CAD: { code: 'CAD', name: 'Canadian Dollar ($)', locale: 'en-CA', symbol: '$' },
   GBP: { code: 'GBP', name: 'British Pound (£)', locale: 'en-GB', symbol: '£' },
@@ -23,7 +23,7 @@ export const CURRENCIES: Record<CurrencyCode, CurrencyConfig> = {
   AUD: { code: 'AUD', name: 'Australian Dollar ($)', locale: 'en-AU', symbol: '$' }
 };
 
-export const FREQUENCIES: Record<ContributionFrequency, FrequencyConfig> = {
+export const WLTH_FREQUENCIES: Record<ContributionFrequency, FrequencyConfig> = {
   weekly: {
     id: 'weekly',
     label: 'Weekly',
@@ -66,7 +66,7 @@ export const FREQUENCIES: Record<ContributionFrequency, FrequencyConfig> = {
   }
 };
 
-export const MARKET_BENCHMARKS: MarketBenchmark[] = [
+export const WLTH_MARKET_BENCHMARKS: MarketBenchmark[] = [
   {
     id: 'sp500',
     label: 'S&P 500 Historical',
@@ -108,7 +108,7 @@ export const MARKET_BENCHMARKS: MarketBenchmark[] = [
  * Historical S&P 500 annual total returns (%) including reinvested dividends, 1928–2024.
  * Source: NYU Stern / Aswath Damodaran & S&P Dow Jones Indices historical series (97 calendar years).
  */
-export const SP500_HISTORICAL_RETURNS: ReadonlyArray<{ year: number; totalReturnPct: number }> = [
+export const WLTH_SP500_HISTORICAL_RETURNS: ReadonlyArray<{ year: number; totalReturnPct: number }> = [
   { year: 1928, totalReturnPct: 43.81 },
   { year: 1929, totalReturnPct: -8.30 },
   { year: 1930, totalReturnPct: -25.12 },
@@ -208,10 +208,10 @@ export const SP500_HISTORICAL_RETURNS: ReadonlyArray<{ year: number; totalReturn
   { year: 2024, totalReturnPct: 24.88 }
 ];
 
-export const HYSA_BENCHMARK_RATE = 4.0;
+export const WLTH_HYSA_BENCHMARK_RATE = 4.0;
 
 /** Default Age Step-Up milestones & intuitive presets scaled cleanly per contribution frequency. */
-export const AGE_STEP_PRESETS_BY_FREQ: Record<ContributionFrequency, AgeStepPreset[]> = {
+export const WLTH_AGE_STEP_PRESETS_BY_FREQ: Record<ContributionFrequency, AgeStepPreset[]> = {
   monthly: [
     {
       id: 'career',
@@ -350,7 +350,7 @@ export const AGE_STEP_PRESETS_BY_FREQ: Record<ContributionFrequency, AgeStepPres
   ]
 };
 
-export const INTERVAL_STEP_PRESETS_BY_FREQ: Record<ContributionFrequency, IntervalStepPreset[]> = {
+export const WLTH_INTERVAL_STEP_PRESETS_BY_FREQ: Record<ContributionFrequency, IntervalStepPreset[]> = {
   monthly: [
     { id: 'yr1', label: '+$25 / 1y', everyYears: 1, amount: 25 },
     { id: 'yr2', label: '+$50 / 2y', everyYears: 2, amount: 50 },
@@ -373,18 +373,18 @@ export const INTERVAL_STEP_PRESETS_BY_FREQ: Record<ContributionFrequency, Interv
   ]
 };
 
-export const INTERVAL_AMOUNT_PILLS_BY_FREQ: Record<ContributionFrequency, number[]> = {
+export const WLTH_INTERVAL_AMOUNT_PILLS_BY_FREQ: Record<ContributionFrequency, number[]> = {
   monthly: [25, 50, 100, 250],
   weekly: [10, 25, 50, 100],
   'bi-weekly': [20, 50, 100, 200],
   yearly: [500, 1000, 2500, 5000]
 };
 
-export const DEFAULT_AGE_MILESTONES: AgeStepMilestone[] = AGE_STEP_PRESETS_BY_FREQ.monthly[0]!.milestones.map((m) => ({
+export const WLTH_DEFAULT_AGE_MILESTONES: AgeStepMilestone[] = WLTH_AGE_STEP_PRESETS_BY_FREQ.monthly[0]!.milestones.map((m) => ({
   ...m
 }));
 
-export const defaultStartDate = (now = new Date()): string => {
+export const wlthDefaultStartDate = (now = new Date()): string => {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   return `${y}-${m}-01`;
@@ -396,12 +396,12 @@ export const defaultEndDate = (yearsAhead = 47, now = new Date()): string => {
   return `${y}-${m}-01`;
 };
 
-export const DEFAULT_INPUTS: WealthInputs = {
+export const WLTH_DEFAULT_INPUTS: WealthInputs = {
   currency: 'USD',
   mode: 'age',
   startAge: 18,
   endAge: 65,
-  startDate: defaultStartDate(),
+  startDate: wlthDefaultStartDate(),
   endDate: defaultEndDate(47),
   startingSum: 1000,
   contributionAmount: 250,
@@ -411,7 +411,7 @@ export const DEFAULT_INPUTS: WealthInputs = {
   feeRate: 0.03,
   annualEscalation: 0,
   ageStepEnabled: false,
-  ageStepMilestones: DEFAULT_AGE_MILESTONES.map((m) => ({ ...m })),
+  ageStepMilestones: WLTH_DEFAULT_AGE_MILESTONES.map((m) => ({ ...m })),
   intervalStepEnabled: false,
   intervalStepYears: 2,
   intervalStepAmount: 50,

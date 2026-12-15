@@ -1,22 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_INPUTS } from '../../wealth/src/core/presets.js';
+import { WLTH_DEFAULT_INPUTS } from '../../wealth/src/core/presets.js';
 import { analyzeWealth, runSimulation } from '../../wealth/src/core/wealth.js';
 import {
-  buildMilestones,
+  wlthBuildMilestones,
   comparePlans,
   contributionSweep,
-  costOfWaiting,
+  wlthCostOfWaiting,
   marketScenariosAnalysis,
   solveContributionForGoal,
-  strategyLeaderboard,
+  wlthStrategyLeaderboard,
   tippingPointAnalysis
 } from '../../wealth/src/core/scenarios.js';
 
 describe('TrueWealth Scenarios, Milestones & Analytical Solvers', () => {
-  const defaultAnalysis = analyzeWealth(DEFAULT_INPUTS);
+  const defaultAnalysis = analyzeWealth(WLTH_DEFAULT_INPUTS);
 
   it('generates chronological Wealth Horizons milestones ending at the target horizon', () => {
-    const ms = buildMilestones(defaultAnalysis);
+    const ms = wlthBuildMilestones(defaultAnalysis);
     expect(ms.length).toBe(5); // Crossover, $100k, 50% Growth, $1M, Age 65 Destiny
     expect(ms[ms.length - 1]!.key).toBe('horizon');
     for (let i = 1; i < ms.length; i++) {
@@ -35,7 +35,7 @@ describe('TrueWealth Scenarios, Milestones & Analytical Solvers', () => {
   });
 
   it('shows strictly increasing wealth lost as start delay grows in Cost of Waiting', () => {
-    const pts = costOfWaiting(defaultAnalysis);
+    const pts = wlthCostOfWaiting(defaultAnalysis);
     expect(pts.length).toBeGreaterThanOrEqual(4);
     expect(pts[0]!.delayYears).toBe(0);
     expect(pts[0]!.lostWealth).toBe(0);
@@ -46,7 +46,7 @@ describe('TrueWealth Scenarios, Milestones & Analytical Solvers', () => {
   });
 
   it('ranks Ways to Grow strategies descending and includes current plan + HYSA benchmark', () => {
-    const list = strategyLeaderboard(defaultAnalysis);
+    const list = wlthStrategyLeaderboard(defaultAnalysis);
     expect(list.length).toBe(7);
     expect(list.some((s) => s.isCurrent)).toBe(true);
     expect(list.some((s) => s.id === 'hysa')).toBe(true);
@@ -98,7 +98,7 @@ describe('TrueWealth Scenarios, Milestones & Analytical Solvers', () => {
   it('analytically solves Reverse Goal-Seeker contribution to exact target wealth across frequencies', () => {
     for (const frequency of ['weekly', 'bi-weekly', 'monthly', 'yearly'] as const) {
       const a = analyzeWealth({
-        ...DEFAULT_INPUTS,
+        ...WLTH_DEFAULT_INPUTS,
         startAge: 25,
         endAge: 60,
         startingSum: 5000,
@@ -119,11 +119,59 @@ describe('TrueWealth Scenarios, Milestones & Analytical Solvers', () => {
   });
 
   it('compares Plan A vs Plan B deltas cleanly', () => {
-    const planA = analyzeWealth({ ...DEFAULT_INPUTS, contributionAmount: 250 });
-    const planB = analyzeWealth({ ...DEFAULT_INPUTS, contributionAmount: 500 });
+    const planA = analyzeWealth({ ...WLTH_DEFAULT_INPUTS, contributionAmount: 250 });
+    const planB = analyzeWealth({ ...WLTH_DEFAULT_INPUTS, contributionAmount: 500 });
     const cmp = comparePlans(planB, planA);
     expect(cmp.endingDelta).toBeGreaterThan(2_000_000);
     expect(cmp.investedDelta).toBe(250 * 12 * 47);
     expect(cmp.monthlyIncomeDelta).toBeGreaterThan(8000);
+    expect(cmp.sameCurrency).toBe(true);
+
+    // Cross-currency comparison suppresses raw monetary subtraction
+    const gbpPlan = analyzeWealth({ ...WLTH_DEFAULT_INPUTS, currency: 'GBP', contributionAmount: 500 });
+    const crossCmp = comparePlans(gbpPlan, planA);
+    expect(crossCmp.sameCurrency).toBe(false);
+    expect(crossCmp.endingDelta).toBe(0);
+    expect(crossCmp.growthDelta).toBe(0);
+  });
+
+  it('deflates costOfWaiting to today dollars over full horizon, solves goals with active ageStepEnabled, and keeps HYSA fee-free', () => {
+    // 1. Cost of Waiting realEndingBalance must deflate by full horizonYears (not horizonYears - delayYears)
+    const pts = wlthCostOfWaiting(defaultAnalysis);
+    const delay15 = pts.find((p) => p.delayYears === 15)!;
+    expect(delay15.realEndingBalance).toBeCloseTo(
+      delay15.endingBalance / Math.pow(1 + WLTH_DEFAULT_INPUTS.inflationRate / 100, defaultAnalysis.plan.horizonYears),
+      2
+    );
+
+    // 2. Goal-Seeker stays feasible when ageStepEnabled overrides contributionAmount from startAge
+    const stepped = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 25,
+      endAge: 65,
+      ageStepEnabled: true,
+      ageStepMilestones: [
+        { age: 25, amount: 500 },
+        { age: 40, amount: 1000 }
+      ]
+    });
+    const goal = solveContributionForGoal(stepped, 5_000_000);
+    expect(goal.feasible).toBe(true);
+    expect(goal.overridesAgeSteps).toBe(true);
+    expect(goal.requiredContribution).toBeGreaterThan(0);
+
+    // 3. Market scenarios HYSA curve is fee-free and matches hysaBaseline
+    const highFee = analyzeWealth({ ...WLTH_DEFAULT_INPUTS, feeRate: 1.5 });
+    const sc = marketScenariosAnalysis(highFee);
+    const hysaCurve = sc.curves.find((c) => c.id === 'hysa')!;
+    expect(hysaCurve.endingBalance).toBeCloseTo(highFee.hysaBaseline.endingBalance, 2);
+
+    // 4. Starting sum >= $10M adapts Millionaire threshold above startingSum instead of misfiring at period 1
+    const whale = analyzeWealth({ ...WLTH_DEFAULT_INPUTS, startingSum: 15_000_000, contributionAmount: 0 });
+    const whaleMs = wlthBuildMilestones(whale);
+    const mCard = whaleMs.find((m) => m.key === 'million');
+    if (mCard) {
+      expect(mCard.periodIndex).toBeGreaterThan(1);
+    }
   });
 });

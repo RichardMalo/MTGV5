@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeMortgage } from '../src/core/mortgage.js';
 import {
-  buildMilestones,
+  mtgBuildMilestones,
   compareAnalyses,
   computeRenewalStressTest,
-  costOfWaiting,
+  mtgCostOfWaiting,
   cumulativeAt,
   cumulativeInterest,
   extractStrategyInputs,
@@ -12,7 +12,7 @@ import {
   niceStep,
   scheduleMonths,
   solveExtraForTarget,
-  strategyLeaderboard,
+  mtgStrategyLeaderboard,
   tippingPoint
 } from '../src/core/scenarios.js';
 
@@ -123,11 +123,11 @@ describe('Scenario & Decision Math Engine', () => {
   describe('strategyLeaderboard', () => {
     it('returns empty array if no loan', () => {
       const empty = analyzeMortgage({ homePrice: 0, downPayment: 0 });
-      expect(strategyLeaderboard(empty)).toEqual([]);
+      expect(mtgStrategyLeaderboard(empty)).toEqual([]);
     });
 
     it('generates comparison strategies sorted descending by interest saved and always includes current strategy', () => {
-      const list = strategyLeaderboard(defaultAnalysis);
+      const list = mtgStrategyLeaderboard(defaultAnalysis);
       expect(list.length).toBe(8);
 
       // Must be sorted descending by interestSaved
@@ -163,7 +163,7 @@ describe('Scenario & Decision Math Engine', () => {
     });
 
     it('includes user current plan tagged as isCurrent', () => {
-      const list = strategyLeaderboard(strategyAnalysis);
+      const list = mtgStrategyLeaderboard(strategyAnalysis);
       const current = list.find((s) => s.isCurrent);
       expect(current).toBeDefined();
       expect(current?.id).toBe('current');
@@ -182,7 +182,7 @@ describe('Scenario & Decision Math Engine', () => {
         paymentIncreaseEnabled: false
       });
 
-      const list = strategyLeaderboard(afterClickAnalysis, entry);
+      const list = mtgStrategyLeaderboard(afterClickAnalysis, entry);
       const current = list.find((s) => s.isCurrent);
       expect(current).toBeDefined();
       // The current strategy bar still reflects what the user went in with before clicking around
@@ -217,7 +217,7 @@ describe('Scenario & Decision Math Engine', () => {
         amortizationYears: 20,
         frequency: 'monthly'
       });
-      const ukList = strategyLeaderboard(ukAnalysis);
+      const ukList = mtgStrategyLeaderboard(ukAnalysis);
       const doubleUp = ukList.find((s) => s.id === 'inc-100');
       expect(doubleUp).toBeDefined();
       // In UK at 8% over 20 years, doubling the monthly payment adds >10% of loan balance per year
@@ -232,7 +232,7 @@ describe('Scenario & Decision Math Engine', () => {
         amortizationYears: 20,
         frequency: 'monthly'
       });
-      const usList = strategyLeaderboard(usAnalysis);
+      const usList = mtgStrategyLeaderboard(usAnalysis);
       expect(usList.every((s) => !s.exceedsCap)).toBe(true);
     });
 
@@ -241,10 +241,10 @@ describe('Scenario & Decision Math Engine', () => {
       sweep?.points.forEach((p) => {
         expect(Number.isInteger(p.monthsSaved)).toBe(true);
       });
-      strategyLeaderboard(strategyAnalysis).forEach((s) => {
+      mtgStrategyLeaderboard(strategyAnalysis).forEach((s) => {
         expect(Number.isInteger(s.monthsSaved)).toBe(true);
       });
-      costOfWaiting(strategyAnalysis).forEach((w) => {
+      mtgCostOfWaiting(strategyAnalysis).forEach((w) => {
         expect(Number.isInteger(w.monthsSaved)).toBe(true);
       });
     });
@@ -258,7 +258,7 @@ describe('Scenario & Decision Math Engine', () => {
         amortizationYears: 25,
         frequency: 'monthly'
       });
-      const list = strategyLeaderboard(zeroRate);
+      const list = mtgStrategyLeaderboard(zeroRate);
       expect(list[0]?.id).toBe('inc-100');
       expect(list[0]?.monthsSaved).toBeGreaterThan(0);
       expect(list[list.length - 1]?.isCurrent).toBe(true);
@@ -269,7 +269,7 @@ describe('Scenario & Decision Math Engine', () => {
     });
 
     it('sanitizes out-of-range entryInputs so current strategy stays aligned with sanitized analysis inputs', () => {
-      const list = strategyLeaderboard(defaultAnalysis, {
+      const list = mtgStrategyLeaderboard(defaultAnalysis, {
         frequency: 'monthly',
         extraMonthly: -500,
         annualLumpSum: -1000,
@@ -299,8 +299,8 @@ describe('Scenario & Decision Math Engine', () => {
         lumpSumTiming: 'end'
       });
 
-      const startList = strategyLeaderboard(startLumpAnalysis);
-      const endList = strategyLeaderboard(endLumpAnalysis);
+      const startList = mtgStrategyLeaderboard(startLumpAnalysis);
+      const endList = mtgStrategyLeaderboard(endLumpAnalysis);
 
       const startPreset = startList.find((s) => s.id === 'lump')!;
       const endPreset = endList.find((s) => s.id === 'lump')!;
@@ -320,7 +320,7 @@ describe('Scenario & Decision Math Engine', () => {
         frequency: 'accelerated-bi-weekly',
         annualLumpSum: 0
       });
-      const afterExplore = strategyLeaderboard(explored, entry);
+      const afterExplore = mtgStrategyLeaderboard(explored, entry);
       const restoreCurrent = afterExplore.find((s) => s.isCurrent)!;
       expect(restoreCurrent.patch?.lumpSumTiming).toBe('start');
       expect(restoreCurrent.patch?.annualLumpSum).toBe(5_000);
@@ -344,8 +344,8 @@ describe('Scenario & Decision Math Engine', () => {
         extraMonthlyTiming: 'end'
       });
 
-      const startList = strategyLeaderboard(startExtraAnalysis);
-      const endList = strategyLeaderboard(endExtraAnalysis);
+      const startList = mtgStrategyLeaderboard(startExtraAnalysis);
+      const endList = mtgStrategyLeaderboard(endExtraAnalysis);
 
       const startPreset = startList.find((s) => s.id === 'extra-250')!;
       const endPreset = endList.find((s) => s.id === 'extra-250')!;
@@ -365,7 +365,7 @@ describe('Scenario & Decision Math Engine', () => {
         frequency: 'accelerated-bi-weekly',
         extraMonthly: 0
       });
-      const afterExplore = strategyLeaderboard(explored, entry);
+      const afterExplore = mtgStrategyLeaderboard(explored, entry);
       const restoreCurrent = afterExplore.find((s) => s.isCurrent)!;
       expect(restoreCurrent.patch?.extraMonthlyTiming).toBe('start');
       expect(restoreCurrent.patch?.extraMonthly).toBe(1_000);
@@ -439,7 +439,7 @@ describe('Scenario & Decision Math Engine', () => {
       expect(lateTip.crossRowIndex).toBe(lateFirstRow.n);
       expect(lateTip.crossYear).toBe(Math.ceil(lateFirstRow.n / lateInYear.plan.periodsPerYear));
 
-      const lateMilestones = buildMilestones(lateInYear);
+      const lateMilestones = mtgBuildMilestones(lateInYear);
       const lateTipMilestone = lateMilestones.find((m) => m.key === 'tipping');
       const lateNums = (lateTipMilestone?.subMetric.match(/[\d,]+(\.\d+)?/g) ?? []).map((s) =>
         Number(s.replace(/,/g, ''))
@@ -474,7 +474,7 @@ describe('Scenario & Decision Math Engine', () => {
       expect(midTip.crossRowIndex).toBeGreaterThan(1);
       expect(midTip.crossYears).toBeGreaterThan(0);
 
-      const midMilestones = buildMilestones(midYear1);
+      const midMilestones = mtgBuildMilestones(midYear1);
       const midExtraTip = midMilestones.find((m) => m.key === 'tipping-extra');
       expect(midExtraTip).toBeDefined();
       expect(midExtraTip?.mainMetric).toBe('Prin + Extra > Int');
@@ -499,7 +499,7 @@ describe('Scenario & Decision Math Engine', () => {
       expect(day1Tip.crossRowIndex).toBe(1);
       expect(day1Tip.crossYears).toBe(0);
 
-      const day1Milestones = buildMilestones(day1);
+      const day1Milestones = mtgBuildMilestones(day1);
       const day1TipMilestone = day1Milestones.find((m) => m.key === 'tipping');
       expect(day1TipMilestone?.descText).toContain('From Day 1');
     });
@@ -508,11 +508,11 @@ describe('Scenario & Decision Math Engine', () => {
   describe('costOfWaiting', () => {
     it('returns empty array if no loan', () => {
       const empty = analyzeMortgage({ homePrice: 0, downPayment: 0 });
-      expect(costOfWaiting(empty)).toEqual([]);
+      expect(mtgCostOfWaiting(empty)).toEqual([]);
     });
 
     it('calculates increasing lost savings as delay increases', () => {
-      const waiting = costOfWaiting(strategyAnalysis);
+      const waiting = mtgCostOfWaiting(strategyAnalysis);
       expect(waiting.length).toBe(5); // 0, 1, 2, 3, 5 years
 
       expect(waiting[0]?.delayYears).toBe(0);
@@ -526,7 +526,7 @@ describe('Scenario & Decision Math Engine', () => {
     });
 
     it('supports custom strategy override for example visualization', () => {
-      const exampleWaiting = costOfWaiting(defaultAnalysis, [0, 1, 3], {
+      const exampleWaiting = mtgCostOfWaiting(defaultAnalysis, [0, 1, 3], {
         frequency: 'monthly',
         extraMonthly: 150,
         annualLumpSum: 0,
@@ -547,7 +547,7 @@ describe('Scenario & Decision Math Engine', () => {
         extraMonthly: 500,
         startDate: '2026-01-01'
       });
-      const pts = costOfWaiting(shortLoan, [0, 5, 1]);
+      const pts = mtgCostOfWaiting(shortLoan, [0, 5, 1]);
       expect(pts.map((p) => p.delayYears)).toEqual([0, 1]);
       expect(pts[1]!.lostSavings).toBeGreaterThan(0);
     });
@@ -569,8 +569,8 @@ describe('Scenario & Decision Math Engine', () => {
         lumpSumTiming: 'end'
       });
 
-      const waitingStart = costOfWaiting(startLump, [0, 1, 2, 3, 5]);
-      const waitingEnd = costOfWaiting(endLump, [0, 1, 2, 3, 5]);
+      const waitingStart = mtgCostOfWaiting(startLump, [0, 1, 2, 3, 5]);
+      const waitingEnd = mtgCostOfWaiting(endLump, [0, 1, 2, 3, 5]);
 
       expect(waitingStart[0]!.interestSaved).toBe(startLump.interestSaved);
       for (let i = 1; i < waitingStart.length; i++) {
@@ -598,8 +598,8 @@ describe('Scenario & Decision Math Engine', () => {
         extraMonthlyTiming: 'end'
       });
 
-      const waitingStart = costOfWaiting(startExtra, [0, 1, 2, 3, 5]);
-      const waitingEnd = costOfWaiting(endExtra, [0, 1, 2, 3, 5]);
+      const waitingStart = mtgCostOfWaiting(startExtra, [0, 1, 2, 3, 5]);
+      const waitingEnd = mtgCostOfWaiting(endExtra, [0, 1, 2, 3, 5]);
 
       expect(waitingStart[0]!.interestSaved).toBe(startExtra.interestSaved);
       for (let i = 1; i < waitingStart.length; i++) {
@@ -612,11 +612,11 @@ describe('Scenario & Decision Math Engine', () => {
   describe('buildMilestones', () => {
     it('returns empty array when loanAmount is 0', () => {
       const empty = analyzeMortgage({ homePrice: 0, downPayment: 0 });
-      expect(buildMilestones(empty)).toEqual([]);
+      expect(mtgBuildMilestones(empty)).toEqual([]);
     });
 
     it('builds all 4 milestone landmarks for a 25-year mortgage', () => {
-      const milestones = buildMilestones(defaultAnalysis);
+      const milestones = mtgBuildMilestones(defaultAnalysis);
       expect(milestones.map((m) => m.key)).toEqual(['term', 'tipping', 'half', 'free']);
       for (const m of milestones) {
         expect(m.year).toBeGreaterThan(0);
@@ -643,7 +643,7 @@ describe('Scenario & Decision Math Engine', () => {
         amortizationYears: 5,
         frequency: 'monthly'
       });
-      const milestones = buildMilestones(shortAnalysis);
+      const milestones = mtgBuildMilestones(shortAnalysis);
       expect(milestones.some((m) => m.key === 'term')).toBe(false);
       expect(milestones.some((m) => m.key === 'free')).toBe(true);
 
@@ -655,7 +655,7 @@ describe('Scenario & Decision Math Engine', () => {
         amortizationYears: 1,
         frequency: 'monthly'
       });
-      const oneYearMilestones = buildMilestones(oneYearAnalysis);
+      const oneYearMilestones = mtgBuildMilestones(oneYearAnalysis);
       expect(oneYearMilestones.map((m) => m.key)).toEqual(['tipping', 'half', 'free']);
     });
 
@@ -670,14 +670,18 @@ describe('Scenario & Decision Math Engine', () => {
         paymentIncreaseEnabled: true,
         customPayment: 7500
       });
-      const milestones = buildMilestones(dualTipAnalysis);
+      const milestones = mtgBuildMilestones(dualTipAnalysis);
+      // Chronologically ordered by monthIndex: Extra Tipping (Month 1) -> Base Tipping -> 5-Yr Term -> 50% -> Free
       expect(milestones.map((m) => m.key)).toEqual([
-        'term',
         'tipping-extra',
         'tipping',
+        'term',
         'half',
         'free'
       ]);
+      for (let i = 1; i < milestones.length; i++) {
+        expect(milestones[i]!.monthIndex).toBeGreaterThanOrEqual(milestones[i - 1]!.monthIndex);
+      }
 
       const extraTip = milestones.find((m) => m.key === 'tipping-extra')!;
       const baseTip = milestones.find((m) => m.key === 'tipping')!;
@@ -707,7 +711,7 @@ describe('Scenario & Decision Math Engine', () => {
         annualLumpSum: 1_000,
         startDate: '2026-01-01'
       });
-      const walkBackTip = buildMilestones(walkBack).find((m) => m.key === 'tipping-extra');
+      const walkBackTip = mtgBuildMilestones(walkBack).find((m) => m.key === 'tipping-extra');
       expect(walkBackTip).toBeDefined();
       const nums = (walkBackTip!.subMetric.match(/[\d,]+(\.\d+)?/g) ?? []).map((s) => Number(s.replace(/,/g, '')));
       expect(nums.length).toBe(2);
@@ -739,7 +743,7 @@ describe('Scenario & Decision Math Engine', () => {
         annualLumpSum: 100_000,
         startDate: '2026-01-01'
       });
-      const singleMilestones = buildMilestones(singleExtraTipLoan);
+      const singleMilestones = mtgBuildMilestones(singleExtraTipLoan);
       const singleEt = singleMilestones.find((m) => m.key === 'tipping-extra');
       expect(singleEt).toBeDefined();
       expect(singleEt!.subMetric).toContain('/yr');
@@ -762,7 +766,7 @@ describe('Scenario & Decision Math Engine', () => {
       expect(startTip.crossRowIndex).toBe(1);
       expect(startTip.crossYears).toBe(0);
 
-      const startMilestones = buildMilestones(startYear1Lump);
+      const startMilestones = mtgBuildMilestones(startYear1Lump);
       const startExtraTip = startMilestones.find((m) => m.key === 'tipping-extra');
       const startBaseTip = startMilestones.find((m) => m.key === 'tipping');
       expect(startExtraTip).toBeDefined();
@@ -804,7 +808,7 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
       amortizationYears: 25,
       termYears: 3
     });
-    const ms3 = buildMilestones(term3);
+    const ms3 = mtgBuildMilestones(term3);
     const t3 = ms3.find((m) => m.key === 'term');
     expect(t3?.title).toBe('3-Yr Term');
     expect(t3?.year).toBe(3);
@@ -818,7 +822,7 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
       amortizationYears: 30
     });
     expect(usDefault.inputs.termYears).toBe(0);
-    expect(buildMilestones(usDefault).some((m) => m.key === 'term')).toBe(false);
+    expect(mtgBuildMilestones(usDefault).some((m) => m.key === 'term')).toBe(false);
   });
 
   it('computes Renewal Rate Stress-Test and Prepayment Renewal Cushion accurately', () => {
@@ -939,12 +943,12 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
       amortizationYears: 30,
       offsetBalance: 200_000
     });
-    const extra100 = strategyLeaderboard(auOffset).find((s) => s.id === 'extra-100')!;
+    const extra100 = mtgStrategyLeaderboard(auOffset).find((s) => s.id === 'extra-100')!;
     expect(extra100.perDollar).toBeGreaterThan(0.1);
     expect(extra100.perDollar).toBeLessThan(2);
 
     const auFull = analyzeMortgage({ ...auOffset.inputs, offsetBalance: 640_000 });
-    expect(strategyLeaderboard(auFull).find((s) => s.id === 'extra-100')!.perDollar).toBe(0);
+    expect(mtgStrategyLeaderboard(auFull).find((s) => s.id === 'extra-100')!.perDollar).toBe(0);
 
     // One-time lump sum included in perDollar, exceedsCap, and does not leak from active into entryInputs
     const bigOnce = analyzeMortgage({
@@ -957,7 +961,7 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
       oneTimeLumpSum: 200_000,
       oneTimeLumpSumDate: '2026-01-01'
     });
-    const curBigOnce = strategyLeaderboard(bigOnce).find((s) => s.isCurrent)!;
+    const curBigOnce = mtgStrategyLeaderboard(bigOnce).find((s) => s.isCurrent)!;
     expect(curBigOnce.exceedsCap).toBe(true);
     expect(curBigOnce.perDollar).toBeGreaterThan(1);
     expect(curBigOnce.perDollar).toBeLessThan(3);
@@ -966,7 +970,7 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
       analyzeMortgage({ ...bigOnce.inputs, oneTimeLumpSum: 0, extraMonthly: 500 }).inputs
     );
     const activeCombo = analyzeMortgage({ ...bigOnce.inputs, extraMonthly: 100, oneTimeLumpSum: 50_000 });
-    const comboBoard = strategyLeaderboard(activeCombo, entry500);
+    const comboBoard = mtgStrategyLeaderboard(activeCombo, entry500);
     expect(comboBoard.find((s) => s.isCurrent)!.badge).not.toContain('one-time');
     expect(comboBoard.find((s) => s.id === 'extra-100')!.isApplied).toBe(false);
 
@@ -980,7 +984,7 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
       lumpSumTiming: 'end',
       startDate: '2026-01-01'
     });
-    const lumpStrat = strategyLeaderboard(shortLoan).find((s) => s.id === 'lump')!;
+    const lumpStrat = mtgStrategyLeaderboard(shortLoan).find((s) => s.id === 'lump')!;
     expect(lumpStrat.perDollar).toBeCloseTo(lumpStrat.interestSaved / 2000, 3);
   });
 
@@ -995,15 +999,15 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
       oneTimeLumpSum: 50_000,
       oneTimeLumpSumDate: '2030-01-01'
     });
-    const waitPts = costOfWaiting(futureOnce, [0, 1, 2, 3, 5]);
+    const waitPts = mtgCostOfWaiting(futureOnce, [0, 1, 2, 3, 5]);
     for (let i = 1; i < waitPts.length; i++) {
       expect(waitPts[i]!.interestSaved).toBeLessThan(waitPts[i - 1]!.interestSaved);
       expect(waitPts[i]!.lostSavings).toBeGreaterThan(waitPts[i - 1]!.lostSavings);
     }
 
     // Small fractional delay rounds safely without crashing
-    expect(() => costOfWaiting(futureOnce, [0, 0.01, 1])).not.toThrow();
-    expect(costOfWaiting(futureOnce, [0, 0.01, 1]).length).toBe(3);
+    expect(() => mtgCostOfWaiting(futureOnce, [0, 0.01, 1])).not.toThrow();
+    expect(mtgCostOfWaiting(futureOnce, [0, 0.01, 1]).length).toBe(3);
 
     // Explicit custom strategy does not inherit AU offset balance
     const auOffset = analyzeMortgage({
@@ -1016,8 +1020,8 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     });
     const auNoOffset = analyzeMortgage({ ...auOffset.inputs, offsetBalance: 0 });
     const customStrat = { frequency: 'monthly' as const, extraMonthly: 150, annualLumpSum: 0, paymentIncrease: 0 };
-    expect(costOfWaiting(auOffset, [0, 1], customStrat)[0]!.interestSaved).toBeCloseTo(
-      costOfWaiting(auNoOffset, [0, 1], customStrat)[0]!.interestSaved,
+    expect(mtgCostOfWaiting(auOffset, [0, 1], customStrat)[0]!.interestSaved).toBeCloseTo(
+      mtgCostOfWaiting(auNoOffset, [0, 1], customStrat)[0]!.interestSaved,
       2
     );
   });
@@ -1033,7 +1037,7 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
       extraMonthly: 150_000,
       extraMonthlyTiming: 'start'
     });
-    const instantMs = buildMilestones(instant);
+    const instantMs = mtgBuildMilestones(instant);
     expect(instantMs.some((m) => m.subMetric.includes('$0 vs $0'))).toBe(false);
     expect(instantMs.some((m) => m.key === 'half')).toBe(false);
 
@@ -1049,7 +1053,7 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
       oneTimeLumpSum: 400,
       oneTimeLumpSumDate: '2026-01-01'
     });
-    const tipMs = buildMilestones(smallOnce).find((m) => m.key === 'tipping-extra');
+    const tipMs = mtgBuildMilestones(smallOnce).find((m) => m.key === 'tipping-extra');
     expect(tipMs?.subMetric).not.toContain('/yr');
 
     // Short remaining amortization (< 0.5y) is not clamped up to 0.5y in renewal stress test
@@ -1123,7 +1127,7 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     expect(multiSweep.current.totalInterest).toBe(multi.plan.totalInterest);
 
     // 2. Strategy leaderboard describes multiple lump sums and restores them cleanly
-    const board = strategyLeaderboard(multi);
+    const board = mtgStrategyLeaderboard(multi);
     const cur = board.find((s) => s.isCurrent)!;
     expect(cur.badge).toContain('lump sums');
     expect(cur.badge).not.toContain('one-time');
@@ -1133,7 +1137,7 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     const preset = board.find((s) => s.id === 'extra-250')!;
     expect(preset.patch?.additionalLumpSums).toEqual([]);
     const afterPreset = analyzeMortgage({ ...multi.inputs, ...preset.patch });
-    const restoredBoard = strategyLeaderboard(afterPreset, extractStrategyInputs(multi.inputs));
+    const restoredBoard = mtgStrategyLeaderboard(afterPreset, extractStrategyInputs(multi.inputs));
     const restoreCur = restoredBoard.find((s) => s.isCurrent)!;
     expect(restoreCur.patch?.oneTimeLumpSum).toBe(50_000);
     expect(restoreCur.patch?.additionalLumpSums).toEqual([
@@ -1142,7 +1146,7 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     ]);
 
     // 3. Cost of waiting shifts all future lump sums monotonically
-    const waitPts = costOfWaiting(multi, [0, 1, 2, 3, 5]);
+    const waitPts = mtgCostOfWaiting(multi, [0, 1, 2, 3, 5]);
     expect(waitPts.length).toBe(5);
     for (let i = 1; i < waitPts.length; i++) {
       expect(waitPts[i]!.interestSaved).toBeLessThan(waitPts[i - 1]!.interestSaved);
@@ -1174,7 +1178,7 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     });
 
     // Strategy leaderboard isolates NZ offset ROI and labels offset cleanly
-    const board = strategyLeaderboard(nz);
+    const board = mtgStrategyLeaderboard(nz);
     const cur = board.find((s) => s.isCurrent)!;
     expect(cur.badge).toContain('$80,000 offset');
     expect(cur.perDollar).toBe(0);
@@ -1188,5 +1192,42 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     // Reverse goal-seeker accounts for NZ offset and flags NZ 5% prepayment cap when exceeded
     const goal = solveExtraForTarget(nz, 120)!;
     expect(goal.exceedsCap).toBe(true);
+  });
+
+  it('requires sustained crossover in tippingPoint, guards cross-currency compareAnalyses, and rounds renewal remainingAmortYears', () => {
+    // Transient Year-2 one-time lump sum must not claim permanent crossover in Year 2
+    const transient = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      startDate: '2026-01-01',
+      oneTimeLumpSum: 35_000,
+      oneTimeLumpSumDate: '2027-01-01'
+    });
+    const tip = tippingPoint(transient.plan, transient.inputs.startDate);
+    expect(tip.crossYear).toBeGreaterThanOrEqual(9);
+
+    // Cross-currency compareAnalyses suppresses raw monetary deltas while keeping monthsDelta
+    const usPlan = analyzeMortgage({ country: 'US', homePrice: 500_000, downPayment: 100_000, annualRate: 5, amortizationYears: 25 });
+    const ukPlan = analyzeMortgage({ country: 'UK', homePrice: 500_000, downPayment: 100_000, annualRate: 5, amortizationYears: 25 });
+    const crossDelta = compareAnalyses(ukPlan, usPlan);
+    expect(crossDelta.sameCurrency).toBe(false);
+    expect(crossDelta.monthlyPaymentDelta).toBe(0);
+    expect(crossDelta.loanDelta).toBe(0);
+    expect(crossDelta.interestDelta).toBe(0);
+
+    // Renewal remainingAmortYears cleanly rounded (no 0.08333333333333333 leak)
+    const tinyRem = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 300_000,
+      annualRate: 5,
+      amortizationYears: 5.05,
+      termYears: 5
+    });
+    const ren = computeRenewalStressTest(tinyRem, 5)!;
+    expect(ren.remainingAmortYears).toBe(0.08);
   });
 });

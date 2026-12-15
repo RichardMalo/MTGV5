@@ -2,40 +2,43 @@
  * TrueWealth — Formatting, live currency masking, CSV export, and Executive Brief generator.
  */
 
-import { CURRENCIES, FREQUENCIES } from './presets.js';
+import { WLTH_CURRENCIES, WLTH_FREQUENCIES } from './presets.js';
 import { CurrencyCode, WealthAnalysis } from './types.js';
 
-const moneyFormatters = new Map<string, Intl.NumberFormat>();
-const monthYearFormatters = new Map<CurrencyCode, Intl.DateTimeFormat>();
+const wlthMoneyFormatters = new Map<string, Intl.NumberFormat>();
+const wlthMonthYearFormatters = new Map<CurrencyCode, Intl.DateTimeFormat>();
 
-const getMoneyFormatter = (currency: CurrencyCode, cents: boolean): Intl.NumberFormat => {
+const wlthGetMoneyFormatter = (currency: CurrencyCode, cents: boolean): Intl.NumberFormat => {
   const key = `${currency}:${cents ? 2 : 0}`;
-  let fmt = moneyFormatters.get(key);
+  let fmt = wlthMoneyFormatters.get(key);
   if (!fmt) {
-    const cfg = CURRENCIES[currency] || CURRENCIES.USD;
+    const cfg = WLTH_CURRENCIES[currency] || WLTH_CURRENCIES.USD;
     fmt = new Intl.NumberFormat(cfg.locale, {
       style: 'currency',
       currency: cfg.code,
       minimumFractionDigits: cents ? 2 : 0,
       maximumFractionDigits: cents ? 2 : 0
     });
-    moneyFormatters.set(key, fmt);
+    wlthMoneyFormatters.set(key, fmt);
   }
   return fmt;
 };
 
-export const formatMoney = (amount: number, currency: CurrencyCode = 'USD', cents = false): string =>
-  getMoneyFormatter(currency, cents).format(Number.isFinite(amount) ? amount : 0);
+export const wlthFormatMoney = (amount: number, currency: CurrencyCode = 'USD', cents = false): string => {
+  const threshold = cents ? 0.005 : 0.5;
+  const clean = !Number.isFinite(amount) || Math.abs(amount) < threshold ? 0 : amount;
+  return wlthGetMoneyFormatter(currency, cents).format(clean);
+};
 
 /** Formats compact numbers for axes & micro-cards (e.g. $50k, $1.4M, $12.8M, $1.2B). */
-export const formatCompactMoney = (val: number, currency: CurrencyCode = 'USD'): string => {
-  const sym = (CURRENCIES[currency] || CURRENCIES.USD).symbol;
+export const wlthFormatCompactMoney = (val: number, currency: CurrencyCode = 'USD'): string => {
+  const sym = (WLTH_CURRENCIES[currency] || WLTH_CURRENCIES.USD).symbol;
   if (!Number.isFinite(val)) return `${sym}0`;
   const abs = Math.abs(val);
   if (abs < 0.5) return `${sym}0`;
   const sign = val < 0 ? '−' : '';
 
-  if (abs >= 999_950_000) {
+  if (abs >= 999_500_000) {
     const b = Math.round((abs / 1_000_000_000) * 100) / 100;
     const str =
       b >= 100
@@ -49,9 +52,18 @@ export const formatCompactMoney = (val: number, currency: CurrencyCode = 'USD'):
             : b.toFixed(2).replace(/0$/, '');
     return `${sign}${sym}${str}B`;
   }
-  if (abs >= 999_950) {
+  if (abs >= 999_500) {
     const m = Math.round((abs / 1_000_000) * 100) / 100;
-    const str = m >= 100 ? m.toFixed(0) : m >= 10 ? (m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)) : m % 1 === 0 ? m.toFixed(0) : m.toFixed(2).replace(/0$/, '');
+    const str =
+      m >= 100
+        ? m.toFixed(0)
+        : m >= 10
+          ? m % 1 === 0
+            ? m.toFixed(0)
+            : m.toFixed(1)
+          : m % 1 === 0
+            ? m.toFixed(0)
+            : m.toFixed(2).replace(/0$/, '');
     return `${sign}${sym}${str}M`;
   }
   if (abs >= 999.5) {
@@ -61,15 +73,19 @@ export const formatCompactMoney = (val: number, currency: CurrencyCode = 'USD'):
   return `${sign}${sym}${Math.round(abs)}`;
 };
 
-export const formatSignedMoney = (
+export const wlthFormatSignedMoney = (
   delta: number,
   currency: CurrencyCode = 'USD',
   cents = false,
   suffix = ''
 ): string => {
+  const threshold = cents ? 0.005 : 0.5;
+  if (!Number.isFinite(delta) || Math.abs(delta) < threshold) {
+    return `+${wlthFormatMoney(0, currency, cents)}${suffix}`;
+  }
   const abs = Math.abs(delta);
   const sign = delta < 0 ? '−' : '+';
-  return `${sign}${formatMoney(abs, currency, cents)}${suffix}`;
+  return `${sign}${wlthFormatMoney(abs, currency, cents)}${suffix}`;
 };
 
 export const formatSignedCompactMoney = (
@@ -77,23 +93,26 @@ export const formatSignedCompactMoney = (
   currency: CurrencyCode = 'USD',
   suffix = ''
 ): string => {
+  if (!Number.isFinite(delta) || Math.abs(delta) < 0.5) {
+    return `+${wlthFormatCompactMoney(0, currency)}${suffix}`;
+  }
   const abs = Math.abs(delta);
   const sign = delta < 0 ? '−' : '+';
-  return `${sign}${formatCompactMoney(abs, currency)}${suffix}`;
+  return `${sign}${wlthFormatCompactMoney(abs, currency)}${suffix}`;
 };
 
-export const formatMonthYear = (date: Date | null, currency: CurrencyCode = 'USD'): string => {
+export const wlthFormatMonthYear = (date: Date | null, currency: CurrencyCode = 'USD'): string => {
   if (!date) return '—';
-  let fmt = monthYearFormatters.get(currency);
+  let fmt = wlthMonthYearFormatters.get(currency);
   if (!fmt) {
-    const cfg = CURRENCIES[currency] || CURRENCIES.USD;
+    const cfg = WLTH_CURRENCIES[currency] || WLTH_CURRENCIES.USD;
     fmt = new Intl.DateTimeFormat(cfg.locale, { month: 'short', year: 'numeric' });
-    monthYearFormatters.set(currency, fmt);
+    wlthMonthYearFormatters.set(currency, fmt);
   }
   return fmt.format(date);
 };
 
-export const formatDuration = (totalMonths: number): string => {
+export const wlthFormatDuration = (totalMonths: number): string => {
   const m = Math.max(0, Math.round(totalMonths));
   const y = Math.floor(m / 12);
   const r = m % 12;
@@ -120,11 +139,11 @@ export const formatMultiplier = (m: number): string => {
   return `${m.toFixed(1)}×`;
 };
 
-export const isoDate = (d: Date): string =>
+export const wlthIsoDate = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** Parses a possibly comma- or currency-formatted numeric string into a finite number (or NaN). */
-export const parseCurrencyInput = (raw: string): number => {
+export const wlthParseCurrencyInput = (raw: string): number => {
   const cleaned = raw.replace(/[^0-9.-]/g, '');
   if (!cleaned || cleaned === '-' || cleaned === '.' || cleaned === '-.') return NaN;
   const n = parseFloat(cleaned);
@@ -132,7 +151,7 @@ export const parseCurrencyInput = (raw: string): number => {
 };
 
 /** Formats a finite number with thousand separators for display inside currency text inputs. */
-export const formatCurrencyInput = (value: number, maxDecimals = 2): string => {
+export const wlthFormatCurrencyInput = (value: number, maxDecimals = 2): string => {
   if (!Number.isFinite(value)) return '';
   const rounded = Math.round(value * Math.pow(10, maxDecimals)) / Math.pow(10, maxDecimals);
   const isNeg = rounded < 0;
@@ -146,7 +165,7 @@ export const formatCurrencyInput = (value: number, maxDecimals = 2): string => {
  * Formats a live-typed currency string with thousand separators while preserving the user's
  * caret position and allowing in-progress decimal typing.
  */
-export const formatLiveCurrencyInput = (
+export const wlthFormatLiveCurrencyInput = (
   raw: string,
   caretPos: number,
   maxDecimals = 2
@@ -154,13 +173,19 @@ export const formatLiveCurrencyInput = (
   const clampedCaret = Math.max(0, Math.min(raw.length, caretPos));
   let sigBeforeCaret = 0;
   let seenDotBefore = false;
+  let decBeforeCaret = 0;
   for (let i = 0; i < clampedCaret; i++) {
     const ch = raw[i]!;
     if (ch >= '0' && ch <= '9') {
-      sigBeforeCaret++;
-    } else if (ch === '.' && !seenDotBefore && maxDecimals > 0) {
-      sigBeforeCaret++;
+      if (!seenDotBefore) {
+        sigBeforeCaret++;
+      } else if (decBeforeCaret < maxDecimals) {
+        sigBeforeCaret++;
+        decBeforeCaret++;
+      }
+    } else if (ch === '.' && !seenDotBefore) {
       seenDotBefore = true;
+      if (maxDecimals > 0) sigBeforeCaret++;
     }
   }
 
@@ -175,22 +200,27 @@ export const formatLiveCurrencyInput = (
       } else {
         intDigits += ch;
       }
-    } else if (ch === '.' && !hasDot && maxDecimals > 0) {
+    } else if (ch === '.' && !hasDot) {
       hasDot = true;
     }
   }
 
-  if (!intDigits && !hasDot) {
+  const emitDot = hasDot && maxDecimals > 0;
+  if (!intDigits && !emitDot) {
     return { value: '', caret: 0 };
   }
 
   const strippedLeadingZeros = intDigits.replace(/^0+(?=\d)/, '');
   const zerosRemoved = intDigits.length - strippedLeadingZeros.length;
-  const normalizedInt = strippedLeadingZeros || (hasDot ? '0' : '');
-  const adjustedSigBefore = Math.max(0, sigBeforeCaret - Math.min(zerosRemoved, sigBeforeCaret));
+  const prependedZero = !strippedLeadingZeros && emitDot ? 1 : 0;
+  const normalizedInt = strippedLeadingZeros || (emitDot ? '0' : '');
+  const adjustedSigBefore = Math.max(
+    0,
+    sigBeforeCaret - Math.min(zerosRemoved, sigBeforeCaret) + (seenDotBefore ? prependedZero : 0)
+  );
 
   const formattedInt = normalizedInt.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  const formatted = hasDot ? `${formattedInt}.${decDigits}` : formattedInt;
+  const formatted = emitDot ? `${formattedInt}.${decDigits}` : formattedInt;
 
   let nextCaret = formatted.length;
   if (adjustedSigBefore === 0) {
@@ -212,7 +242,7 @@ export const formatLiveCurrencyInput = (
   return { value: formatted, caret: nextCaret };
 };
 
-export const buildCsvFilename = (a: WealthAnalysis, view: 'yearly' | 'period' = 'yearly'): string => {
+export const wlthBuildCsvFilename = (a: WealthAnalysis, view: 'yearly' | 'period' = 'yearly'): string => {
   const inp = a.inputs;
   const horizonSlug =
     inp.mode === 'age'
@@ -222,7 +252,7 @@ export const buildCsvFilename = (a: WealthAnalysis, view: 'yearly' | 'period' = 
   return `truewealth-${inp.currency}-${horizonSlug}-${rateSlug}-${view}.csv`;
 };
 
-export const buildScheduleCsv = (a: WealthAnalysis, view: 'yearly' | 'period' = 'yearly'): string => {
+export const wlthBuildScheduleCsv = (a: WealthAnalysis, view: 'yearly' | 'period' = 'yearly'): string => {
   if (view === 'period') {
     const lines = [
       'Period #,Year,Date,Age,Contribution,Growth,Balance (Nominal),Balance (Todays Dollars),Cumulative Invested,Cumulative Growth'
@@ -232,7 +262,7 @@ export const buildScheduleCsv = (a: WealthAnalysis, view: 'yearly' | 'period' = 
         [
           r.n,
           r.year,
-          isoDate(r.date),
+          wlthIsoDate(r.date),
           r.age.toFixed(1),
           r.contribution.toFixed(2),
           r.growth.toFixed(2),
@@ -268,11 +298,11 @@ export const buildScheduleCsv = (a: WealthAnalysis, view: 'yearly' | 'period' = 
   return lines.join('\n');
 };
 
-export const buildExecutiveSummary = (a: WealthAnalysis, pinned?: WealthAnalysis | null): string => {
+export const wlthBuildExecutiveSummary = (a: WealthAnalysis, pinned?: WealthAnalysis | null): string => {
   const inp = a.inputs;
   const cur = inp.currency;
-  const money = (x: number, cents = false) => formatMoney(x, cur, cents);
-  const freq = FREQUENCIES[inp.frequency];
+  const money = (x: number, cents = false) => wlthFormatMoney(x, cur, cents);
+  const freq = WLTH_FREQUENCIES[inp.frequency];
   const lines: string[] = [];
 
   lines.push(`TrueWealth — Executive Wealth Projection (${cur})`);
@@ -282,7 +312,7 @@ export const buildExecutiveSummary = (a: WealthAnalysis, pinned?: WealthAnalysis
     );
   } else {
     lines.push(
-      `Horizon: ${formatMonthYear(a.plan.startDate, cur)} → ${formatMonthYear(a.plan.endDate, cur)} (${formatDuration(a.plan.horizonMonths)})`
+      `Horizon: ${wlthFormatMonthYear(a.plan.startDate, cur)} → ${wlthFormatMonthYear(a.plan.endDate, cur)} (${wlthFormatDuration(a.plan.horizonMonths)})`
     );
   }
 
@@ -291,7 +321,7 @@ export const buildExecutiveSummary = (a: WealthAnalysis, pinned?: WealthAnalysis
     const stepsText = inp.ageStepMilestones
       .slice()
       .sort((x, y) => x.age - y.age)
-      .map((m) => `Age ${m.age}→${formatCompactMoney(m.amount, cur)}`)
+      .map((m) => `Age ${m.age}→${wlthFormatCompactMoney(m.amount, cur)}`)
       .join(', ');
     extras.push(`Age step-ups (${stepsText})`);
   }
@@ -300,7 +330,9 @@ export const buildExecutiveSummary = (a: WealthAnalysis, pinned?: WealthAnalysis
   }
   if (inp.annualEscalation > 0) extras.push(`+${inp.annualEscalation}%/yr raise`);
   if (inp.annualLumpSum > 0) extras.push(`+${money(inp.annualLumpSum)}/yr lump sum`);
-  if (inp.oneTimeBoost > 0) extras.push(`+${money(inp.oneTimeBoost)} boost`);
+  if (inp.oneTimeBoost > 0 && (!inp.oneTimeBoostDate || inp.oneTimeBoostDate <= wlthIsoDate(a.plan.endDate))) {
+    extras.push(`+${money(inp.oneTimeBoost)} boost`);
+  }
   const extraStr = extras.length ? ` | ${extras.join(', ')}` : '';
 
   lines.push(
@@ -316,7 +348,7 @@ export const buildExecutiveSummary = (a: WealthAnalysis, pinned?: WealthAnalysis
     `Today's Purchasing Power: ${money(a.plan.realEndingBalance)} (after ${inp.inflationRate}%/yr inflation)`
   );
   lines.push(
-    `Composition: ${money(a.plan.totalInvested)} invested + ${money(a.plan.totalGrowth)} compound growth (${a.plan.growthSharePct.toFixed(1)}%)`
+    `Composition: ${money(a.plan.totalInvested)} invested ${wlthFormatSignedMoney(a.plan.totalGrowth, cur)} compound growth (${Math.max(0, a.plan.growthSharePct).toFixed(1)}%)`
   );
   lines.push(
     `Sustainable Income (${inp.safeWithdrawalRate}% SWR): ${money(a.plan.monthlySafeWithdrawal)}/mo nominal (${money(a.plan.realMonthlySafeWithdrawal)}/mo in today's dollars)`
@@ -330,7 +362,7 @@ export const buildExecutiveSummary = (a: WealthAnalysis, pinned?: WealthAnalysis
     const diffNom = a.plan.endingBalance - pinned.plan.endingBalance;
     const diffReal = a.plan.realEndingBalance - pinned.plan.realEndingBalance;
     lines.push(
-      `vs. Pinned Plan A: ${formatSignedMoney(diffNom, cur)} nominal (${formatSignedMoney(diffReal, cur)} today's dollars)`
+      `vs. Pinned Plan A: ${wlthFormatSignedMoney(diffNom, cur)} nominal (${wlthFormatSignedMoney(diffReal, cur)} today's dollars)`
     );
   }
 

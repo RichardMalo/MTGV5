@@ -7,7 +7,7 @@
 
 import type { ChartPoint, ChartRange, ChartStyle, StockChartSeries } from '../core/types.js';
 import { formatCompactNumber, formatPrice, formatSignedPercent } from '../core/format.js';
-import { drawRoundedRect, font, getChartColors, niceTicks } from './chart-utils.js';
+import { drawRoundedRect, stkFont, getChartColors, niceTicks } from './chart-utils.js';
 
 export interface StockChartOptions {
   series: StockChartSeries;
@@ -103,12 +103,16 @@ export class StockChartInstance {
     }
     this.canvas.removeEventListener('pointerdown', this.onPointerMove);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
+    this.canvas.removeEventListener('pointerup', this.onPointerLeave);
+    this.canvas.removeEventListener('pointercancel', this.onPointerLeave);
     this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
   }
 
   private bindEvents(): void {
     this.canvas.addEventListener('pointerdown', this.onPointerMove);
     this.canvas.addEventListener('pointermove', this.onPointerMove);
+    this.canvas.addEventListener('pointerup', this.onPointerLeave);
+    this.canvas.addEventListener('pointercancel', this.onPointerLeave);
     this.canvas.addEventListener('pointerleave', this.onPointerLeave);
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.render());
@@ -194,7 +198,7 @@ export class StockChartInstance {
 
     if (!pts || pts.length < 2) {
       ctx.fillStyle = colors.mutedColor;
-      ctx.font = font(13, 500);
+      ctx.font = stkFont(13, 500);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('Historical price series unavailable for this period.', w / 2, h / 2);
@@ -240,7 +244,7 @@ export class StockChartInstance {
     const ticks = niceTicks(domainMin, domainMax, 5);
     ctx.strokeStyle = colors.gridColor;
     ctx.lineWidth = 1;
-    ctx.font = font(11, 500);
+    ctx.font = stkFont(11, 500);
     ctx.fillStyle = colors.mutedColor;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
@@ -287,6 +291,7 @@ export class StockChartInstance {
       const barW = Math.max(1.5, Math.min(14, (g.plotW / pts.length) * 0.64));
       for (let i = 0; i < pts.length; i++) {
         const pt = pts[i];
+        if (pt.volume <= 0) continue;
         const prevClose = i > 0 ? pts[i - 1].close : pt.open;
         const barUp = pt.close >= prevClose;
         const bh = Math.max(1, (pt.volume / maxVol) * (g.volH - 2));
@@ -296,14 +301,14 @@ export class StockChartInstance {
         ctx.fillRect(bx, by, barW, bh);
       }
 
-      // Right-side volume scale max & 0 labels (like screenshot 2)
+      // Right-side volume scale max & 0 labels
       ctx.fillStyle = colors.mutedColor;
-      ctx.font = font(10, 500);
+      ctx.font = stkFont(10, 500);
       ctx.textAlign = 'right';
       ctx.textBaseline = 'top';
       ctx.fillText(formatCompactNumber(maxVol), w - 6, g.volTop);
       ctx.textBaseline = 'bottom';
-      ctx.fillText('0.00', w - 6, g.volBottom);
+      ctx.fillText('0', w - 6, g.volBottom);
     }
 
     // Main Price Series (Line / Area / Candle)
@@ -377,7 +382,7 @@ export class StockChartInstance {
       ctx.restore();
 
       const tagText = `Avg ${formatPrice(avgCost, series.currency)}`;
-      ctx.font = font(10, 600);
+      ctx.font = stkFont(10, 600);
       const tw = ctx.measureText(tagText).width + 10;
       drawRoundedRect(ctx, g.padLeft + 4, ay - 9, tw, 18, 9);
       ctx.fillStyle = colors.avgCostColor;
@@ -391,7 +396,7 @@ export class StockChartInstance {
     // Bottom Date / Time Axis labels
     const labelCount = Math.max(3, Math.min(7, Math.floor(g.plotW / 85)));
     ctx.fillStyle = colors.mutedColor;
-    ctx.font = font(10.5, 500);
+    ctx.font = stkFont(10.5, 500);
     ctx.textBaseline = 'top';
     for (let k = 0; k < labelCount; k++) {
       const idx = Math.round((k / (labelCount - 1)) * (pts.length - 1));
@@ -436,7 +441,7 @@ export class StockChartInstance {
 
       // Right-axis price pill
       const pTxt = pt.close >= 1000 ? pt.close.toFixed(1) : pt.close.toFixed(2);
-      ctx.font = font(10.5, 600);
+      ctx.font = stkFont(10.5, 600);
       const pillW = Math.min(g.padRight - 4, ctx.measureText(pTxt).width + 12);
       const pillX = g.padLeft + g.plotW + 3;
       const pillY = Math.max(g.priceTop, Math.min(g.priceBottom - 18, hy - 9));
@@ -453,7 +458,7 @@ export class StockChartInstance {
       const diffPct = baseline > 0 ? ((pt.close - baseline) / baseline) * 100 : 0;
       const isNarrow = this.width < 420;
       const hoverSummary = `${formatHoverDate(pt.time, series.range)} · ${formatPrice(pt.close, series.currency)} (${formatSignedPercent(diffPct)})`;
-      ctx.font = font(isNarrow ? 10 : 11, 600);
+      ctx.font = stkFont(isNarrow ? 10 : 11, 600);
       const maxPillW = Math.max(120, g.plotW - 8);
       const boxW = Math.min(maxPillW, ctx.measureText(hoverSummary).width + 14);
       const boxX = Math.max(g.padLeft + 4, Math.min(g.padLeft + g.plotW - boxW - 4, hx - boxW / 2));

@@ -5,66 +5,68 @@
  */
 
 import {
-  AGE_STEP_PRESETS_BY_FREQ,
-  CURRENCIES,
-  DEFAULT_AGE_MILESTONES,
-  DEFAULT_INPUTS,
-  FREQUENCIES,
-  INTERVAL_AMOUNT_PILLS_BY_FREQ,
-  INTERVAL_STEP_PRESETS_BY_FREQ,
-  MARKET_BENCHMARKS,
+  WLTH_AGE_STEP_PRESETS_BY_FREQ,
+  WLTH_CURRENCIES,
+  WLTH_DEFAULT_AGE_MILESTONES,
+  WLTH_DEFAULT_INPUTS,
+  WLTH_FREQUENCIES,
+  WLTH_INTERVAL_AMOUNT_PILLS_BY_FREQ,
+  WLTH_INTERVAL_STEP_PRESETS_BY_FREQ,
+  WLTH_MARKET_BENCHMARKS,
   defaultEndDate,
-  defaultStartDate
+  wlthDefaultStartDate
 } from './core/presets.js';
 import {
-  addMonthsClamped,
+  wlthAddMonthsClamped,
   analyzeWealth,
-  clamp,
-  parseDate,
-  parseUrlInputs,
+  wlthClamp,
+  diffYearsExact,
+  wlthParseDate,
+  wlthParseUrlInputs,
   recurringContributionAt,
-  round2,
-  sanitizeInputs,
-  serializeUrlInputs,
+  wlthRound2,
+  wlthSanitizeInputs,
+  wlthSerializeUrlInputs,
   toIsoDate
 } from './core/wealth.js';
 import {
-  buildCsvFilename,
-  buildExecutiveSummary,
-  buildScheduleCsv,
+  wlthBuildCsvFilename,
+  wlthBuildExecutiveSummary,
+  wlthBuildScheduleCsv,
   formatAge,
-  formatCompactMoney,
-  formatCurrencyInput,
-  formatDuration,
-  formatLiveCurrencyInput,
-  formatMoney,
-  formatMonthYear,
+  wlthFormatCompactMoney,
+  wlthFormatCurrencyInput,
+  wlthFormatDuration,
+  wlthFormatLiveCurrencyInput,
+  wlthFormatMoney,
+  wlthFormatMonthYear,
   formatMultiplier,
   formatSignedCompactMoney,
-  formatSignedMoney,
+  wlthFormatSignedMoney,
   formatYearsShort,
-  parseCurrencyInput
+  wlthParseCurrencyInput
 } from './core/format.js';
 import {
-  GoalSeekResult,
-  MilestoneData,
+  WlthGoalSeekResult,
+  WlthMilestoneData,
   MilestoneKey,
   activeBalance,
-  buildMilestones,
+  wlthBuildMilestones,
   comparePlans,
   solveContributionForGoal
 } from './core/scenarios.js';
-import { HorizonMode, NoteAction, TimingMode, WealthAnalysis, WealthInputs } from './core/types.js';
+import { HorizonMode, WlthNoteAction, TimingMode, WealthAnalysis, WealthInputs } from './core/types.js';
 import { WealthChartsManager, setPrintLightMode } from './charts/wealth-charts.js';
-import { prefersReducedMotion } from './charts/chart-utils.js';
+import { wlthPrefersReducedMotion } from './charts/chart-utils.js';
 
-const STORAGE_KEY = 'truewealth:v1.0';
-const PINNED_STORAGE_KEY = 'truewealth:pinned:v1.0';
-const THEME_KEY = 'truemortgage:theme';
-const LEGACY_THEME_KEY = 'truewealth:theme';
-const LAYOUT_KEY = 'truemortgage:layout';
-const EXPLAIN_KEY = 'truewealth:explain';
-const TEXT_KEYS = new Set<keyof WealthInputs>([
+const WLTH_STORAGE_KEY = 'truewealth:v1.0';
+const WLTH_PINNED_STORAGE_KEY = 'truewealth:pinned:v1.0';
+const WLTH_THEME_KEY = 'atelier:theme';
+const WLTH_LEGACY_THEME_KEY = 'truewealth:theme';
+const WLTH_LAYOUT_KEY = 'atelier:layout';
+const WLTH_LEGACY_LAYOUT_KEY = 'truewealth:layout';
+const WLTH_EXPLAIN_KEY = 'truewealth:explain';
+const WLTH_TEXT_KEYS = new Set<keyof WealthInputs>([
   'currency',
   'mode',
   'frequency',
@@ -76,9 +78,9 @@ const TEXT_KEYS = new Set<keyof WealthInputs>([
   'contributionTiming'
 ]);
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const wlthEl = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const escapeHtml = (s: string): string =>
+const wlthEscapeHtml = (s: string): string =>
   s
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -88,43 +90,43 @@ const escapeHtml = (s: string): string =>
 
 // ---------- State & URL hydration ----------
 
-const loadFromUrl = (): Partial<WealthInputs> | null => {
+const wlthLoadFromUrl = (): Partial<WealthInputs> | null => {
   if (typeof window === 'undefined' || !window.location.search) return null;
-  return parseUrlInputs(window.location.search);
+  return wlthParseUrlInputs(window.location.search);
 };
 
-const clearUrlQueryIfPresent = () => {
+const wlthClearUrlQueryIfPresent = () => {
   if (typeof window !== 'undefined' && window.location.search) {
     window.history.replaceState(null, '', window.location.pathname);
   }
 };
 
-let hydratedFromUrl = false;
+let wlthHydratedFromUrl = false;
 
-const loadState = (): WealthInputs => {
-  const urlState = loadFromUrl();
+const wlthLoadState = (): WealthInputs => {
+  const urlState = wlthLoadFromUrl();
   if (urlState) {
-    hydratedFromUrl = true;
-    return sanitizeInputs({
-      ...DEFAULT_INPUTS,
-      startDate: defaultStartDate(),
+    wlthHydratedFromUrl = true;
+    return wlthSanitizeInputs({
+      ...WLTH_DEFAULT_INPUTS,
+      startDate: wlthDefaultStartDate(),
       endDate: defaultEndDate(47),
       ...urlState
     });
   }
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return sanitizeInputs(JSON.parse(raw));
+    const raw = localStorage.getItem(WLTH_STORAGE_KEY);
+    if (raw) return wlthSanitizeInputs(JSON.parse(raw));
   } catch {
     /* ignore corrupt storage */
   }
-  return sanitizeInputs({ ...DEFAULT_INPUTS, startDate: defaultStartDate(), endDate: defaultEndDate(47) });
+  return wlthSanitizeInputs({ ...WLTH_DEFAULT_INPUTS, startDate: wlthDefaultStartDate(), endDate: defaultEndDate(47) });
 };
 
-const loadPinnedState = (): WealthInputs | null => {
+const wlthLoadPinnedState = (): WealthInputs | null => {
   try {
-    const raw = localStorage.getItem(PINNED_STORAGE_KEY);
-    if (raw) return sanitizeInputs(JSON.parse(raw));
+    const raw = localStorage.getItem(WLTH_PINNED_STORAGE_KEY);
+    if (raw) return wlthSanitizeInputs(JSON.parse(raw));
   } catch {
     /* ignore */
   }
@@ -133,7 +135,7 @@ const loadPinnedState = (): WealthInputs | null => {
 
 const loadExplainPref = (): boolean => {
   try {
-    const raw = localStorage.getItem(EXPLAIN_KEY);
+    const raw = localStorage.getItem(WLTH_EXPLAIN_KEY);
     if (raw === '0' || raw === 'false') return false;
   } catch {
     /* ignore */
@@ -141,78 +143,78 @@ const loadExplainPref = (): boolean => {
   return true;
 };
 
-let state: WealthInputs = loadState();
-let pinnedState: WealthInputs | null = loadPinnedState();
-let pinnedAnalysis: WealthAnalysis | null = pinnedState ? analyzeWealth(pinnedState) : null;
-let explainEnabled: boolean = loadExplainPref();
-let hoveredMilestoneKey: MilestoneKey | null = null;
-let pinnedMilestoneKey: MilestoneKey | null = null;
-let scheduleView: 'yearly' | 'period' = 'yearly';
-let lastRenderedTheadView: 'yearly' | 'period' | null = null;
-let lastAnalysis: WealthAnalysis | null = null;
-let lastMilestones: MilestoneData[] = [];
-let lastNoteActions: Array<NoteAction | undefined> = [];
-let goalSeekerOpen = false;
-let goalTargetAmount = 1_000_000;
-let lastGoalResult: GoalSeekResult | null = null;
-let chartsManager: WealthChartsManager | null = null;
-let saveTimer: ReturnType<typeof setTimeout> | undefined;
-let hasPendingSave = false;
-let srAnnounceTimer: ReturnType<typeof setTimeout> | undefined;
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
-let lastAgeListKey = '';
+let wlthState: WealthInputs = wlthLoadState();
+let wlthPinnedState: WealthInputs | null = wlthLoadPinnedState();
+let wlthPinnedAnalysis: WealthAnalysis | null = wlthPinnedState ? analyzeWealth(wlthPinnedState) : null;
+let wlthExplainEnabled: boolean = loadExplainPref();
+let wlthHoveredMilestoneKey: MilestoneKey | null = null;
+let wlthPinnedMilestoneKey: MilestoneKey | null = null;
+let wlthScheduleView: 'yearly' | 'period' = 'yearly';
+let wlthLastRenderedTheadView: 'yearly' | 'period' | null = null;
+let wlthLastAnalysis: WealthAnalysis | null = null;
+let wlthLastMilestones: WlthMilestoneData[] = [];
+let wlthLastNoteActions: Array<WlthNoteAction | undefined> = [];
+let wlthGoalSeekerOpen = false;
+let wlthGoalTargetAmount = 1_000_000;
+let wlthLastGoalResult: WlthGoalSeekResult | null = null;
+let wlthChartsManager: WealthChartsManager | null = null;
+let wlthSaveTimer: ReturnType<typeof setTimeout> | undefined;
+let wlthHasPendingSave = false;
+let wlthSrAnnounceTimer: ReturnType<typeof setTimeout> | undefined;
+let wlthToastTimer: ReturnType<typeof setTimeout> | undefined;
+let wlthLastAgeListKey = '';
 
-const saveNow = () => {
-  clearTimeout(saveTimer);
-  saveTimer = undefined;
-  hasPendingSave = false;
+const wlthSaveNow = () => {
+  clearTimeout(wlthSaveTimer);
+  wlthSaveTimer = undefined;
+  wlthHasPendingSave = false;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(WLTH_STORAGE_KEY, JSON.stringify(wlthState));
   } catch {
     /* private mode */
   }
 };
 
-const save = () => {
-  hasPendingSave = true;
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveNow, 220);
+const wlthSave = () => {
+  wlthHasPendingSave = true;
+  clearTimeout(wlthSaveTimer);
+  wlthSaveTimer = setTimeout(wlthSaveNow, 220);
 };
 
-const flushPendingSave = () => {
-  if (hasPendingSave) saveNow();
+const wlthFlushPendingSave = () => {
+  if (wlthHasPendingSave) wlthSaveNow();
 };
 
-const savePinnedState = () => {
+const wlthSavePinnedState = () => {
   try {
-    if (pinnedState) localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(pinnedState));
-    else localStorage.removeItem(PINNED_STORAGE_KEY);
+    if (wlthPinnedState) localStorage.setItem(WLTH_PINNED_STORAGE_KEY, JSON.stringify(wlthPinnedState));
+    else localStorage.removeItem(WLTH_PINNED_STORAGE_KEY);
   } catch {
     /* ignore */
   }
 };
 
-const triggerKineticPulse = () => {
-  if (prefersReducedMotion()) return;
-  const el = $('out-ending-wealth');
+const wlthTriggerKineticPulse = () => {
+  if (wlthPrefersReducedMotion()) return;
+  const el = wlthEl('out-ending-wealth');
   if (!el) return;
   el.classList.remove('kinetic-pulse');
   void el.offsetWidth;
   el.classList.add('kinetic-pulse');
 };
 
-const update = (patch: Partial<WealthInputs>, forceInputs = false) => {
-  state = sanitizeInputs({ ...state, ...patch });
-  clearUrlQueryIfPresent();
-  save();
-  render(forceInputs);
+const wlthUpdate = (patch: Partial<WealthInputs>, forceInputs = false) => {
+  wlthState = wlthSanitizeInputs({ ...wlthState, ...patch });
+  wlthClearUrlQueryIfPresent();
+  wlthSave();
+  wlthRender(forceInputs);
 };
 
 // ---------- Theme management (5-scale luminance spectrum) ----------
 
-type ThemeLevel = 1 | 2 | 3 | 4 | 5;
+type WlthThemeLevel = 1 | 2 | 3 | 4 | 5;
 
-const THEME_SCALE_META: Record<ThemeLevel, { name: string; polarity: 'light' | 'dark'; themeColor: string }> = {
+const WLTH_THEME_SCALE_META: Record<WlthThemeLevel, { name: string; polarity: 'light' | 'dark'; themeColor: string }> = {
   1: { name: 'Alabaster', polarity: 'light', themeColor: '#f8f9fa' },
   2: { name: 'Pietra', polarity: 'light', themeColor: '#ccced2' },
   3: { name: 'Argilla', polarity: 'light', themeColor: '#9ca0a8' },
@@ -220,7 +222,7 @@ const THEME_SCALE_META: Record<ThemeLevel, { name: string; polarity: 'light' | '
   5: { name: 'Obsidian', polarity: 'dark', themeColor: '#090b10' }
 };
 
-const addMqlListener = (mql: MediaQueryList | null, handler: () => void) => {
+const wlthAddMqlListener = (mql: MediaQueryList | null, handler: () => void) => {
   if (!mql) return;
   if (typeof mql.addEventListener === 'function') {
     mql.addEventListener('change', handler);
@@ -229,52 +231,52 @@ const addMqlListener = (mql: MediaQueryList | null, handler: () => void) => {
   }
 };
 
-const parseStoredThemeLevel = (raw: string | null): ThemeLevel | null => {
+const wlthParseStoredThemeLevel = (raw: string | null): WlthThemeLevel | null => {
   if (raw === '1' || raw === '2' || raw === '3' || raw === '4' || raw === '5') {
-    return Number(raw) as ThemeLevel;
+    return Number(raw) as WlthThemeLevel;
   }
   if (raw === 'light') return 2;
   if (raw === 'dark') return 5;
   return null;
 };
 
-const getSystemDefaultThemeLevel = (): ThemeLevel => {
+const wlthGetSystemDefaultThemeLevel = (): WlthThemeLevel => {
   const prefersDark = Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches);
   return prefersDark ? 5 : 2;
 };
 
-const getStoredThemeLevel = (): ThemeLevel | null => {
+const wlthGetStoredThemeLevel = (): WlthThemeLevel | null => {
   try {
     return (
-      parseStoredThemeLevel(localStorage.getItem(THEME_KEY)) ??
-      parseStoredThemeLevel(localStorage.getItem(LEGACY_THEME_KEY))
+      wlthParseStoredThemeLevel(localStorage.getItem(WLTH_THEME_KEY)) ??
+      wlthParseStoredThemeLevel(localStorage.getItem(WLTH_LEGACY_THEME_KEY))
     );
   } catch {
     return null;
   }
 };
 
-const getActiveThemeLevel = (): ThemeLevel => {
+const wlthGetActiveThemeLevel = (): WlthThemeLevel => {
   const levelAttr = document.documentElement.getAttribute('data-theme-level');
-  const fromAttr = parseStoredThemeLevel(levelAttr);
+  const fromAttr = wlthParseStoredThemeLevel(levelAttr);
   if (fromAttr) return fromAttr;
-  const legacy = parseStoredThemeLevel(document.documentElement.getAttribute('data-theme'));
+  const legacy = wlthParseStoredThemeLevel(document.documentElement.getAttribute('data-theme'));
   if (legacy) return legacy;
-  return getSystemDefaultThemeLevel();
+  return wlthGetSystemDefaultThemeLevel();
 };
 
-const setThemePopoverLabel = (level: ThemeLevel) => {
-  const labelEl = $('theme-popover-label');
+const wlthSetThemePopoverLabel = (level: WlthThemeLevel) => {
+  const labelEl = wlthEl('theme-popover-label');
   if (labelEl) {
-    labelEl.textContent = `${level} · ${THEME_SCALE_META[level].name}`;
+    labelEl.textContent = `${level} · ${WLTH_THEME_SCALE_META[level].name}`;
   }
 };
 
-const syncThemePickerUI = () => {
-  const active = getActiveThemeLevel();
-  setThemePopoverLabel(active);
+const wlthSyncThemePickerUI = () => {
+  const active = wlthGetActiveThemeLevel();
+  wlthSetThemePopoverLabel(active);
   document.querySelectorAll<HTMLButtonElement>('.theme-dot[data-theme-opt]').forEach((btn) => {
-    const opt = Number(btn.dataset.themeOpt) as ThemeLevel;
+    const opt = Number(btn.dataset.themeOpt) as WlthThemeLevel;
     const isActive = opt === active;
     btn.classList.toggle('active', isActive);
     btn.setAttribute('aria-checked', String(isActive));
@@ -282,10 +284,10 @@ const syncThemePickerUI = () => {
   });
 };
 
-const syncThemeColorMeta = () => {
+const wlthSyncThemeColorMeta = () => {
   if (typeof document === 'undefined') return;
-  const level = getActiveThemeLevel();
-  const color = THEME_SCALE_META[level].themeColor;
+  const level = wlthGetActiveThemeLevel();
+  const color = WLTH_THEME_SCALE_META[level].themeColor;
   const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
   if (metas.length === 0) return;
   metas.forEach((meta) => {
@@ -294,31 +296,32 @@ const syncThemeColorMeta = () => {
   });
 };
 
-const applyThemeLevel = (level: ThemeLevel, persist = true) => {
-  const meta = THEME_SCALE_META[level];
+const wlthApplyThemeLevel = (level: WlthThemeLevel, persist = true) => {
+  const meta = WLTH_THEME_SCALE_META[level];
   document.documentElement.setAttribute('data-theme-level', String(level));
   document.documentElement.setAttribute('data-theme', meta.polarity);
   if (persist) {
     try {
-      localStorage.setItem(THEME_KEY, String(level));
+      localStorage.setItem(WLTH_THEME_KEY, String(level));
+      localStorage.removeItem(WLTH_LEGACY_THEME_KEY);
     } catch {
       /* ignore */
     }
   }
-  syncThemeColorMeta();
-  syncThemePickerUI();
-  chartsManager?.drawAll();
+  wlthSyncThemeColorMeta();
+  wlthSyncThemePickerUI();
+  wlthChartsManager?.drawAll();
 };
 
-const setThemePopoverOpen = (open: boolean, options?: { focusActive?: boolean; returnFocus?: boolean }) => {
-  const popover = $('theme-popover');
-  const trigger = $('btn-theme');
+const wlthSetThemePopoverOpen = (open: boolean, options?: { focusActive?: boolean; returnFocus?: boolean }) => {
+  const popover = wlthEl('theme-popover');
+  const trigger = wlthEl('btn-theme');
   if (!popover || !trigger) return;
   popover.hidden = !open;
   trigger.setAttribute('aria-expanded', String(open));
   if (open) {
-    setSuitePopoverOpen(false);
-    syncThemePickerUI();
+    wlthSetSuitePopoverOpen(false);
+    wlthSyncThemePickerUI();
     if (options?.focusActive) {
       const activeDot = popover.querySelector<HTMLButtonElement>('.theme-dot.active');
       activeDot?.focus();
@@ -328,111 +331,111 @@ const setThemePopoverOpen = (open: boolean, options?: { focusActive?: boolean; r
   }
 };
 
-const toggleThemePopover = () => {
-  const popover = $('theme-popover');
+const wlthToggleThemePopover = () => {
+  const popover = wlthEl('theme-popover');
   if (!popover) return;
-  setThemePopoverOpen(popover.hidden);
+  wlthSetThemePopoverOpen(popover.hidden);
 };
 
-const initTheme = () => {
-  const initialLevel = getStoredThemeLevel() ?? getSystemDefaultThemeLevel();
+const wlthInitTheme = () => {
+  const initialLevel = wlthGetStoredThemeLevel() ?? wlthGetSystemDefaultThemeLevel();
   document.documentElement.setAttribute('data-theme-level', String(initialLevel));
-  document.documentElement.setAttribute('data-theme', THEME_SCALE_META[initialLevel].polarity);
-  syncThemeColorMeta();
-  syncThemePickerUI();
+  document.documentElement.setAttribute('data-theme', WLTH_THEME_SCALE_META[initialLevel].polarity);
+  wlthSyncThemeColorMeta();
+  wlthSyncThemePickerUI();
   const darkMql = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
-  addMqlListener(darkMql, () => {
-    if (getStoredThemeLevel() !== null) return;
-    applyThemeLevel(getSystemDefaultThemeLevel(), false);
+  wlthAddMqlListener(darkMql, () => {
+    if (wlthGetStoredThemeLevel() !== null) return;
+    wlthApplyThemeLevel(wlthGetSystemDefaultThemeLevel(), false);
   });
 };
 
-const bindThemePopover = () => {
-  const control = $('theme-control');
-  const trigger = $('btn-theme');
-  const popover = $('theme-popover');
-  const scale = $('theme-scale');
+const wlthBindThemePopover = () => {
+  const control = wlthEl('theme-control');
+  const trigger = wlthEl('btn-theme');
+  const popover = wlthEl('theme-popover');
+  const scale = wlthEl('theme-scale');
   if (!control || !trigger || !popover || !scale) return;
 
   trigger.addEventListener('click', (e) => {
     e.stopPropagation();
-    toggleThemePopover();
+    wlthToggleThemePopover();
   });
 
   trigger.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
       if (popover.hidden) {
         e.preventDefault();
-        setThemePopoverOpen(true, { focusActive: true });
+        wlthSetThemePopoverOpen(true, { focusActive: true });
       }
     }
   });
 
   const dots = Array.from(scale.querySelectorAll<HTMLButtonElement>('.theme-dot[data-theme-opt]'));
   dots.forEach((dot) => {
-    const lvl = Number(dot.dataset.themeOpt) as ThemeLevel;
+    const lvl = Number(dot.dataset.themeOpt) as WlthThemeLevel;
     dot.addEventListener('click', () => {
-      applyThemeLevel(lvl, true);
+      wlthApplyThemeLevel(lvl, true);
     });
-    dot.addEventListener('mouseenter', () => setThemePopoverLabel(lvl));
-    dot.addEventListener('focus', () => setThemePopoverLabel(lvl));
+    dot.addEventListener('mouseenter', () => wlthSetThemePopoverLabel(lvl));
+    dot.addEventListener('focus', () => wlthSetThemePopoverLabel(lvl));
   });
 
-  scale.addEventListener('mouseleave', () => setThemePopoverLabel(getActiveThemeLevel()));
+  scale.addEventListener('mouseleave', () => wlthSetThemePopoverLabel(wlthGetActiveThemeLevel()));
 
   scale.addEventListener('keydown', (e) => {
-    const cur = getActiveThemeLevel();
-    let next: ThemeLevel | null = null;
+    const cur = wlthGetActiveThemeLevel();
+    let next: WlthThemeLevel | null = null;
     if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
-      next = (cur === 5 ? 1 : cur + 1) as ThemeLevel;
+      next = (cur === 5 ? 1 : cur + 1) as WlthThemeLevel;
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
-      next = (cur === 1 ? 5 : cur - 1) as ThemeLevel;
+      next = (cur === 1 ? 5 : cur - 1) as WlthThemeLevel;
     } else if (e.key === 'Home') {
       next = 1;
     } else if (e.key === 'End') {
       next = 5;
     } else if (e.key >= '1' && e.key <= '5') {
-      next = Number(e.key) as ThemeLevel;
+      next = Number(e.key) as WlthThemeLevel;
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      setThemePopoverOpen(false, { returnFocus: true });
+      wlthSetThemePopoverOpen(false, { returnFocus: true });
       return;
     }
     if (next !== null) {
       e.preventDefault();
-      applyThemeLevel(next, true);
+      wlthApplyThemeLevel(next, true);
       scale.querySelector<HTMLButtonElement>(`.theme-dot[data-theme-opt="${next}"]`)?.focus();
     }
   });
 
   document.addEventListener('click', (e) => {
     if (!popover.hidden && e.target instanceof Node && !control.contains(e.target)) {
-      setThemePopoverOpen(false);
+      wlthSetThemePopoverOpen(false);
     }
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !popover.hidden) {
-      setThemePopoverOpen(false, { returnFocus: true });
+      wlthSetThemePopoverOpen(false, { returnFocus: true });
     }
   });
 };
 
 // ---------- Desktop Wide Studio layout toggle ----------
 
-const isWideLayout = (): boolean => document.documentElement.getAttribute('data-layout') === 'wide';
+const wlthIsWideLayout = (): boolean => document.documentElement.getAttribute('data-layout') === 'wide';
 
-const syncWideLayoutButton = () => {
-  const btn = $<HTMLButtonElement>('btn-layout-wide');
+const wlthSyncWideLayoutButton = () => {
+  const btn = wlthEl<HTMLButtonElement>('btn-layout-wide');
   if (!btn) return;
-  const wide = isWideLayout();
+  const wide = wlthIsWideLayout();
   btn.setAttribute('aria-pressed', String(wide));
   const label = wide ? 'Switch to standard layout' : 'Switch to wide studio layout';
   btn.title = label;
   btn.setAttribute('aria-label', label);
 };
 
-const applyWideLayout = (wide: boolean, persist = true) => {
+const wlthApplyWideLayout = (wide: boolean, persist = true) => {
   if (wide) {
     document.documentElement.setAttribute('data-layout', 'wide');
   } else {
@@ -440,18 +443,19 @@ const applyWideLayout = (wide: boolean, persist = true) => {
   }
   if (persist) {
     try {
-      localStorage.setItem(LAYOUT_KEY, wide ? 'wide' : 'standard');
+      localStorage.setItem(WLTH_LAYOUT_KEY, wide ? 'wide' : 'standard');
+      localStorage.removeItem(WLTH_LEGACY_LAYOUT_KEY);
     } catch {
       /* ignore */
     }
   }
-  syncWideLayoutButton();
-  requestAnimationFrame(() => chartsManager?.drawAll());
+  wlthSyncWideLayoutButton();
+  requestAnimationFrame(() => wlthChartsManager?.drawAll());
 };
 
-const initLayout = () => {
+const wlthInitLayout = () => {
   try {
-    const saved = localStorage.getItem(LAYOUT_KEY);
+    const saved = localStorage.getItem(WLTH_LAYOUT_KEY) || localStorage.getItem(WLTH_LEGACY_LAYOUT_KEY);
     if (saved === 'wide') {
       document.documentElement.setAttribute('data-layout', 'wide');
     } else if (saved === 'standard') {
@@ -460,21 +464,21 @@ const initLayout = () => {
   } catch {
     /* ignore */
   }
-  syncWideLayoutButton();
+  wlthSyncWideLayoutButton();
 };
 
 // ---------- Atelier Financial Suite switcher (Home button) ----------
 
-const setSuitePopoverOpen = (open: boolean, options?: { focusFirst?: boolean; returnFocus?: boolean }) => {
-  const switcher = $('brand-switcher');
-  const trigger = $('btn-suite-menu');
-  const popover = $('suite-popover');
+const wlthSetSuitePopoverOpen = (open: boolean, options?: { focusFirst?: boolean; returnFocus?: boolean }) => {
+  const switcher = wlthEl('brand-switcher');
+  const trigger = wlthEl('btn-suite-menu');
+  const popover = wlthEl('suite-popover');
   if (!switcher || !trigger || !popover) return;
   popover.hidden = !open;
   switcher.classList.toggle('is-open', open);
   trigger.setAttribute('aria-expanded', String(open));
   if (open) {
-    setThemePopoverOpen(false);
+    wlthSetThemePopoverOpen(false);
     if (options?.focusFirst) {
       const targetItem =
         popover.querySelector<HTMLElement>('[data-suite-link]') ??
@@ -486,29 +490,29 @@ const setSuitePopoverOpen = (open: boolean, options?: { focusFirst?: boolean; re
   }
 };
 
-const toggleSuitePopover = () => {
-  const popover = $('suite-popover');
+const wlthToggleSuitePopover = () => {
+  const popover = wlthEl('suite-popover');
   if (!popover) return;
-  setSuitePopoverOpen(popover.hidden);
+  wlthSetSuitePopoverOpen(popover.hidden);
 };
 
-const bindSuiteSwitcher = () => {
-  const switcher = $('brand-switcher');
-  const brandTrigger = $('brand-trigger');
-  const triggerBtn = $('btn-suite-menu');
-  const popover = $('suite-popover');
+const wlthBindSuiteSwitcher = () => {
+  const switcher = wlthEl('brand-switcher');
+  const brandTrigger = wlthEl('brand-trigger');
+  const triggerBtn = wlthEl('btn-suite-menu');
+  const popover = wlthEl('suite-popover');
   if (!switcher || !brandTrigger || !triggerBtn || !popover) return;
 
   brandTrigger.addEventListener('click', (e) => {
     e.stopPropagation();
-    toggleSuitePopover();
+    wlthToggleSuitePopover();
   });
 
   triggerBtn.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
       if (popover.hidden) {
         e.preventDefault();
-        setSuitePopoverOpen(true, { focusFirst: true });
+        wlthSetSuitePopoverOpen(true, { focusFirst: true });
       }
     }
   });
@@ -530,12 +534,12 @@ const bindSuiteSwitcher = () => {
       items[items.length - 1]?.focus();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      setSuitePopoverOpen(false, { returnFocus: true });
+      wlthSetSuitePopoverOpen(false, { returnFocus: true });
     }
   });
 
   popover.querySelector<HTMLElement>('[data-suite-current]')?.addEventListener('click', () => {
-    setSuitePopoverOpen(false, { returnFocus: true });
+    wlthSetSuitePopoverOpen(false, { returnFocus: true });
   });
 
   // Flush state synchronously before same-tab navigation so values are always preserved on return
@@ -544,34 +548,34 @@ const bindSuiteSwitcher = () => {
       if (document.activeElement instanceof HTMLElement && document.activeElement !== link) {
         document.activeElement.blur();
       }
-      if (!hydratedFromUrl || hasPendingSave) {
-        saveNow();
+      if (!wlthHydratedFromUrl || wlthHasPendingSave) {
+        wlthSaveNow();
       }
-      setSuitePopoverOpen(false);
+      wlthSetSuitePopoverOpen(false);
     });
   });
 
   document.addEventListener('click', (e) => {
     if (!popover.hidden && e.target instanceof Node && !switcher.contains(e.target)) {
-      setSuitePopoverOpen(false);
+      wlthSetSuitePopoverOpen(false);
     }
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !popover.hidden) {
-      setSuitePopoverOpen(false, { returnFocus: true });
+      wlthSetSuitePopoverOpen(false, { returnFocus: true });
     }
   });
 };
 
 // ---------- Toast ----------
 
-const showToast = (message: string, options?: { actionLabel?: string; onAction?: () => void }) => {
-  const toast = $('toast');
+const wlthShowToast = (message: string, options?: { actionLabel?: string; onAction?: () => void }) => {
+  const toast = wlthEl('toast');
   if (!toast) return;
-  clearTimeout(toastTimer);
+  clearTimeout(wlthToastTimer);
   const hasAction = Boolean(options?.actionLabel && options?.onAction);
-  toast.innerHTML = `<span class="toast-msg">${escapeHtml(message)}</span>`;
+  toast.innerHTML = `<span class="toast-msg">${wlthEscapeHtml(message)}</span>`;
   toast.classList.toggle('has-action', hasAction);
 
   if (hasAction && options?.actionLabel && options?.onAction) {
@@ -580,7 +584,7 @@ const showToast = (message: string, options?: { actionLabel?: string; onAction?:
     btn.className = 'toast-action';
     btn.textContent = options.actionLabel;
     btn.addEventListener('click', () => {
-      clearTimeout(toastTimer);
+      clearTimeout(wlthToastTimer);
       toast.hidden = true;
       toast.classList.remove('has-action');
       options.onAction?.();
@@ -589,7 +593,7 @@ const showToast = (message: string, options?: { actionLabel?: string; onAction?:
   }
 
   toast.hidden = false;
-  toastTimer = setTimeout(() => {
+  wlthToastTimer = setTimeout(() => {
     toast.hidden = true;
     toast.classList.remove('has-action');
   }, hasAction ? 5200 : 2800);
@@ -601,11 +605,11 @@ const setSliderFill = (slider: HTMLInputElement) => {
   const min = parseFloat(slider.min) || 0;
   const max = parseFloat(slider.max) || 100;
   const val = parseFloat(slider.value) || 0;
-  const pct = max > min ? clamp(((val - min) / (max - min)) * 100, 0, 100) : 0;
-  slider.style.setProperty('--slider-pct', `${pct}%`);
+  const pct = max > min ? wlthClamp(((val - min) / (max - min)) * 100, 0, 100) : 0;
+  slider.style.setProperty('--wlth-slider-pct', `${pct}%`);
 };
 
-const setField = (el: HTMLInputElement | HTMLSelectElement, value: string, force = false) => {
+const wlthSetField = (el: HTMLInputElement | HTMLSelectElement, value: string, force = false) => {
   if ((force || document.activeElement !== el) && el.value !== value) {
     el.value = value;
   }
@@ -614,8 +618,8 @@ const setField = (el: HTMLInputElement | HTMLSelectElement, value: string, force
 const syncFormControls = (a: WealthAnalysis, forceInputs = false) => {
   const inp = a.inputs;
   const cur = inp.currency;
-  const sym = CURRENCIES[cur].symbol;
-  const freq = FREQUENCIES[inp.frequency];
+  const sym = WLTH_CURRENCIES[cur].symbol;
+  const freq = WLTH_FREQUENCIES[inp.frequency];
 
   // Currency symbols
   document.querySelectorAll<HTMLElement>('[data-currency]').forEach((el) => {
@@ -648,38 +652,38 @@ const syncFormControls = (a: WealthAnalysis, forceInputs = false) => {
     const isZeroPlaceholder = el instanceof HTMLInputElement && el.placeholder === '0';
     if (el.dataset.format === 'currency') {
       const n = Number(val);
-      const formatted = n === 0 && isZeroPlaceholder ? '' : formatCurrencyInput(n);
-      setField(el, formatted, forceInputs);
-    } else if (TEXT_KEYS.has(key)) {
-      setField(el, String(val ?? ''), forceInputs);
+      const formatted = n === 0 && isZeroPlaceholder ? '' : wlthFormatCurrencyInput(n);
+      wlthSetField(el, formatted, forceInputs);
+    } else if (WLTH_TEXT_KEYS.has(key)) {
+      wlthSetField(el, String(val ?? ''), forceInputs);
     } else {
       const n = Number(val);
-      const formatted = n === 0 && isZeroPlaceholder ? '' : String(round2(n));
-      setField(el, formatted, forceInputs);
+      const formatted = n === 0 && isZeroPlaceholder ? '' : String(wlthRound2(n));
+      wlthSetField(el, formatted, forceInputs);
     }
   });
 
   // Sliders sync
-  const slStartAge = $<HTMLInputElement>('slider-start-age');
-  slStartAge.value = String(clamp(inp.startAge, 0, 75));
+  const slStartAge = wlthEl<HTMLInputElement>('slider-start-age');
+  slStartAge.value = String(wlthClamp(inp.startAge, 0, 75));
   setSliderFill(slStartAge);
 
-  const slEndAge = $<HTMLInputElement>('slider-end-age');
-  slEndAge.value = String(clamp(inp.endAge, 10, 95));
+  const slEndAge = wlthEl<HTMLInputElement>('slider-end-age');
+  slEndAge.value = String(wlthClamp(inp.endAge, 10, 95));
   setSliderFill(slEndAge);
 
-  const slContrib = $<HTMLInputElement>('slider-contribution');
+  const slContrib = wlthEl<HTMLInputElement>('slider-contribution');
   slContrib.max = String(freq.sliderMax);
   slContrib.step = String(freq.sliderStep);
-  slContrib.value = String(clamp(inp.contributionAmount, 0, freq.sliderMax));
+  slContrib.value = String(wlthClamp(inp.contributionAmount, 0, freq.sliderMax));
   setSliderFill(slContrib);
 
-  const slReturn = $<HTMLInputElement>('slider-return');
-  slReturn.value = String(clamp(inp.annualReturn, 0, 16));
+  const slReturn = wlthEl<HTMLInputElement>('slider-return');
+  slReturn.value = String(wlthClamp(inp.annualReturn, 0, 16));
   setSliderFill(slReturn);
 
-  const slEsc = $<HTMLInputElement>('slider-escalation');
-  slEsc.value = String(clamp(inp.annualEscalation, 0, 10));
+  const slEsc = wlthEl<HTMLInputElement>('slider-escalation');
+  slEsc.value = String(wlthClamp(inp.annualEscalation, 0, 10));
   setSliderFill(slEsc);
 
   // Horizon badges
@@ -687,23 +691,23 @@ const syncFormControls = (a: WealthAnalysis, forceInputs = false) => {
     a.plan.horizonYears > 0
       ? `${formatYearsShort(a.plan.horizonYears)} · ${a.plan.startDate.getFullYear()} → ${a.plan.endDate.getFullYear()}`
       : 'Set end > start';
-  $('horizon-badge-age').textContent = horizonStr;
-  $('horizon-badge-date').textContent =
-    a.plan.horizonMonths > 0 ? formatDuration(a.plan.horizonMonths) : 'End must follow start';
+  wlthEl('horizon-badge-age').textContent = horizonStr;
+  wlthEl('horizon-badge-date').textContent =
+    a.plan.horizonMonths > 0 ? wlthFormatDuration(a.plan.horizonMonths) : 'End must follow start';
 
   // Contribution annualized equivalent badge
   if (inp.contributionAmount > 0) {
-    $('contrib-equiv-badge').textContent = `${formatCompactMoney(a.annualContribution, cur)}/yr · ${formatMoney(
+    wlthEl('contrib-equiv-badge').textContent = `${wlthFormatCompactMoney(a.annualContribution, cur)}/yr · ${wlthFormatMoney(
       a.dailyEquivalent,
       cur,
       a.dailyEquivalent < 10
     )}/day`;
   } else {
-    $('contrib-equiv-badge').textContent = 'No recurring deposits';
+    wlthEl('contrib-equiv-badge').textContent = 'No recurring deposits';
   }
 
   // Starting sum subtle tag
-  $('starting-sum-share').textContent =
+  wlthEl('starting-sum-share').textContent =
     inp.startingSum > 0 && a.plan.totalInvested > 0
       ? `${Math.round((inp.startingSum / a.plan.totalInvested) * 100)}% of total cash in`
       : '';
@@ -712,7 +716,7 @@ const syncFormControls = (a: WealthAnalysis, forceInputs = false) => {
   document.querySelectorAll<HTMLButtonElement>('[data-contrib-preset]').forEach((btn, idx) => {
     const presetVal = freq.presets[idx];
     if (presetVal === undefined) return;
-    btn.textContent = formatCompactMoney(presetVal, cur);
+    btn.textContent = wlthFormatCompactMoney(presetVal, cur);
     btn.dataset.presetValue = String(presetVal);
     btn.classList.toggle('active', Math.abs(inp.contributionAmount - presetVal) < 0.01);
   });
@@ -732,18 +736,18 @@ const syncFormControls = (a: WealthAnalysis, forceInputs = false) => {
   // Starting sum pills
   document.querySelectorAll<HTMLButtonElement>('[data-starting]').forEach((btn) => {
     const v = parseFloat(btn.dataset.starting || '0');
-    btn.textContent = v === 0 ? `${sym}0` : formatCompactMoney(v, cur);
+    btn.textContent = v === 0 ? `${sym}0` : wlthFormatCompactMoney(v, cur);
     btn.classList.toggle('active', Math.abs(inp.startingSum - v) < 0.01);
   });
 
   // Market return benchmark pills & hint
-  let matchedBench = MARKET_BENCHMARKS.find((b) => Math.abs(b.annualReturn - inp.annualReturn) < 0.05);
+  let matchedBench = WLTH_MARKET_BENCHMARKS.find((b) => Math.abs(b.annualReturn - inp.annualReturn) < 0.05);
   document.querySelectorAll<HTMLButtonElement>('[data-return]').forEach((btn) => {
     const v = parseFloat(btn.dataset.return || '0');
     btn.classList.toggle('active', Math.abs(inp.annualReturn - v) < 0.05);
   });
   const realNet = a.plan.realEffectiveAnnualReturn;
-  $('return-hint').textContent = matchedBench
+  wlthEl('return-hint').textContent = matchedBench
     ? `${matchedBench.description} Net real return after ${inp.inflationRate}% inflation & ${inp.feeRate}% fee: ${realNet.toFixed(1)}%/yr.`
     : `Custom rate (${inp.annualReturn}% nominal). Net real return after ${inp.inflationRate}% inflation & ${inp.feeRate}% fee: ${realNet.toFixed(1)}%/yr.`;
 
@@ -754,15 +758,15 @@ const syncFormControls = (a: WealthAnalysis, forceInputs = false) => {
   });
 
   // Hero Today's Dollars switch
-  const realToggle = $<HTMLInputElement>('toggle-real-dollars');
+  const realToggle = wlthEl<HTMLInputElement>('toggle-real-dollars');
   if (realToggle.checked !== inp.showRealDollars) realToggle.checked = inp.showRealDollars;
 
   // Period schedule switch label (Monthly / Bi-Weekly / Weekly / Yearly)
-  const periodBtn = $('schedule-btn-period');
+  const periodBtn = wlthEl('schedule-btn-period');
   periodBtn.textContent = inp.frequency === 'yearly' ? 'Periods' : freq.label;
   periodBtn.hidden = inp.frequency === 'yearly';
-  if (inp.frequency === 'yearly' && scheduleView === 'period') {
-    scheduleView = 'yearly';
+  if (inp.frequency === 'yearly' && wlthScheduleView === 'period') {
+    wlthScheduleView = 'yearly';
     syncScheduleSwitch();
   }
 
@@ -789,16 +793,16 @@ const milestonesMatch = (
 const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
   const inp = a.inputs;
   const cur = inp.currency;
-  const sym = CURRENCIES[cur].symbol;
-  const freq = FREQUENCIES[inp.frequency];
+  const sym = WLTH_CURRENCIES[cur].symbol;
+  const freq = WLTH_FREQUENCIES[inp.frequency];
   const real = inp.showRealDollars;
   const boostVal = real ? a.realStepUpAdvantage : a.stepUpAdvantage;
 
   // --- 1. Step up by Age ---
-  const ageCard = $('age-step-card');
-  const ageToggle = $<HTMLInputElement>('toggle-age-step');
-  const agePanel = $('age-step-panel');
-  const ageBoost = $('age-step-boost');
+  const ageCard = wlthEl('age-step-card');
+  const ageToggle = wlthEl<HTMLInputElement>('toggle-age-step');
+  const agePanel = wlthEl('age-step-panel');
+  const ageBoost = wlthEl('age-step-boost');
   ageCard.classList.toggle('is-active', inp.ageStepEnabled);
   if (ageToggle.checked !== inp.ageStepEnabled) ageToggle.checked = inp.ageStepEnabled;
   agePanel.hidden = !inp.ageStepEnabled;
@@ -807,27 +811,27 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
     const sorted = inp.ageStepMilestones.slice().sort((x, y) => x.age - y.age);
     const firstAge = sorted[0]!.age;
     const lastStep = sorted[sorted.length - 1]!;
-    $('age-step-summary').textContent = `${sorted.length} step${sorted.length === 1 ? '' : 's'} · Age ${firstAge}→${
+    wlthEl('age-step-summary').textContent = `${sorted.length} step${sorted.length === 1 ? '' : 's'} · Age ${firstAge}→${
       lastStep.age
-    } (${formatCompactMoney(inp.contributionAmount, cur)} → ${formatCompactMoney(lastStep.amount, cur)}${freq.shortLabel})`;
-    $('age-step-trail').textContent = `${formatCompactMoney(inp.contributionAmount, cur)} → ${formatCompactMoney(
+    } (${wlthFormatCompactMoney(inp.contributionAmount, cur)} → ${wlthFormatCompactMoney(lastStep.amount, cur)}${freq.shortLabel})`;
+    wlthEl('age-step-trail').textContent = `${wlthFormatCompactMoney(inp.contributionAmount, cur)} → ${wlthFormatCompactMoney(
       a.finalRecurringAmount,
       cur
     )}${freq.shortLabel}`;
   } else {
-    $('age-step-summary').textContent = 'Jump deposits to target amounts at key ages';
-    $('age-step-trail').textContent = '';
+    wlthEl('age-step-summary').textContent = 'Jump deposits to target amounts at key ages';
+    wlthEl('age-step-trail').textContent = '';
   }
 
   if (inp.ageStepEnabled && boostVal >= 100) {
     ageBoost.hidden = false;
-    ageBoost.textContent = `+${formatCompactMoney(boostVal, cur)}`;
+    ageBoost.textContent = `+${wlthFormatCompactMoney(boostVal, cur)}`;
   } else {
     ageBoost.hidden = true;
   }
 
   // Highlight matching Age preset pill or Custom
-  const agePresets = AGE_STEP_PRESETS_BY_FREQ[inp.frequency];
+  const agePresets = WLTH_AGE_STEP_PRESETS_BY_FREQ[inp.frequency];
   let matchedAgePresetId: string | null = null;
   for (const p of agePresets) {
     if (milestonesMatch(inp.ageStepMilestones, p.milestones)) {
@@ -842,12 +846,12 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
   });
 
   // Render editable Age Milestone rows without disrupting active typing focus
-  const ageListEl = $('age-step-list');
+  const ageListEl = wlthEl('age-step-list');
   const listKey = `${inp.ageStepMilestones.length}|${cur}|${inp.frequency}`;
   const isEditingAgeList = ageListEl.contains(document.activeElement);
-  if (forceInputs || listKey !== lastAgeListKey || !isEditingAgeList) {
-    if (listKey !== lastAgeListKey || forceInputs) {
-      lastAgeListKey = listKey;
+  if (forceInputs || listKey !== wlthLastAgeListKey || !isEditingAgeList) {
+    if (listKey !== wlthLastAgeListKey || forceInputs) {
+      wlthLastAgeListKey = listKey;
       ageListEl.innerHTML = inp.ageStepMilestones
         .map(
           (m, idx) => `
@@ -858,12 +862,12 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
           </div>
           <span class="age-step-arrow" aria-hidden="true">→</span>
           <div class="input-wrap compact-wrap">
-            <span class="prefix">${escapeHtml(sym)}</span>
-            <input type="text" class="age-step-amount" data-step-idx="${idx}" data-format="currency" inputmode="decimal" value="${formatCurrencyInput(
+            <span class="prefix">${wlthEscapeHtml(sym)}</span>
+            <input type="text" class="age-step-amount" data-step-idx="${idx}" data-format="currency" inputmode="decimal" value="${wlthFormatCurrencyInput(
               m.amount,
               0
             )}" aria-label="Deposit amount for step ${idx + 1}" />
-            <span class="suffix">${escapeHtml(freq.shortLabel)}</span>
+            <span class="suffix">${wlthEscapeHtml(freq.shortLabel)}</span>
           </div>
           <button type="button" class="age-step-remove" data-remove-step="${idx}" title="Remove age step" aria-label="Remove age step ${idx + 1}">×</button>
         </div>`
@@ -873,46 +877,46 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
       const ageInputs = ageListEl.querySelectorAll<HTMLInputElement>('.age-step-age');
       const amtInputs = ageListEl.querySelectorAll<HTMLInputElement>('.age-step-amount');
       inp.ageStepMilestones.forEach((m, idx) => {
-        if (ageInputs[idx]) setField(ageInputs[idx]!, String(m.age), false);
-        if (amtInputs[idx]) setField(amtInputs[idx]!, formatCurrencyInput(m.amount, 0), false);
+        if (ageInputs[idx]) wlthSetField(ageInputs[idx]!, String(m.age), false);
+        if (amtInputs[idx]) wlthSetField(amtInputs[idx]!, wlthFormatCurrencyInput(m.amount, 0), false);
       });
     }
   }
 
   // --- 2. Step up by Time Frame ---
-  const intCard = $('interval-step-card');
-  const intToggle = $<HTMLInputElement>('toggle-interval-step');
-  const intPanel = $('interval-step-panel');
-  const intBoost = $('interval-step-boost');
+  const intCard = wlthEl('interval-step-card');
+  const intToggle = wlthEl<HTMLInputElement>('toggle-interval-step');
+  const intPanel = wlthEl('interval-step-panel');
+  const intBoost = wlthEl('interval-step-boost');
   intCard.classList.toggle('is-active', inp.intervalStepEnabled);
   if (intToggle.checked !== inp.intervalStepEnabled) intToggle.checked = inp.intervalStepEnabled;
   intPanel.hidden = !inp.intervalStepEnabled;
 
   if (inp.intervalStepEnabled && inp.intervalStepAmount > 0) {
-    $('interval-step-summary').textContent = `+${formatMoney(inp.intervalStepAmount, cur)}${freq.shortLabel} every ${
+    wlthEl('interval-step-summary').textContent = `+${wlthFormatMoney(inp.intervalStepAmount, cur)}${freq.shortLabel} every ${
       inp.intervalStepYears
     } yr${inp.intervalStepYears === 1 ? '' : 's'}`;
   } else {
-    $('interval-step-summary').textContent = 'Increase deposits every 1, 2, or 5 years';
+    wlthEl('interval-step-summary').textContent = 'Increase deposits every 1, 2, or 5 years';
   }
 
   if (inp.intervalStepEnabled && boostVal >= 100 && !inp.ageStepEnabled) {
     intBoost.hidden = false;
-    intBoost.textContent = `+${formatCompactMoney(boostVal, cur)}`;
+    intBoost.textContent = `+${wlthFormatCompactMoney(boostVal, cur)}`;
   } else if (inp.intervalStepEnabled && inp.ageStepEnabled && inp.intervalStepAmount > 0) {
     intBoost.hidden = false;
-    intBoost.textContent = `+${formatCompactMoney(inp.intervalStepAmount, cur)}/${inp.intervalStepYears}y`;
+    intBoost.textContent = `+${wlthFormatCompactMoney(inp.intervalStepAmount, cur)}/${inp.intervalStepYears}y`;
   } else {
     intBoost.hidden = true;
   }
 
   // Combo presets (e.g. +$25 / 1y, +$50 / 2y, +$150 / 5y)
-  const intPresets = INTERVAL_STEP_PRESETS_BY_FREQ[inp.frequency];
+  const intPresets = WLTH_INTERVAL_STEP_PRESETS_BY_FREQ[inp.frequency];
   document.querySelectorAll<HTMLButtonElement>('[data-interval-preset]').forEach((btn) => {
     const id = btn.dataset.intervalPreset || '';
     const preset = intPresets.find((p) => p.id === id);
     if (!preset) return;
-    btn.textContent = `+${formatCompactMoney(preset.amount, cur)} / ${preset.everyYears}y`;
+    btn.textContent = `+${wlthFormatCompactMoney(preset.amount, cur)} / ${preset.everyYears}y`;
     btn.classList.toggle(
       'active',
       inp.intervalStepYears === preset.everyYears && Math.abs(inp.intervalStepAmount - preset.amount) < 0.01
@@ -926,17 +930,17 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
   });
 
   // Step amount pills
-  const amtPresets = INTERVAL_AMOUNT_PILLS_BY_FREQ[inp.frequency];
+  const amtPresets = WLTH_INTERVAL_AMOUNT_PILLS_BY_FREQ[inp.frequency];
   document.querySelectorAll<HTMLButtonElement>('[data-interval-amt-idx]').forEach((btn, idx) => {
     const amt = amtPresets[idx];
     if (amt === undefined) return;
-    btn.textContent = `+${formatCompactMoney(amt, cur)}`;
+    btn.textContent = `+${wlthFormatCompactMoney(amt, cur)}`;
     btn.dataset.intervalAmtVal = String(amt);
     btn.classList.toggle('active', Math.abs(inp.intervalStepAmount - amt) < 0.01);
   });
 
   // Live preview trajectory line
-  const previewEl = $('interval-step-preview');
+  const previewEl = wlthEl('interval-step-preview');
   if (inp.intervalStepEnabled && inp.intervalStepAmount > 0 && a.plan.horizonYears > 0) {
     const totalYears = Math.max(1, Math.ceil(a.plan.horizonYears));
     const stepCount = Math.floor(Math.max(0, totalYears - 1) / inp.intervalStepYears);
@@ -947,13 +951,13 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
     );
     const boostHtml =
       !inp.ageStepEnabled && boostVal >= 100
-        ? ` (<strong>+${formatCompactMoney(boostVal, cur)}</strong> vs. flat)`
+        ? ` (<strong>+${wlthFormatCompactMoney(boostVal, cur)}</strong> vs. flat)`
         : '';
     previewEl.innerHTML = `${stepCount} step-up${stepCount === 1 ? '' : 's'} over ${formatYearsShort(
       a.plan.horizonYears
-    )}: <strong>${escapeHtml(formatMoney(inp.contributionAmount, cur))} → ${escapeHtml(
-      formatMoney(endRate, cur)
-    )}${escapeHtml(freq.shortLabel)}</strong>${boostHtml}`;
+    )}: <strong>${wlthEscapeHtml(wlthFormatMoney(inp.contributionAmount, cur))} → ${wlthEscapeHtml(
+      wlthFormatMoney(endRate, cur)
+    )}${wlthEscapeHtml(freq.shortLabel)}</strong>${boostHtml}`;
   } else {
     previewEl.textContent = '';
   }
@@ -961,7 +965,7 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
 
 // ---------- Hero, Stats, Delta Badges, Advantage, Notes ----------
 
-const setDeltaBadge = (el: HTMLElement, text: string | null, sentiment: 'better' | 'worse' | 'neutral') => {
+const wlthSetDeltaBadge = (el: HTMLElement, text: string | null, sentiment: 'better' | 'worse' | 'neutral') => {
   if (!text) {
     el.hidden = true;
     el.textContent = '';
@@ -974,174 +978,211 @@ const setDeltaBadge = (el: HTMLElement, text: string | null, sentiment: 'better'
 };
 
 const renderPinnedBar = (a: WealthAnalysis) => {
-  const bar = $('pinned-bar');
-  const pinBtn = $('btn-pin');
-  const pinText = $('btn-pin-text');
-  const isPinned = Boolean(pinnedState && pinnedAnalysis);
+  const bar = wlthEl('pinned-bar');
+  const pinBtn = wlthEl('btn-pin');
+  const pinText = wlthEl('btn-pin-text');
+  const isPinned = Boolean(wlthPinnedState && wlthPinnedAnalysis);
 
   pinBtn.classList.toggle('is-pinned', isPinned);
   pinBtn.setAttribute('aria-pressed', String(isPinned));
   pinBtn.title = isPinned ? 'Unpin Plan A comparison' : 'Pin current plan as Plan A to compare against changes';
   pinText.textContent = isPinned ? 'Pinned · Clear' : 'Pin to compare';
 
-  if (!isPinned || !pinnedAnalysis) {
+  if (!isPinned || !wlthPinnedAnalysis) {
     bar.hidden = true;
     return;
   }
 
   bar.hidden = false;
-  const p = pinnedAnalysis.inputs;
-  const freq = FREQUENCIES[p.frequency];
+  const p = wlthPinnedAnalysis.inputs;
+  const freq = WLTH_FREQUENCIES[p.frequency];
   const cur = a.inputs.currency;
   const horizonLabel =
-    p.mode === 'age' ? `Age ${p.startAge}→${p.endAge}` : `${formatYearsShort(pinnedAnalysis.plan.horizonYears)}`;
-  $('pinned-bar-meta').textContent = `· ${horizonLabel} · ${formatCompactMoney(p.contributionAmount, cur)}${
+    p.mode === 'age' ? `Age ${p.startAge}→${p.endAge}` : `${formatYearsShort(wlthPinnedAnalysis.plan.horizonYears)}`;
+  wlthEl('pinned-bar-meta').textContent = `· ${horizonLabel} · ${wlthFormatCompactMoney(p.contributionAmount, cur)}${
     freq.shortLabel
-  } @ ${p.annualReturn}% (${formatCompactMoney(activeBalance(pinnedAnalysis.plan, a.inputs.showRealDollars), cur)})`;
+  } @ ${p.annualReturn}% (${wlthFormatCompactMoney(activeBalance(wlthPinnedAnalysis.plan, a.inputs.showRealDollars), cur)})`;
 };
 
 const renderResults = (a: WealthAnalysis) => {
   const inp = a.inputs;
   const cur = inp.currency;
   const real = inp.showRealDollars;
-  const freq = FREQUENCIES[inp.frequency];
+  const freq = WLTH_FREQUENCIES[inp.frequency];
 
   // Hero Label
   const targetDescriptor =
     inp.mode === 'age'
       ? `AT AGE ${Math.round(inp.endAge)}`
-      : `BY ${formatMonthYear(a.plan.endDate, cur).toUpperCase()}`;
-  $('hero-label').textContent = real
+      : `BY ${wlthFormatMonthYear(a.plan.endDate, cur).toUpperCase()}`;
+  wlthEl('hero-label').textContent = real
     ? `TODAY'S PURCHASING POWER ${targetDescriptor}`
     : `PROJECTED WEALTH ${targetDescriptor}`;
 
   if (!a.hasPlan) {
-    $('out-ending-wealth').textContent = '—';
-    $('out-horizon-tag').textContent = '';
-    $('out-hero-sub').textContent = 'Enter a starting sum or recurring deposit to see compounding growth.';
-    $('out-multiplier-pill').textContent = '—';
-    $('out-real-companion').textContent = '';
-    $('out-invested').textContent = '—';
-    $('out-invested-sub').textContent = '';
-    $('out-growth').textContent = '—';
-    $('out-growth-sub').textContent = '';
-    $('out-income').textContent = '—';
-    $('out-income-sub').textContent = '';
-    $('advantage-card').hidden = true;
-    $('hero-delta-row').hidden = true;
+    wlthEl('out-ending-wealth').textContent = '—';
+    wlthEl('out-horizon-tag').textContent = '';
+    wlthEl('out-hero-sub').textContent = 'Enter a starting sum or recurring deposit to see compounding growth.';
+    wlthEl('out-multiplier-pill').textContent = '—';
+    wlthEl('out-real-companion').textContent = '';
+    wlthEl('out-print-meta').textContent = '';
+    wlthEl('out-invested').textContent = '—';
+    wlthEl('out-invested-sub').textContent = '';
+    wlthEl('out-growth').textContent = '—';
+    wlthEl('out-growth-sub').textContent = '';
+    wlthEl('out-income').textContent = '—';
+    wlthEl('out-income-sub').textContent = '';
+    wlthEl('advantage-card').hidden = true;
+    wlthEl('hero-delta-row').hidden = true;
+    wlthEl('delta-invested').hidden = true;
+    wlthEl('delta-growth').hidden = true;
+    wlthEl('delta-income-stat').hidden = true;
+    wlthEl('bar-start').style.width = '0%';
+    wlthEl('bar-contrib').style.width = '0%';
+    wlthEl('bar-growth').style.width = '0%';
+    wlthEl('legend-bar-start').hidden = true;
+    wlthEl('out-bar-start').textContent = '—';
+    wlthEl('out-bar-contrib').textContent = '—';
+    wlthEl('out-bar-growth').textContent = '—';
+    wlthEl('out-wealth-ratio').textContent = '—';
+    wlthEl('out-real-rate-tag').textContent = '';
+    wlthEl('wealth-ledger-list').innerHTML = '';
     return;
   }
 
   const endBal = activeBalance(a.plan, real);
+  const lastRow = a.plan.rows[a.plan.rows.length - 1];
+  const investedDisplay = real && lastRow ? lastRow.realCumulativeContributed : a.plan.totalInvested;
   const growthDisplay = real ? a.plan.realTotalGrowth : a.plan.totalGrowth;
+  const growthShareDisplay = endBal > 0 ? Math.max(0, (growthDisplay / endBal) * 100) : 0;
+  const multiplierDisplay = investedDisplay > 0 ? endBal / investedDisplay : 0;
   const incomeDisplay = real ? a.plan.realMonthlySafeWithdrawal : a.plan.monthlySafeWithdrawal;
   const annualIncomeDisplay = real ? a.plan.realAnnualSafeWithdrawal : a.plan.annualSafeWithdrawal;
 
-  $('out-ending-wealth').textContent = formatMoney(endBal, cur);
-  $('out-horizon-tag').textContent = `in ${formatYearsShort(a.plan.horizonYears)}`;
-  $('out-hero-sub').textContent = `${formatMoney(a.plan.totalInvested, cur)} invested · ${formatMoney(
-    a.plan.totalGrowth,
+  wlthEl('out-ending-wealth').textContent = wlthFormatMoney(endBal, cur);
+  wlthEl('out-horizon-tag').textContent = `in ${formatYearsShort(a.plan.horizonYears)}`;
+  wlthEl('out-hero-sub').textContent = `${wlthFormatMoney(investedDisplay, cur)} invested · ${wlthFormatSignedMoney(
+    growthDisplay,
     cur
-  )} compound growth (${Math.max(0, a.plan.growthSharePct).toFixed(1)}%)`;
+  )} compound growth (${growthShareDisplay.toFixed(1)}%)${real ? " · today's $" : ''}`;
 
-  $('out-multiplier-pill').textContent = `${formatMultiplier(a.plan.growthMultiplier)} your money`;
-  $('out-real-companion').textContent = real
-    ? `Nominal future value: ${formatMoney(a.plan.endingBalance, cur)}`
+  wlthEl('out-multiplier-pill').textContent = `${formatMultiplier(multiplierDisplay)} your money`;
+  wlthEl('out-real-companion').textContent = real
+    ? `Nominal future value: ${wlthFormatMoney(a.plan.endingBalance, cur)}`
     : inp.inflationRate > 0
-      ? `Today's purchasing power: ${formatMoney(a.plan.realEndingBalance, cur)}`
+      ? `Today's purchasing power: ${wlthFormatMoney(a.plan.realEndingBalance, cur)}`
       : `Zero inflation assumed`;
 
   // Print metadata line
-  $('out-print-meta').textContent = `Plan: ${
+  wlthEl('out-print-meta').textContent = `Plan: ${
     inp.mode === 'age' ? `Age ${inp.startAge}→${inp.endAge}` : `${inp.startDate}→${inp.endDate}`
-  } (${formatYearsShort(a.plan.horizonYears)}) · ${formatMoney(inp.startingSum, cur)} start + ${formatMoney(
+  } (${formatYearsShort(a.plan.horizonYears)}) · ${wlthFormatMoney(inp.startingSum, cur)} start + ${wlthFormatMoney(
     inp.contributionAmount,
     cur
   )}${freq.shortLabel} · ${inp.annualReturn}% return · ${inp.feeRate}% fee · ${inp.inflationRate}% inflation`;
 
   // Stat 1: Total Invested
-  $('out-invested').textContent = formatMoney(a.plan.totalInvested, cur);
-  $('out-invested-sub').textContent =
+  wlthEl('out-invested').textContent = wlthFormatMoney(a.plan.totalInvested, cur);
+  wlthEl('out-invested-sub').textContent =
     a.hasStepUps && a.finalRecurringAmount > inp.contributionAmount + 0.5
-      ? `${formatCompactMoney(inp.contributionAmount, cur)} → ${formatCompactMoney(a.finalRecurringAmount, cur)}${freq.shortLabel} stepped`
+      ? `${wlthFormatCompactMoney(inp.contributionAmount, cur)} → ${wlthFormatCompactMoney(a.finalRecurringAmount, cur)}${freq.shortLabel} stepped`
       : inp.startingSum > 0 && a.plan.totalContributions > 0
-        ? `${formatCompactMoney(inp.startingSum, cur)} start + ${formatCompactMoney(a.plan.totalContributions, cur)} deposits`
+        ? `${wlthFormatCompactMoney(inp.startingSum, cur)} start + ${wlthFormatCompactMoney(a.plan.totalContributions, cur)} deposits`
         : inp.startingSum > 0
           ? 'Lump sum starting capital only'
-          : `${formatMoney(inp.contributionAmount, cur)}${freq.shortLabel} recurring`;
+          : `${wlthFormatMoney(inp.contributionAmount, cur)}${freq.shortLabel} recurring`;
 
   // Stat 2: Compound Growth
-  $('out-growth').textContent = `${growthDisplay >= 0 ? '+' : ''}${formatMoney(growthDisplay, cur)}`;
-  $('out-growth-sub').textContent = real
+  wlthEl('out-growth').textContent = wlthFormatSignedMoney(growthDisplay, cur);
+  wlthEl('out-growth-sub').textContent = real
     ? `Real gain above inflation · ${a.plan.realEffectiveAnnualReturn.toFixed(1)}%/yr`
     : `${Math.max(0, a.plan.growthSharePct).toFixed(1)}% of final wealth · ${formatMultiplier(a.plan.growthMultiplier)}`;
 
   // Stat 3: Sustainable Retirement Income (Interactive Goal Trigger)
-  $('out-income-label').textContent = `${inp.safeWithdrawalRate}% Monthly income`;
-  $('out-income').textContent = `${formatMoney(incomeDisplay, cur)}/mo`;
-  $('out-income-sub').textContent = `${formatMoney(annualIncomeDisplay, cur)}/yr${real ? " (today's $)" : ''}`;
+  wlthEl('out-income-label').textContent = `${inp.safeWithdrawalRate}% Monthly income`;
+  wlthEl('out-income').textContent = `${wlthFormatMoney(incomeDisplay, cur)}/mo`;
+  wlthEl('out-income-sub').textContent = `${wlthFormatMoney(annualIncomeDisplay, cur)}/yr${real ? " (today's $)" : ''}`;
 
   // Pinned Plan A Delta Badges
-  const heroDeltaRow = $('hero-delta-row');
-  if (pinnedAnalysis && pinnedAnalysis.hasPlan) {
-    const cmp = comparePlans(a, pinnedAnalysis);
+  const heroDeltaRow = wlthEl('hero-delta-row');
+  if (wlthPinnedAnalysis && wlthPinnedAnalysis.hasPlan) {
+    const cmp = comparePlans(a, wlthPinnedAnalysis);
     heroDeltaRow.hidden = false;
-    setDeltaBadge(
-      $('delta-wealth'),
-      Math.abs(cmp.endingDelta) >= 1 ? `${formatSignedCompactMoney(cmp.endingDelta, cur)} vs Plan A` : 'Same as Plan A',
-      cmp.endingDelta > 1 ? 'better' : cmp.endingDelta < -1 ? 'worse' : 'neutral'
-    );
-    setDeltaBadge(
-      $('delta-income'),
-      Math.abs(cmp.monthlyIncomeDelta) >= 1
-        ? `${formatSignedMoney(cmp.monthlyIncomeDelta, cur, false, '/mo')}`
-        : null,
-      cmp.monthlyIncomeDelta > 1 ? 'better' : cmp.monthlyIncomeDelta < -1 ? 'worse' : 'neutral'
-    );
-    setDeltaBadge(
-      $('delta-invested'),
-      Math.abs(cmp.investedDelta) >= 1 ? `${formatSignedCompactMoney(cmp.investedDelta, cur)} vs A` : null,
-      'neutral'
-    );
-    setDeltaBadge(
-      $('delta-growth'),
-      Math.abs(cmp.growthDelta) >= 1 ? `${formatSignedCompactMoney(cmp.growthDelta, cur)} vs A` : null,
-      cmp.growthDelta > 1 ? 'better' : cmp.growthDelta < -1 ? 'worse' : 'neutral'
-    );
-    setDeltaBadge(
-      $('delta-income-stat'),
-      Math.abs(cmp.monthlyIncomeDelta) >= 1 ? `${formatSignedMoney(cmp.monthlyIncomeDelta, cur, false, '/mo')}` : null,
-      cmp.monthlyIncomeDelta > 1 ? 'better' : cmp.monthlyIncomeDelta < -1 ? 'worse' : 'neutral'
-    );
+    if (!cmp.sameCurrency) {
+      wlthSetDeltaBadge(
+        wlthEl('delta-wealth'),
+        `Different currency (${wlthPinnedAnalysis.inputs.currency} vs ${cur})`,
+        'neutral'
+      );
+      wlthSetDeltaBadge(wlthEl('delta-income'), null, 'neutral');
+      wlthSetDeltaBadge(wlthEl('delta-invested'), null, 'neutral');
+      wlthSetDeltaBadge(wlthEl('delta-growth'), null, 'neutral');
+      wlthSetDeltaBadge(wlthEl('delta-income-stat'), null, 'neutral');
+    } else {
+      wlthSetDeltaBadge(
+        wlthEl('delta-wealth'),
+        Math.abs(cmp.endingDelta) >= 1 ? `${formatSignedCompactMoney(cmp.endingDelta, cur)} vs Plan A` : 'Same as Plan A',
+        cmp.endingDelta > 1 ? 'better' : cmp.endingDelta < -1 ? 'worse' : 'neutral'
+      );
+      wlthSetDeltaBadge(
+        wlthEl('delta-income'),
+        Math.abs(cmp.monthlyIncomeDelta) >= 1
+          ? `${wlthFormatSignedMoney(cmp.monthlyIncomeDelta, cur, false, '/mo')}`
+          : null,
+        cmp.monthlyIncomeDelta > 1 ? 'better' : cmp.monthlyIncomeDelta < -1 ? 'worse' : 'neutral'
+      );
+      wlthSetDeltaBadge(
+        wlthEl('delta-invested'),
+        Math.abs(cmp.investedDelta) >= 1 ? `${formatSignedCompactMoney(cmp.investedDelta, cur)} vs A` : null,
+        'neutral'
+      );
+      wlthSetDeltaBadge(
+        wlthEl('delta-growth'),
+        Math.abs(cmp.growthDelta) >= 1 ? `${formatSignedCompactMoney(cmp.growthDelta, cur)} vs A` : null,
+        cmp.growthDelta > 1 ? 'better' : cmp.growthDelta < -1 ? 'worse' : 'neutral'
+      );
+      wlthSetDeltaBadge(
+        wlthEl('delta-income-stat'),
+        Math.abs(cmp.monthlyIncomeDelta) >= 1 ? `${wlthFormatSignedMoney(cmp.monthlyIncomeDelta, cur, false, '/mo')}` : null,
+        cmp.monthlyIncomeDelta > 1 ? 'better' : cmp.monthlyIncomeDelta < -1 ? 'worse' : 'neutral'
+      );
+    }
   } else {
     heroDeltaRow.hidden = true;
-    $('delta-invested').hidden = true;
-    $('delta-growth').hidden = true;
-    $('delta-income-stat').hidden = true;
+    wlthEl('delta-invested').hidden = true;
+    wlthEl('delta-growth').hidden = true;
+    wlthEl('delta-income-stat').hidden = true;
   }
 
   // Compounding Advantage Prestige Card
-  const advCard = $('advantage-card');
-  if (a.plan.totalGrowth >= 100) {
+  const advCard = wlthEl('advantage-card');
+  const advGrowth = real ? a.plan.realTotalGrowth : a.plan.totalGrowth;
+  const advOverHysa = real
+    ? a.plan.realEndingBalance - a.hysaBaseline.realEndingBalance
+    : a.advantageOverHysa;
+  if (advGrowth >= 100) {
     advCard.hidden = false;
-    $('out-advantage-title').textContent = `Compounding creates ${formatMoney(a.plan.totalGrowth, cur)} in pure market growth`;
-    if (a.advantageOverHysa >= 100) {
-      $('out-advantage-sub').textContent = `That's ${formatMoney(
-        a.advantageOverHysa,
+    wlthEl('out-advantage-title').textContent = `Compounding creates ${wlthFormatMoney(advGrowth, cur)} in pure market growth${
+      real ? " (today's $)" : ''
+    }`;
+    if (advOverHysa >= 100) {
+      wlthEl('out-advantage-sub').textContent = `That's ${wlthFormatMoney(
+        advOverHysa,
         cur
       )} more than parking the exact same deposits in a 4.0% savings account.`;
     } else {
-      $('out-advantage-sub').textContent = `Your capital multiplies ${formatMultiplier(
-        a.plan.growthMultiplier
+      wlthEl('out-advantage-sub').textContent = `Your capital multiplies ${formatMultiplier(
+        multiplierDisplay
       )} over ${formatYearsShort(a.plan.horizonYears)}.`;
     }
-    const r72El = $('out-advantage-rule72');
+    const r72El = wlthEl('out-advantage-rule72');
     if (Number.isFinite(a.plan.doublingYears) && a.plan.doublingYears < 100) {
       r72El.hidden = false;
+      const stepAdv = real ? a.realStepUpAdvantage : a.stepUpAdvantage;
       const stepPart =
-        a.hasStepUps && (real ? a.realStepUpAdvantage : a.stepUpAdvantage) >= 100
-          ? ` Deposit step-ups add <strong>+${escapeHtml(
-              formatMoney(real ? a.realStepUpAdvantage : a.stepUpAdvantage, cur)
+        a.hasStepUps && stepAdv >= 100
+          ? ` Deposit step-ups add <strong>+${wlthEscapeHtml(
+              wlthFormatMoney(stepAdv, cur)
             )}</strong> vs. flat deposits.`
           : '';
       r72El.innerHTML = `At <strong>${a.plan.effectiveAnnualReturn.toFixed(
@@ -1162,112 +1203,122 @@ const renderResults = (a: WealthAnalysis) => {
   const contribPct = (a.plan.totalContributions / totalPos) * 100;
   const growthPct = (Math.max(0, a.plan.totalGrowth) / totalPos) * 100;
 
-  $('bar-start').style.width = `${startPct.toFixed(2)}%`;
-  $('bar-contrib').style.width = `${contribPct.toFixed(2)}%`;
-  $('bar-growth').style.width = `${growthPct.toFixed(2)}%`;
-  $('legend-bar-start').hidden = a.plan.startingSum <= 0;
+  wlthEl('bar-start').style.width = `${startPct.toFixed(2)}%`;
+  wlthEl('bar-contrib').style.width = `${contribPct.toFixed(2)}%`;
+  wlthEl('bar-growth').style.width = `${growthPct.toFixed(2)}%`;
+  wlthEl('legend-bar-start').hidden = a.plan.startingSum <= 0;
 
-  $('out-bar-start').textContent = formatMoney(a.plan.startingSum, cur);
-  $('out-bar-contrib').textContent = formatMoney(a.plan.totalContributions, cur);
-  $('out-bar-growth').textContent = formatMoney(a.plan.totalGrowth, cur);
-  $('out-wealth-ratio').textContent = `${formatMultiplier(a.plan.growthMultiplier)} wealth multiplier`;
-  $('out-real-rate-tag').textContent = `${a.plan.realEffectiveAnnualReturn.toFixed(1)}% real CAGR`;
+  wlthEl('out-bar-start').textContent = wlthFormatMoney(a.plan.startingSum, cur);
+  wlthEl('out-bar-contrib').textContent = wlthFormatMoney(a.plan.totalContributions, cur);
+  wlthEl('out-bar-growth').textContent = wlthFormatMoney(a.plan.totalGrowth, cur);
+  wlthEl('out-wealth-ratio').textContent = `${formatMultiplier(a.plan.growthMultiplier)} wealth multiplier`;
+  wlthEl('out-real-rate-tag').textContent = `${a.plan.realEffectiveAnnualReturn.toFixed(1)}% real CAGR`;
 
   const ledgerRows: Array<{ label: string; value: string; cls?: string }> = [
-    { label: 'Projected balance (Nominal)', value: formatMoney(a.plan.endingBalance, cur) },
+    { label: 'Projected balance (Nominal)', value: wlthFormatMoney(a.plan.endingBalance, cur) },
     {
       label: `Today's purchasing power (${inp.inflationRate}% inflation)`,
-      value: formatMoney(a.plan.realEndingBalance, cur)
+      value: wlthFormatMoney(a.plan.realEndingBalance, cur)
     },
     {
-      label: `Annual safe income (${inp.safeWithdrawalRate}% SWR)`,
-      value: `${formatMoney(a.plan.annualSafeWithdrawal, cur)}/yr`
+      label: `Annual safe income (${inp.safeWithdrawalRate}% SWR, Nominal)`,
+      value: `${wlthFormatMoney(a.plan.annualSafeWithdrawal, cur)}/yr`
     },
     {
       label: `Monthly safe income (Today's dollars)`,
-      value: `${formatMoney(a.plan.realMonthlySafeWithdrawal, cur)}/mo`,
+      value: `${wlthFormatMoney(a.plan.realMonthlySafeWithdrawal, cur)}/mo`,
       cls: 'ledger-highlight'
     }
   ];
   if (a.plan.totalFeeDrag >= 1) {
     ledgerRows.push({
       label: `Lifetime fee drag (${inp.feeRate}%/yr)`,
-      value: `−${formatMoney(a.plan.totalFeeDrag, cur)}`,
+      value: `−${wlthFormatMoney(a.plan.totalFeeDrag, cur)}`,
       cls: 'ledger-fee'
     });
   }
-  $('wealth-ledger-list').innerHTML = ledgerRows
+  wlthEl('wealth-ledger-list').innerHTML = ledgerRows
     .map(
       (r) =>
-        `<div${r.cls ? ` class="${r.cls}"` : ''}><dt>${escapeHtml(r.label)}</dt><dd>${escapeHtml(r.value)}</dd></div>`
+        `<div${r.cls ? ` class="${r.cls}"` : ''}><dt>${wlthEscapeHtml(r.label)}</dt><dd>${wlthEscapeHtml(r.value)}</dd></div>`
     )
     .join('');
 
   // Screen reader summary (calm debounced announcement)
-  clearTimeout(srAnnounceTimer);
-  srAnnounceTimer = setTimeout(() => {
-    $('sr-summary').textContent = `Projected portfolio: ${formatMoney(endBal, cur)}${
+  clearTimeout(wlthSrAnnounceTimer);
+  wlthSrAnnounceTimer = setTimeout(() => {
+    wlthEl('sr-summary').textContent = `Projected portfolio: ${wlthFormatMoney(endBal, cur)}${
       real ? " in today's dollars" : ''
-    }, from ${formatMoney(a.plan.totalInvested, cur)} invested and ${formatMoney(a.plan.totalGrowth, cur)} growth.`;
+    }, from ${wlthFormatMoney(investedDisplay, cur)} invested and ${wlthFormatSignedMoney(growthDisplay, cur)} growth.`;
   }, 500);
 };
 
 const renderNotes = (a: WealthAnalysis) => {
-  const list = $('notes');
-  lastNoteActions = [];
+  const list = wlthEl('notes');
+  wlthLastNoteActions = [];
   if (a.notes.length === 0) {
     list.innerHTML = '';
     return;
   }
   list.innerHTML = a.notes
     .map((n, idx) => {
-      lastNoteActions[idx] = n.action;
+      wlthLastNoteActions[idx] = n.action;
       const btnHtml = n.action
-        ? `<button type="button" class="note-action-btn" data-note-action="${idx}">${escapeHtml(n.action.label)}</button>`
+        ? `<button type="button" class="note-action-btn" data-note-action="${idx}">${wlthEscapeHtml(n.action.label)}</button>`
         : '';
-      return `<li class="note ${n.level}"><span class="note-text">${escapeHtml(n.text)}</span>${btnHtml}</li>`;
+      return `<li class="note ${n.level}"><span class="note-text">${wlthEscapeHtml(n.text)}</span>${btnHtml}</li>`;
     })
     .join('');
 };
 
 // ---------- Reverse Goal-Seeker ----------
 
-const renderGoalSeeker = (a: WealthAnalysis) => {
-  const card = $('goal-seeker-card');
-  const statCard = $('stat-goal-card');
-  card.hidden = !goalSeekerOpen;
-  statCard.classList.toggle('is-open', goalSeekerOpen);
-  statCard.setAttribute('aria-expanded', String(goalSeekerOpen));
-  if (!goalSeekerOpen) return;
+const wlthRenderGoalSeeker = (a: WealthAnalysis) => {
+  const card = wlthEl('goal-seeker-card');
+  const statCard = wlthEl('stat-goal-card');
+  card.hidden = !wlthGoalSeekerOpen;
+  statCard.classList.toggle('is-open', wlthGoalSeekerOpen);
+  statCard.setAttribute('aria-expanded', String(wlthGoalSeekerOpen));
+  if (!wlthGoalSeekerOpen) return;
 
   const cur = a.inputs.currency;
-  const freq = FREQUENCIES[a.inputs.frequency];
-  const sym = CURRENCIES[cur].symbol;
+  const freq = WLTH_FREQUENCIES[a.inputs.frequency];
+  const sym = WLTH_CURRENCIES[cur].symbol;
 
   document.querySelectorAll<HTMLButtonElement>('[data-goal-target]').forEach((btn) => {
     const val = parseFloat(btn.dataset.goalTarget || '0');
-    btn.textContent = formatCompactMoney(val, cur);
-    btn.classList.toggle('active', Math.abs(goalTargetAmount - val) < 1);
+    btn.textContent = wlthFormatCompactMoney(val, cur);
+    btn.classList.toggle('active', Math.abs(wlthGoalTargetAmount - val) < 1);
   });
 
-  const targetInput = $<HTMLInputElement>('in-goal-target');
+  const targetInput = wlthEl<HTMLInputElement>('in-goal-target');
   if (document.activeElement !== targetInput) {
-    targetInput.value = formatCurrencyInput(goalTargetAmount, 0);
+    targetInput.value = wlthFormatCurrencyInput(wlthGoalTargetAmount, 0);
   }
 
-  const res = solveContributionForGoal(a, goalTargetAmount);
-  lastGoalResult = res;
-  const textEl = $('goal-result-text');
-  const applyBtn = $<HTMLButtonElement>('btn-goal-apply');
+  const res = solveContributionForGoal(a, wlthGoalTargetAmount);
+  wlthLastGoalResult = res;
+  const textEl = wlthEl('goal-result-text');
+  const applyBtn = wlthEl<HTMLButtonElement>('btn-goal-apply');
   const lensNote = res.inRealDollars ? " in today's dollars" : '';
 
   if (!res.feasible) {
-    textEl.innerHTML = `Set a positive investment horizon to solve for a <strong>${escapeHtml(
-      formatMoney(res.targetWealth, cur)
-    )}</strong> goal.`;
+    if (res.reason === 'exceeds-max') {
+      textEl.innerHTML = `Reaching <strong>${wlthEscapeHtml(wlthFormatMoney(res.targetWealth, cur))}</strong>${lensNote} in this timeframe exceeds the maximum contribution limit.`;
+    } else if (res.reason === 'no-periods') {
+      textEl.innerHTML = `Extend your horizon to at least one deposit period to solve for a <strong>${wlthEscapeHtml(
+        wlthFormatMoney(res.targetWealth, cur)
+      )}</strong> goal.`;
+    } else {
+      textEl.innerHTML = `Set a positive investment horizon to solve for a <strong>${wlthEscapeHtml(
+        wlthFormatMoney(res.targetWealth, cur)
+      )}</strong> goal.`;
+    }
     applyBtn.disabled = true;
     return;
   }
+
+  const ageOverrideNote = res.overridesAgeSteps ? ' (as a flat deposit, disabling Age Step-Ups)' : '';
 
   if (res.alreadyReached) {
     const earlyNote =
@@ -1280,24 +1331,24 @@ const renderGoalSeeker = (a: WealthAnalysis) => {
         : '!';
     const minNeededNote =
       res.requiredContribution < a.inputs.contributionAmount
-        ? ` You could reach ${escapeHtml(formatCompactMoney(res.targetWealth, cur))} with as little as <strong>${escapeHtml(
-            formatMoney(res.requiredContribution, cur)
-          )}${freq.shortLabel}</strong>.`
+        ? ` You could reach ${wlthEscapeHtml(wlthFormatCompactMoney(res.targetWealth, cur))} with as little as <strong>${wlthEscapeHtml(
+            wlthFormatMoney(res.requiredContribution, cur)
+          )}${freq.shortLabel}</strong>${ageOverrideNote}.`
         : '';
-    textEl.innerHTML = `You're already on track to exceed <strong>${escapeHtml(
-      formatMoney(res.targetWealth, cur)
+    textEl.innerHTML = `You're already on track to exceed <strong>${wlthEscapeHtml(
+      wlthFormatMoney(res.targetWealth, cur)
     )}</strong>${lensNote}${earlyNote}${minNeededNote}`;
-    applyBtn.disabled = res.requiredContribution >= a.inputs.contributionAmount;
-    applyBtn.textContent = `Set to ${sym}${formatCurrencyInput(res.requiredContribution, 0)}${freq.shortLabel}`;
+    applyBtn.disabled = !res.overridesAgeSteps && res.requiredContribution >= a.inputs.contributionAmount;
+    applyBtn.textContent = `Set to ${sym}${wlthFormatCurrencyInput(res.requiredContribution, 0)}${freq.shortLabel}`;
   } else {
     const extraNeeded = Math.max(0, res.deltaContribution);
-    textEl.innerHTML = `Requires <strong>${escapeHtml(formatMoney(res.requiredContribution, cur))}${
+    textEl.innerHTML = `Requires <strong>${wlthEscapeHtml(wlthFormatMoney(res.requiredContribution, cur))}${
       freq.shortLabel
-    }</strong> (${escapeHtml(formatMoney(extraNeeded, cur))}${
+    }</strong> (${wlthEscapeHtml(wlthFormatMoney(extraNeeded, cur))}${
       freq.shortLabel
-    } more than today) to reach <strong>${escapeHtml(formatMoney(res.targetWealth, cur))}</strong>${lensNote}.`;
+    } more than today) to reach <strong>${wlthEscapeHtml(wlthFormatMoney(res.targetWealth, cur))}</strong>${lensNote}${ageOverrideNote}.`;
     applyBtn.disabled = false;
-    applyBtn.textContent = `Apply ${formatCompactMoney(res.requiredContribution, cur)}${freq.shortLabel}`;
+    applyBtn.textContent = `Apply ${wlthFormatCompactMoney(res.requiredContribution, cur)}${freq.shortLabel}`;
   }
 };
 
@@ -1305,16 +1356,16 @@ const renderGoalSeeker = (a: WealthAnalysis) => {
 
 const syncScheduleSwitch = () => {
   document.querySelectorAll<HTMLButtonElement>('.schedule-switch-btn').forEach((btn) => {
-    const active = btn.dataset.scheduleView === scheduleView;
+    const active = btn.dataset.scheduleView === wlthScheduleView;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', String(active));
   });
 };
 
-const renderMilestones = (a: WealthAnalysis, milestones: MilestoneData[]) => {
-  const wrap = $('milestones-showcase-wrap');
-  const container = $('milestones-showcase');
-  const countEl = $('milestones-count');
+const renderMilestones = (a: WealthAnalysis, milestones: WlthMilestoneData[]) => {
+  const wrap = wlthEl('milestones-showcase-wrap');
+  const container = wlthEl('milestones-showcase');
+  const countEl = wlthEl('milestones-count');
 
   if (!a.hasPlan || milestones.length === 0) {
     wrap.hidden = true;
@@ -1324,34 +1375,34 @@ const renderMilestones = (a: WealthAnalysis, milestones: MilestoneData[]) => {
 
   wrap.hidden = false;
   const cols = Math.min(5, Math.max(2, milestones.length));
-  container.style.setProperty('--milestone-cols', String(cols));
+  container.style.setProperty('--wlth-milestone-cols', String(cols));
   container.dataset.cols = String(cols);
   countEl.textContent = `${milestones.length} Landmark${milestones.length === 1 ? '' : 's'}`;
 
-  const explainToggle = $<HTMLInputElement>('toggle-milestone-explain');
-  if (explainToggle && explainToggle.checked !== explainEnabled) {
-    explainToggle.checked = explainEnabled;
+  const explainToggle = wlthEl<HTMLInputElement>('toggle-milestone-explain');
+  if (explainToggle && explainToggle.checked !== wlthExplainEnabled) {
+    explainToggle.checked = wlthExplainEnabled;
   }
 
   container.innerHTML = milestones
     .map(
       (m) => `
-      <button type="button" class="milestone-card milestone-card-${m.key}" data-milestone-key="${m.key}" data-milestone-year="${m.year}" data-milestone-period="${m.periodIndex}" title="${explainEnabled ? `Hover or click to explain ${escapeHtml(m.title)}` : `Jump to ${escapeHtml(m.title)} in schedule`}">
+      <button type="button" class="milestone-card milestone-card-${m.key}" data-milestone-key="${m.key}" data-milestone-year="${m.year}" data-milestone-period="${m.periodIndex}" title="${wlthExplainEnabled ? `Hover or click to explain ${wlthEscapeHtml(m.title)}` : `Jump to ${wlthEscapeHtml(m.title)} in schedule`}">
         <div class="milestone-card-top">
           <span class="milestone-tag milestone-pill-${m.key}">
             <span class="milestone-tag-glyph" aria-hidden="true">${m.icon}</span>
-            <span class="milestone-tag-label">${escapeHtml(m.title)}</span>
+            <span class="milestone-tag-label">${wlthEscapeHtml(m.title)}</span>
           </span>
           <span class="milestone-card-target">Yr ${m.year}</span>
         </div>
-        <div class="milestone-card-date">${escapeHtml(m.targetTag)}</div>
+        <div class="milestone-card-date">${wlthEscapeHtml(m.targetTag)}</div>
         <div class="milestone-card-metric">
-          <span class="metric-main">${escapeHtml(m.mainMetric)}</span>
-          <span class="metric-sub">${escapeHtml(m.subMetric)}</span>
+          <span class="metric-main">${wlthEscapeHtml(m.mainMetric)}</span>
+          <span class="metric-sub">${wlthEscapeHtml(m.subMetric)}</span>
         </div>
-        <div class="milestone-card-desc">${escapeHtml(m.description)}</div>
+        <div class="milestone-card-desc">${wlthEscapeHtml(m.description)}</div>
         <div class="milestone-card-foot" data-locate-direct="true">
-          <span>${explainEnabled ? 'Explain · Locate' : 'Locate row'}</span>
+          <span>${wlthExplainEnabled ? 'Explain · Locate' : 'Locate row'}</span>
           <span aria-hidden="true">↓</span>
         </div>
       </button>
@@ -1363,42 +1414,42 @@ const renderMilestones = (a: WealthAnalysis, milestones: MilestoneData[]) => {
 };
 
 const renderMilestoneExplainPanel = () => {
-  const panel = $('milestone-explain-panel');
+  const panel = wlthEl('milestone-explain-panel');
   const cards = document.querySelectorAll<HTMLElement>('#milestones-showcase .milestone-card');
-  const activeKey: MilestoneKey | null = explainEnabled ? (hoveredMilestoneKey ?? pinnedMilestoneKey) : null;
-  const activeMs = activeKey ? lastMilestones.find((m) => m.key === activeKey) ?? null : null;
+  const activeKey: MilestoneKey | null = wlthExplainEnabled ? (wlthHoveredMilestoneKey ?? wlthPinnedMilestoneKey) : null;
+  const activeMs = activeKey ? wlthLastMilestones.find((m) => m.key === activeKey) ?? null : null;
 
   cards.forEach((card) => {
     const key = card.dataset.milestoneKey as MilestoneKey | undefined;
     card.classList.toggle('is-explained', Boolean(activeMs && key === activeMs.key));
-    card.classList.toggle('is-pinned-explain', Boolean(explainEnabled && pinnedMilestoneKey && key === pinnedMilestoneKey));
+    card.classList.toggle('is-pinned-explain', Boolean(wlthExplainEnabled && wlthPinnedMilestoneKey && key === wlthPinnedMilestoneKey));
   });
 
-  if (!explainEnabled || !activeMs) {
+  if (!wlthExplainEnabled || !activeMs) {
     panel.hidden = true;
     panel.innerHTML = '';
     return;
   }
 
-  const isPinned = pinnedMilestoneKey === activeMs.key;
+  const isPinned = wlthPinnedMilestoneKey === activeMs.key;
   panel.className = `milestone-explain-panel explain-${activeMs.key}`;
   panel.innerHTML = `
     <div class="explain-top">
       <div class="explain-top-left">
         <span class="milestone-tag milestone-pill-${activeMs.key}">
           <span class="milestone-tag-glyph" aria-hidden="true">${activeMs.icon}</span>
-          <span>${escapeHtml(activeMs.title)}</span>
+          <span>${wlthEscapeHtml(activeMs.title)}</span>
         </span>
-        <span class="explain-when">${escapeHtml(activeMs.targetTag)} · Year ${activeMs.year}</span>
+        <span class="explain-when">${wlthEscapeHtml(activeMs.targetTag)} · Year ${activeMs.year}</span>
       </div>
       <div class="explain-top-right">
         <span class="explain-state-hint">${isPinned ? 'Pinned open' : 'Click box to pin'}</span>
         ${isPinned ? '<button type="button" class="explain-close-btn" id="btn-explain-close" aria-label="Close explanation" title="Close">×</button>' : ''}
       </div>
     </div>
-    <div class="explain-headline">${escapeHtml(activeMs.explainHeadline)}</div>
-    <div class="explain-numbers">${escapeHtml(activeMs.explainNumbers)}</div>
-    <div class="explain-context">${escapeHtml(activeMs.explainContext)}</div>
+    <div class="explain-headline">${wlthEscapeHtml(activeMs.explainHeadline)}</div>
+    <div class="explain-numbers">${wlthEscapeHtml(activeMs.explainNumbers)}</div>
+    <div class="explain-context">${wlthEscapeHtml(activeMs.explainContext)}</div>
     <div class="explain-actions">
       <button type="button" class="explain-locate-btn" data-explain-locate-year="${activeMs.year}" data-explain-locate-period="${activeMs.periodIndex}">
         Jump to Year ${activeMs.year} in schedule ↓
@@ -1408,21 +1459,21 @@ const renderMilestoneExplainPanel = () => {
   panel.hidden = false;
 };
 
-const renderSchedule = (a: WealthAnalysis, milestones: MilestoneData[]) => {
-  const table = $('schedule-table');
-  const theadRow = $('schedule-thead-row');
-  const tbody = $('schedule-body');
+const renderSchedule = (a: WealthAnalysis, milestones: WlthMilestoneData[]) => {
+  const table = wlthEl('schedule-table');
+  const theadRow = wlthEl('schedule-thead-row');
+  const tbody = wlthEl('schedule-body');
   const cur = a.inputs.currency;
   const real = a.inputs.showRealDollars;
-  const freq = FREQUENCIES[a.inputs.frequency];
+  const freq = WLTH_FREQUENCIES[a.inputs.frequency];
 
-  table.dataset.view = scheduleView;
-  $('schedule-title').textContent =
-    scheduleView === 'yearly' ? 'Yearly compounding schedule' : `${freq.label} compounding schedule`;
+  table.dataset.view = wlthScheduleView;
+  wlthEl('schedule-title').textContent =
+    wlthScheduleView === 'yearly' ? 'Yearly compounding schedule' : `${freq.label} compounding schedule`;
 
-  if (lastRenderedTheadView !== scheduleView) {
-    lastRenderedTheadView = scheduleView;
-    if (scheduleView === 'yearly') {
+  if (wlthLastRenderedTheadView !== wlthScheduleView) {
+    wlthLastRenderedTheadView = wlthScheduleView;
+    if (wlthScheduleView === 'yearly') {
       theadRow.innerHTML = `
         <th class="col-year"><span class="th-full">${a.inputs.mode === 'age' ? 'Age · Year' : 'Year'}</span><span class="th-short">Yr</span></th>
         <th class="col-contrib"><span class="th-full">Contributed</span><span class="th-short">Dep</span></th>
@@ -1440,7 +1491,7 @@ const renderSchedule = (a: WealthAnalysis, milestones: MilestoneData[]) => {
         <th class="col-balance"><span class="th-full">${real ? "Today's $" : 'Balance'}</span><span class="th-short">Bal</span></th>
       `;
     }
-  } else if (scheduleView === 'yearly') {
+  } else if (wlthScheduleView === 'yearly') {
     const firstTh = theadRow.querySelector('.col-year .th-full');
     if (firstTh) firstTh.textContent = a.inputs.mode === 'age' ? 'Age · Year' : 'Year';
     const balTh = theadRow.querySelector('.col-balance .th-full');
@@ -1451,12 +1502,12 @@ const renderSchedule = (a: WealthAnalysis, milestones: MilestoneData[]) => {
   }
 
   if (!a.hasPlan || a.plan.years.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="${scheduleView === 'yearly' ? 5 : 6}" style="text-align:center;padding:18px;color:var(--muted);">No schedule rows to display.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${wlthScheduleView === 'yearly' ? 5 : 6}" style="text-align:center;padding:18px;color:var(--wlth-muted);">No schedule rows to display.</td></tr>`;
     return;
   }
 
-  const msByYear = new Map<number, MilestoneData[]>();
-  const msByPeriod = new Map<number, MilestoneData[]>();
+  const msByYear = new Map<number, WlthMilestoneData[]>();
+  const msByPeriod = new Map<number, WlthMilestoneData[]>();
   for (const m of milestones) {
     const yl = msByYear.get(m.year) ?? [];
     yl.push(m);
@@ -1466,9 +1517,9 @@ const renderSchedule = (a: WealthAnalysis, milestones: MilestoneData[]) => {
     msByPeriod.set(m.periodIndex, pl);
   }
 
-  const fmtCell = (val: number) => (Math.abs(val) >= 10_000_000 ? formatCompactMoney(val, cur) : formatMoney(val, cur));
+  const fmtCell = (val: number) => (Math.abs(val) >= 10_000_000 ? wlthFormatCompactMoney(val, cur) : wlthFormatMoney(val, cur));
 
-  if (scheduleView === 'yearly') {
+  if (wlthScheduleView === 'yearly') {
     tbody.innerHTML = a.plan.years
       .map((y) => {
         const msList = msByYear.get(y.year);
@@ -1478,7 +1529,7 @@ const renderSchedule = (a: WealthAnalysis, milestones: MilestoneData[]) => {
           ? `<span class="milestone-badge-desktop">${msList
               .map(
                 (m) =>
-                  `<span class="milestone-badge milestone-badge-${m.key}">${m.icon} ${escapeHtml(m.shortLabel)}</span>`
+                  `<span class="milestone-badge milestone-badge-${m.key}">${m.icon} ${wlthEscapeHtml(m.shortLabel)}</span>`
               )
               .join('')}</span><span class="milestone-pip-mobile">${msList
               .map((m) => `<span class="milestone-pip milestone-pill-${m.key}">${m.icon}</span>`)
@@ -1490,9 +1541,9 @@ const renderSchedule = (a: WealthAnalysis, milestones: MilestoneData[]) => {
             : `Yr ${y.year} (${y.calendarYear})`;
         const balVal = real ? y.realEndBalance : y.endBalance;
         return `<tr data-row-year="${y.year}"${rowCls}>
-          <td class="col-year">${escapeHtml(yrLabel)}${badges}</td>
+          <td class="col-year">${wlthEscapeHtml(yrLabel)}${badges}</td>
           <td class="col-contrib">${fmtCell(y.contributed)}</td>
-          <td class="col-growth">${y.growth >= 0 ? '+' : ''}${fmtCell(y.growth)}</td>
+          <td class="col-growth">${wlthFormatSignedMoney(y.growth, cur)}</td>
           <td class="col-invested">${fmtCell(y.cumulativeContributed)}</td>
           <td class="col-balance">${fmtCell(balVal)}</td>
         </tr>`;
@@ -1507,14 +1558,16 @@ const renderSchedule = (a: WealthAnalysis, milestones: MilestoneData[]) => {
         const badges = msList
           ? `<span class="milestone-badge-desktop">${msList
               .map((m) => `<span class="milestone-badge milestone-badge-${m.key}">${m.icon}</span>`)
+              .join('')}</span><span class="milestone-pip-mobile">${msList
+              .map((m) => `<span class="milestone-pip milestone-pill-${m.key}">${m.icon}</span>`)
               .join('')}</span>`
           : '';
         const balVal = real ? r.realBalance : r.balance;
         return `<tr data-row-period="${r.n}"${rowCls}>
           <td class="col-num">${r.n}</td>
-          <td class="col-date">${escapeHtml(formatMonthYear(r.date, cur))}${badges}</td>
+          <td class="col-date">${wlthEscapeHtml(wlthFormatMonthYear(r.date, cur))}${badges}</td>
           <td class="col-contrib">${fmtCell(r.contribution)}</td>
-          <td class="col-growth">${r.growth >= 0 ? '+' : ''}${fmtCell(r.growth)}</td>
+          <td class="col-growth">${wlthFormatSignedMoney(r.growth, cur)}</td>
           <td class="col-invested">${fmtCell(r.cumulativeContributed)}</td>
           <td class="col-balance">${fmtCell(balVal)}</td>
         </tr>`;
@@ -1524,15 +1577,15 @@ const renderSchedule = (a: WealthAnalysis, milestones: MilestoneData[]) => {
 };
 
 const locateMilestoneRow = (year: number, periodIndex: number) => {
-  const details = $<HTMLDetailsElement>('schedule-details');
+  const details = wlthEl<HTMLDetailsElement>('schedule-details');
   if (!details.open) details.open = true;
 
   const selector =
-    scheduleView === 'yearly' ? `tr[data-row-year="${year}"]` : `tr[data-row-period="${periodIndex}"]`;
+    wlthScheduleView === 'yearly' ? `tr[data-row-year="${year}"]` : `tr[data-row-period="${periodIndex}"]`;
   const row = document.querySelector<HTMLElement>(selector);
   if (!row) return;
 
-  row.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+  row.scrollIntoView({ behavior: wlthPrefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
   row.classList.remove('milestone-row-highlight');
   void row.offsetWidth;
   row.classList.add('milestone-row-highlight');
@@ -1540,26 +1593,26 @@ const locateMilestoneRow = (year: number, periodIndex: number) => {
 
 // ---------- Master Render ----------
 
-const render = (forceInputs = false) => {
-  const analysis = analyzeWealth(state);
-  lastAnalysis = analysis;
-  const milestones = buildMilestones(analysis);
-  lastMilestones = milestones;
+const wlthRender = (forceInputs = false) => {
+  const analysis = analyzeWealth(wlthState);
+  wlthLastAnalysis = analysis;
+  const milestones = wlthBuildMilestones(analysis);
+  wlthLastMilestones = milestones;
 
   syncFormControls(analysis, forceInputs);
   renderPinnedBar(analysis);
   renderResults(analysis);
   renderNotes(analysis);
-  renderGoalSeeker(analysis);
+  wlthRenderGoalSeeker(analysis);
   renderMilestones(analysis, milestones);
   renderSchedule(analysis, milestones);
-  chartsManager?.render(analysis, pinnedAnalysis, milestones);
+  wlthChartsManager?.render(analysis, wlthPinnedAnalysis, milestones);
 };
 
 // ---------- Event Wiring ----------
 
-const bindEvents = () => {
-  const form = $('wealth-form');
+const wlthBindEvents = () => {
+  const form = wlthEl('wealth-form');
 
   // Form text, number, currency, select & date inputs
   form.addEventListener('input', (e) => {
@@ -1570,32 +1623,32 @@ const bindEvents = () => {
     if (target.id === 'slider-start-age') {
       const age = parseFloat(target.value);
       const patch: Partial<WealthInputs> = { startAge: age };
-      if (state.endAge <= age) patch.endAge = Math.min(100, age + 5);
+      if (wlthState.endAge <= age) patch.endAge = Math.min(100, age + 5);
       setSliderFill(target as HTMLInputElement);
-      update(patch, true);
+      wlthUpdate(patch, true);
       return;
     }
     if (target.id === 'slider-end-age') {
       const endAge = parseFloat(target.value);
       const patch: Partial<WealthInputs> = { endAge };
-      if (endAge <= state.startAge) patch.startAge = Math.max(0, endAge - 5);
+      if (endAge <= wlthState.startAge) patch.startAge = Math.max(0, endAge - 5);
       setSliderFill(target as HTMLInputElement);
-      update(patch, true);
+      wlthUpdate(patch, true);
       return;
     }
     if (target.id === 'slider-contribution') {
       setSliderFill(target as HTMLInputElement);
-      update({ contributionAmount: parseFloat(target.value) }, true);
+      wlthUpdate({ contributionAmount: parseFloat(target.value) }, true);
       return;
     }
     if (target.id === 'slider-return') {
       setSliderFill(target as HTMLInputElement);
-      update({ annualReturn: parseFloat(target.value) }, true);
+      wlthUpdate({ annualReturn: parseFloat(target.value) }, true);
       return;
     }
     if (target.id === 'slider-escalation') {
       setSliderFill(target as HTMLInputElement);
-      update({ annualEscalation: parseFloat(target.value) }, true);
+      wlthUpdate({ annualEscalation: parseFloat(target.value) }, true);
       return;
     }
 
@@ -1604,36 +1657,40 @@ const bindEvents = () => {
 
     if (target.dataset.format === 'currency' && target instanceof HTMLInputElement) {
       const caret = target.selectionStart ?? target.value.length;
-      const masked = formatLiveCurrencyInput(target.value, caret, 2);
+      const masked = wlthFormatLiveCurrencyInput(target.value, caret, 2);
       target.value = masked.value;
       try {
         target.setSelectionRange(masked.caret, masked.caret);
       } catch {
         /* ignore non-selectable */
       }
-      const parsed = parseCurrencyInput(masked.value);
-      update({ [key]: Number.isFinite(parsed) ? Math.max(0, parsed) : 0 });
+      const parsed = wlthParseCurrencyInput(masked.value);
+      wlthUpdate({ [key]: Number.isFinite(parsed) ? Math.max(0, parsed) : 0 });
       return;
     }
 
-    if (TEXT_KEYS.has(key)) {
-      update({ [key]: target.value } as Partial<WealthInputs>, key === 'frequency' || key === 'currency');
+    if (WLTH_TEXT_KEYS.has(key)) {
+      wlthUpdate({ [key]: target.value } as Partial<WealthInputs>, key === 'frequency' || key === 'currency');
       return;
     }
 
     const num = parseFloat(target.value);
-    update({ [key]: Number.isFinite(num) ? num : 0 } as Partial<WealthInputs>);
+    wlthUpdate({ [key]: Number.isFinite(num) ? num : 0 } as Partial<WealthInputs>);
   });
 
-  // Format currency cleanly on blur
+  // Format currency & numeric inputs cleanly on blur so clamped state matches visible input
   form.addEventListener(
     'blur',
     (e) => {
       const target = e.target as HTMLInputElement;
-      if (target?.dataset.format === 'currency' && target.dataset.key) {
-        const key = target.dataset.key as keyof WealthInputs;
-        const val = Number(state[key]);
-        target.value = val === 0 && target.placeholder === '0' ? '' : formatCurrencyInput(val);
+      if (!target?.dataset.key) return;
+      const key = target.dataset.key as keyof WealthInputs;
+      if (target.dataset.format === 'currency') {
+        const val = Number(wlthState[key]);
+        target.value = val === 0 && target.placeholder === '0' ? '' : wlthFormatCurrencyInput(val);
+      } else if (target.type === 'number') {
+        const val = Number(wlthState[key]);
+        target.value = val === 0 && target.placeholder === '0' ? '' : String(val);
       }
     },
     true
@@ -1643,14 +1700,17 @@ const bindEvents = () => {
   document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextMode = btn.dataset.mode as HorizonMode;
-      if (nextMode === state.mode) return;
+      if (nextMode === wlthState.mode) return;
       if (nextMode === 'date') {
-        const start = parseDate(state.startDate);
-        const yrs = Math.max(1, Math.round(state.endAge - state.startAge));
-        const syncedEnd = toIsoDate(addMonthsClamped(start, yrs * 12));
-        update({ mode: 'date', endDate: syncedEnd }, true);
+        const start = wlthParseDate(wlthState.startDate);
+        const months = Math.max(12, Math.round((wlthState.endAge - wlthState.startAge) * 12));
+        const syncedEnd = toIsoDate(wlthAddMonthsClamped(start, months));
+        wlthUpdate({ mode: 'date', endDate: syncedEnd }, true);
       } else {
-        update({ mode: 'age' }, true);
+        const spanYrs = diffYearsExact(wlthParseDate(wlthState.startDate), wlthParseDate(wlthState.endDate));
+        const syncedEndAge =
+          spanYrs > 0 ? wlthClamp(Math.round((wlthState.startAge + spanYrs) * 10) / 10, wlthState.startAge + 1, 100) : wlthState.endAge;
+        wlthUpdate({ mode: 'age', endAge: syncedEndAge }, true);
       }
     });
   });
@@ -1659,7 +1719,7 @@ const bindEvents = () => {
   document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-lump-timing]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const timing = btn.dataset.lumpTiming as TimingMode;
-      if (timing !== state.lumpSumTiming) update({ lumpSumTiming: timing });
+      if (timing !== wlthState.lumpSumTiming) wlthUpdate({ lumpSumTiming: timing });
     });
   });
 
@@ -1668,84 +1728,84 @@ const bindEvents = () => {
     btn.addEventListener('click', () => {
       const endAge = parseFloat(btn.dataset.targetAge || '65');
       const patch: Partial<WealthInputs> = { mode: 'age', endAge };
-      if (state.startAge >= endAge) patch.startAge = Math.max(0, endAge - 10);
-      triggerKineticPulse();
-      update(patch, true);
+      if (wlthState.startAge >= endAge) patch.startAge = Math.max(0, endAge - 10);
+      wlthTriggerKineticPulse();
+      wlthUpdate(patch, true);
     });
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-horizon-years]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const yrs = parseFloat(btn.dataset.horizonYears || '30');
-      const start = parseDate(state.startDate);
-      const endDate = toIsoDate(addMonthsClamped(start, Math.round(yrs * 12)));
-      triggerKineticPulse();
-      update({ mode: 'date', endDate }, true);
+      const start = wlthParseDate(wlthState.startDate);
+      const endDate = toIsoDate(wlthAddMonthsClamped(start, Math.round(yrs * 12)));
+      wlthTriggerKineticPulse();
+      wlthUpdate({ mode: 'date', endDate }, true);
     });
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-starting]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const v = parseFloat(btn.dataset.starting || '0');
-      triggerKineticPulse();
-      update({ startingSum: v }, true);
+      wlthTriggerKineticPulse();
+      wlthUpdate({ startingSum: v }, true);
     });
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-contrib-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const v = parseFloat(btn.dataset.presetValue || '0');
-      triggerKineticPulse();
-      update({ contributionAmount: v }, true);
+      wlthTriggerKineticPulse();
+      wlthUpdate({ contributionAmount: v }, true);
     });
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-return]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const r = parseFloat(btn.dataset.return || '10.2');
-      triggerKineticPulse();
-      update({ annualReturn: r }, true);
+      wlthTriggerKineticPulse();
+      wlthUpdate({ annualReturn: r }, true);
     });
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-fee]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const f = parseFloat(btn.dataset.fee || '0.03');
-      triggerKineticPulse();
-      update({ feeRate: f }, true);
+      wlthTriggerKineticPulse();
+      wlthUpdate({ feeRate: f }, true);
     });
   });
 
   // Return Rate micro-steppers
-  $('btn-return-minus').addEventListener('click', () => {
-    triggerKineticPulse();
-    update({ annualReturn: round2(clamp(state.annualReturn - 0.5, -20, 40)) }, true);
+  wlthEl('btn-return-minus').addEventListener('click', () => {
+    wlthTriggerKineticPulse();
+    wlthUpdate({ annualReturn: wlthRound2(wlthClamp(wlthState.annualReturn - 0.5, -20, 40)) }, true);
   });
-  $('btn-return-plus').addEventListener('click', () => {
-    triggerKineticPulse();
-    update({ annualReturn: round2(clamp(state.annualReturn + 0.5, -20, 40)) }, true);
+  wlthEl('btn-return-plus').addEventListener('click', () => {
+    wlthTriggerKineticPulse();
+    wlthUpdate({ annualReturn: wlthRound2(wlthClamp(wlthState.annualReturn + 0.5, -20, 40)) }, true);
   });
 
   // Hero Today's Dollars toggle
-  $<HTMLInputElement>('toggle-real-dollars').addEventListener('change', (e) => {
+  wlthEl<HTMLInputElement>('toggle-real-dollars').addEventListener('change', (e) => {
     const checked = (e.target as HTMLInputElement).checked;
-    triggerKineticPulse();
-    update({ showRealDollars: checked });
+    wlthTriggerKineticPulse();
+    wlthUpdate({ showRealDollars: checked });
   });
 
   // --- Step-Up by Age Toggle, Presets & Custom Row Editor ---
-  $<HTMLInputElement>('toggle-age-step').addEventListener('change', (e) => {
+  wlthEl<HTMLInputElement>('toggle-age-step').addEventListener('change', (e) => {
     const checked = (e.target as HTMLInputElement).checked;
     const patch: Partial<WealthInputs> = { ageStepEnabled: checked };
     if (
       checked &&
-      (state.ageStepMilestones.length === 0 ||
-        (state.frequency !== 'monthly' && milestonesMatch(state.ageStepMilestones, DEFAULT_AGE_MILESTONES)))
+      (wlthState.ageStepMilestones.length === 0 ||
+        (wlthState.frequency !== 'monthly' && milestonesMatch(wlthState.ageStepMilestones, WLTH_DEFAULT_AGE_MILESTONES)))
     ) {
-      patch.ageStepMilestones = AGE_STEP_PRESETS_BY_FREQ[state.frequency][0]!.milestones.map((m) => ({ ...m }));
+      patch.ageStepMilestones = WLTH_AGE_STEP_PRESETS_BY_FREQ[wlthState.frequency][0]!.milestones.map((m) => ({ ...m }));
     }
-    triggerKineticPulse();
-    update(patch, true);
+    wlthTriggerKineticPulse();
+    wlthUpdate(patch, true);
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-age-preset]').forEach((btn) => {
@@ -1757,10 +1817,10 @@ const bindEvents = () => {
         firstInput?.select();
         return;
       }
-      const preset = AGE_STEP_PRESETS_BY_FREQ[state.frequency].find((p) => p.id === id);
+      const preset = WLTH_AGE_STEP_PRESETS_BY_FREQ[wlthState.frequency].find((p) => p.id === id);
       if (!preset) return;
-      triggerKineticPulse();
-      update(
+      wlthTriggerKineticPulse();
+      wlthUpdate(
         {
           ageStepEnabled: true,
           ageStepMilestones: preset.milestones.map((m) => ({ ...m }))
@@ -1770,76 +1830,76 @@ const bindEvents = () => {
     });
   });
 
-  $('age-step-list').addEventListener('input', (e) => {
+  wlthEl('age-step-list').addEventListener('input', (e) => {
     const target = e.target as HTMLInputElement;
     if (!target || target.dataset.stepIdx === undefined) return;
     const idx = parseInt(target.dataset.stepIdx, 10);
-    if (!Number.isInteger(idx) || idx < 0 || idx >= state.ageStepMilestones.length) return;
-    const nextList = state.ageStepMilestones.map((m) => ({ ...m }));
+    if (!Number.isInteger(idx) || idx < 0 || idx >= wlthState.ageStepMilestones.length) return;
+    const nextList = wlthState.ageStepMilestones.map((m) => ({ ...m }));
 
     if (target.classList.contains('age-step-age')) {
       const val = parseFloat(target.value);
       if (Number.isFinite(val)) {
-        nextList[idx]!.age = clamp(val, 0, 105);
-        update({ ageStepMilestones: nextList }, false);
+        nextList[idx]!.age = wlthClamp(val, 0, 105);
+        wlthUpdate({ ageStepMilestones: nextList }, false);
       }
     } else if (target.classList.contains('age-step-amount')) {
       const caret = target.selectionStart ?? target.value.length;
-      const masked = formatLiveCurrencyInput(target.value, caret, 0);
+      const masked = wlthFormatLiveCurrencyInput(target.value, caret, 0);
       target.value = masked.value;
       try {
         target.setSelectionRange(masked.caret, masked.caret);
       } catch {
         /* ignore */
       }
-      const parsed = parseCurrencyInput(masked.value);
+      const parsed = wlthParseCurrencyInput(masked.value);
       nextList[idx]!.amount = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
-      update({ ageStepMilestones: nextList }, false);
+      wlthUpdate({ ageStepMilestones: nextList }, false);
     }
   });
 
-  $('age-step-list').addEventListener(
+  wlthEl('age-step-list').addEventListener(
     'blur',
     (e) => {
       const target = e.target as HTMLInputElement;
       if (!target || target.dataset.stepIdx === undefined) return;
       if (target.classList.contains('age-step-age')) {
-        const sorted = state.ageStepMilestones.slice().sort((a, b) => a.age - b.age);
-        const orderChanged = sorted.some((m, i) => m.age !== state.ageStepMilestones[i]?.age);
+        const sorted = wlthState.ageStepMilestones.slice().sort((a, b) => a.age - b.age);
+        const orderChanged = sorted.some((m, i) => m.age !== wlthState.ageStepMilestones[i]?.age);
         if (orderChanged) {
-          update({ ageStepMilestones: sorted }, true);
+          wlthUpdate({ ageStepMilestones: sorted }, true);
         }
       }
     },
     true
   );
 
-  $('age-step-list').addEventListener('click', (e) => {
+  wlthEl('age-step-list').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-remove-step]');
     if (!btn) return;
     const idx = parseInt(btn.dataset.removeStep || '-1', 10);
-    if (idx < 0 || idx >= state.ageStepMilestones.length) return;
-    const nextList = state.ageStepMilestones.filter((_, i) => i !== idx);
-    triggerKineticPulse();
-    update({ ageStepMilestones: nextList }, true);
+    if (idx < 0 || idx >= wlthState.ageStepMilestones.length) return;
+    const nextList = wlthState.ageStepMilestones.filter((_, i) => i !== idx);
+    wlthTriggerKineticPulse();
+    wlthUpdate({ ageStepMilestones: nextList }, true);
   });
 
-  $('btn-add-age-step').addEventListener('click', () => {
-    if (state.ageStepMilestones.length >= 12) {
-      showToast('Maximum of 12 age milestones reached');
+  wlthEl('btn-add-age-step').addEventListener('click', () => {
+    if (wlthState.ageStepMilestones.length >= 12) {
+      wlthShowToast('Maximum of 12 age milestones reached');
       return;
     }
-    const sorted = state.ageStepMilestones.slice().sort((a, b) => a.age - b.age);
+    const sorted = wlthState.ageStepMilestones.slice().sort((a, b) => a.age - b.age);
     const last = sorted[sorted.length - 1];
     const nextAge = last
-      ? clamp(last.age + 5, Math.round(state.startAge + 1), Math.max(65, Math.round(state.endAge - 1)))
-      : clamp(Math.round(state.startAge + 5), 1, 95);
-    const baseAmt = last ? last.amount : Math.max(state.contributionAmount, FREQUENCIES[state.frequency].presets[0]!);
-    const stepUnit = FREQUENCIES[state.frequency].sliderStep * 2;
+      ? wlthClamp(last.age + 5, Math.round(wlthState.startAge + 1), Math.max(65, Math.round(wlthState.endAge - 1)))
+      : wlthClamp(Math.round(wlthState.startAge + 5), 1, 95);
+    const baseAmt = last ? last.amount : Math.max(wlthState.contributionAmount, WLTH_FREQUENCIES[wlthState.frequency].presets[0]!);
+    const stepUnit = WLTH_FREQUENCIES[wlthState.frequency].sliderStep * 2;
     const nextAmt = Math.max(stepUnit, Math.round((baseAmt * 1.4) / stepUnit) * stepUnit);
-    const nextList = [...state.ageStepMilestones, { age: nextAge, amount: nextAmt }];
-    triggerKineticPulse();
-    update({ ageStepEnabled: true, ageStepMilestones: nextList }, true);
+    const nextList = [...wlthState.ageStepMilestones, { age: nextAge, amount: nextAmt }];
+    wlthTriggerKineticPulse();
+    wlthUpdate({ ageStepEnabled: true, ageStepMilestones: nextList }, true);
     const addedAgeInput = document.querySelector<HTMLInputElement>(
       `#age-step-list .age-step-age[data-step-idx="${nextList.length - 1}"]`
     );
@@ -1848,25 +1908,25 @@ const bindEvents = () => {
   });
 
   // --- Step-Up by Time Frame Toggle, Presets & Custom Inputs ---
-  $<HTMLInputElement>('toggle-interval-step').addEventListener('change', (e) => {
+  wlthEl<HTMLInputElement>('toggle-interval-step').addEventListener('change', (e) => {
     const checked = (e.target as HTMLInputElement).checked;
     const patch: Partial<WealthInputs> = { intervalStepEnabled: checked };
-    if (checked && state.intervalStepAmount <= 0) {
-      const defPreset = INTERVAL_STEP_PRESETS_BY_FREQ[state.frequency][1]!;
+    if (checked && wlthState.intervalStepAmount <= 0) {
+      const defPreset = WLTH_INTERVAL_STEP_PRESETS_BY_FREQ[wlthState.frequency][1]!;
       patch.intervalStepYears = defPreset.everyYears;
       patch.intervalStepAmount = defPreset.amount;
     }
-    triggerKineticPulse();
-    update(patch, true);
+    wlthTriggerKineticPulse();
+    wlthUpdate(patch, true);
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-interval-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.intervalPreset || '';
-      const preset = INTERVAL_STEP_PRESETS_BY_FREQ[state.frequency].find((p) => p.id === id);
+      const preset = WLTH_INTERVAL_STEP_PRESETS_BY_FREQ[wlthState.frequency].find((p) => p.id === id);
       if (!preset) return;
-      triggerKineticPulse();
-      update(
+      wlthTriggerKineticPulse();
+      wlthUpdate(
         {
           intervalStepEnabled: true,
           intervalStepYears: preset.everyYears,
@@ -1880,133 +1940,150 @@ const bindEvents = () => {
   document.querySelectorAll<HTMLButtonElement>('[data-interval-years]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const yrs = parseInt(btn.dataset.intervalYears || '2', 10);
-      triggerKineticPulse();
-      update({ intervalStepEnabled: true, intervalStepYears: yrs }, true);
+      wlthTriggerKineticPulse();
+      wlthUpdate({ intervalStepEnabled: true, intervalStepYears: yrs }, true);
     });
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-interval-amt-idx]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const amt = parseFloat(btn.dataset.intervalAmtVal || '50');
-      triggerKineticPulse();
-      update({ intervalStepEnabled: true, intervalStepAmount: amt }, true);
+      wlthTriggerKineticPulse();
+      wlthUpdate({ intervalStepEnabled: true, intervalStepAmount: amt }, true);
     });
   });
 
   // Goal-Seeker interactions
   const toggleGoalSeeker = (forceOpen?: boolean) => {
-    goalSeekerOpen = forceOpen !== undefined ? forceOpen : !goalSeekerOpen;
-    if (lastAnalysis) renderGoalSeeker(lastAnalysis);
-    if (goalSeekerOpen) {
-      $('goal-seeker-card').scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+    wlthGoalSeekerOpen = forceOpen !== undefined ? forceOpen : !wlthGoalSeekerOpen;
+    if (wlthLastAnalysis) wlthRenderGoalSeeker(wlthLastAnalysis);
+    if (wlthGoalSeekerOpen) {
+      wlthEl('goal-seeker-card').scrollIntoView({ behavior: wlthPrefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
     }
   };
 
-  $('stat-goal-card').addEventListener('click', () => toggleGoalSeeker());
-  $('stat-goal-card').addEventListener('keydown', (e) => {
+  wlthEl('stat-goal-card').addEventListener('click', () => toggleGoalSeeker());
+  wlthEl('stat-goal-card').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       toggleGoalSeeker();
     }
   });
-  $('btn-open-goal-form').addEventListener('click', () => toggleGoalSeeker(true));
-  $('btn-goal-close').addEventListener('click', () => toggleGoalSeeker(false));
+  wlthEl('btn-open-goal-form').addEventListener('click', () => toggleGoalSeeker(true));
+  wlthEl('btn-goal-close').addEventListener('click', () => toggleGoalSeeker(false));
 
   document.querySelectorAll<HTMLButtonElement>('[data-goal-target]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      goalTargetAmount = parseFloat(btn.dataset.goalTarget || '1000000');
-      if (lastAnalysis) renderGoalSeeker(lastAnalysis);
+      wlthGoalTargetAmount = parseFloat(btn.dataset.goalTarget || '1000000');
+      if (wlthLastAnalysis) wlthRenderGoalSeeker(wlthLastAnalysis);
     });
   });
 
-  $<HTMLInputElement>('in-goal-target').addEventListener('input', (e) => {
+  wlthEl<HTMLInputElement>('in-goal-target').addEventListener('input', (e) => {
     const input = e.target as HTMLInputElement;
     const caret = input.selectionStart ?? input.value.length;
-    const masked = formatLiveCurrencyInput(input.value, caret, 0);
+    const masked = wlthFormatLiveCurrencyInput(input.value, caret, 0);
     input.value = masked.value;
     try {
       input.setSelectionRange(masked.caret, masked.caret);
     } catch {
       /* ignore */
     }
-    const parsed = parseCurrencyInput(masked.value);
+    const parsed = wlthParseCurrencyInput(masked.value);
     if (Number.isFinite(parsed) && parsed > 0) {
-      goalTargetAmount = parsed;
-      if (lastAnalysis) renderGoalSeeker(lastAnalysis);
+      wlthGoalTargetAmount = parsed;
+      if (wlthLastAnalysis) wlthRenderGoalSeeker(wlthLastAnalysis);
     }
   });
 
-  $('btn-goal-apply').addEventListener('click', () => {
-    if (!lastGoalResult || !lastGoalResult.feasible) return;
-    const prevContrib = state.contributionAmount;
-    const nextContrib = lastGoalResult.requiredContribution;
-    const freq = FREQUENCIES[state.frequency];
-    triggerKineticPulse();
-    update({ contributionAmount: nextContrib }, true);
-    showToast(`Contribution set to ${formatMoney(nextContrib, state.currency)}${freq.shortLabel}`, {
+  wlthEl('btn-goal-apply').addEventListener('click', () => {
+    if (!wlthLastGoalResult || !wlthLastGoalResult.feasible) return;
+    const prevContrib = wlthState.contributionAmount;
+    const prevAgeStep = wlthState.ageStepEnabled;
+    const nextContrib = wlthLastGoalResult.requiredContribution;
+    const disableAgeSteps = Boolean(wlthLastGoalResult.overridesAgeSteps);
+    const freq = WLTH_FREQUENCIES[wlthState.frequency];
+    wlthTriggerKineticPulse();
+    wlthUpdate(
+      disableAgeSteps
+        ? { contributionAmount: nextContrib, ageStepEnabled: false }
+        : { contributionAmount: nextContrib },
+      true
+    );
+    wlthShowToast(`Contribution set to ${wlthFormatMoney(nextContrib, wlthState.currency)}${freq.shortLabel}`, {
       actionLabel: 'Undo',
-      onAction: () => update({ contributionAmount: prevContrib }, true)
+      onAction: () => wlthUpdate({ contributionAmount: prevContrib, ageStepEnabled: prevAgeStep }, true)
     });
   });
 
   // Contextual note action buttons
-  $('notes').addEventListener('click', (e) => {
+  wlthEl('notes').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-note-action]');
     if (!btn) return;
     const idx = parseInt(btn.dataset.noteAction || '-1', 10);
-    const action = lastNoteActions[idx];
+    const action = wlthLastNoteActions[idx];
     if (!action) return;
-    const prev = { ...state };
-    triggerKineticPulse();
-    update(action.patch, true);
-    showToast(action.toast, {
+    const prev = { ...wlthState };
+    wlthTriggerKineticPulse();
+    wlthUpdate(action.patch, true);
+    wlthShowToast(action.toast, {
       actionLabel: 'Undo',
-      onAction: () => update(prev, true)
+      onAction: () => wlthUpdate(prev, true)
     });
   });
 
   // Wealth Horizons: Explain On/Off toggle + hover/focus/click explanations + direct row jump
-  $<HTMLInputElement>('toggle-milestone-explain').addEventListener('change', (e) => {
-    explainEnabled = (e.target as HTMLInputElement).checked;
+  wlthEl<HTMLInputElement>('toggle-milestone-explain').addEventListener('change', (e) => {
+    wlthExplainEnabled = (e.target as HTMLInputElement).checked;
     try {
-      localStorage.setItem(EXPLAIN_KEY, explainEnabled ? '1' : '0');
+      localStorage.setItem(WLTH_EXPLAIN_KEY, wlthExplainEnabled ? '1' : '0');
     } catch {
       /* ignore */
     }
-    if (!explainEnabled) {
-      hoveredMilestoneKey = null;
-      pinnedMilestoneKey = null;
+    if (!wlthExplainEnabled) {
+      wlthHoveredMilestoneKey = null;
+      wlthPinnedMilestoneKey = null;
     }
-    if (lastAnalysis) renderMilestones(lastAnalysis, lastMilestones);
+    if (wlthLastAnalysis) renderMilestones(wlthLastAnalysis, wlthLastMilestones);
   });
 
-  const showcaseEl = $('milestones-showcase');
-  const showcaseWrap = $('milestones-showcase-wrap');
+  const showcaseEl = wlthEl('milestones-showcase');
+  const showcaseWrap = wlthEl('milestones-showcase-wrap');
 
   showcaseEl.addEventListener('mouseover', (e) => {
-    if (!explainEnabled) return;
+    if (!wlthExplainEnabled) return;
     const card = (e.target as HTMLElement).closest<HTMLElement>('.milestone-card');
     const key = (card?.dataset.milestoneKey as MilestoneKey | undefined) ?? null;
-    if (key && key !== hoveredMilestoneKey) {
-      hoveredMilestoneKey = key;
+    if (key && key !== wlthHoveredMilestoneKey) {
+      wlthHoveredMilestoneKey = key;
       renderMilestoneExplainPanel();
     }
   });
 
   showcaseEl.addEventListener('focusin', (e) => {
-    if (!explainEnabled) return;
+    if (!wlthExplainEnabled) return;
     const card = (e.target as HTMLElement).closest<HTMLElement>('.milestone-card');
     const key = (card?.dataset.milestoneKey as MilestoneKey | undefined) ?? null;
-    if (key && key !== hoveredMilestoneKey) {
-      hoveredMilestoneKey = key;
+    if (key && key !== wlthHoveredMilestoneKey) {
+      wlthHoveredMilestoneKey = key;
       renderMilestoneExplainPanel();
     }
   });
 
   showcaseWrap.addEventListener('mouseleave', () => {
-    if (hoveredMilestoneKey !== null) {
-      hoveredMilestoneKey = null;
+    if (wlthHoveredMilestoneKey !== null) {
+      wlthHoveredMilestoneKey = null;
       renderMilestoneExplainPanel();
+    }
+  });
+
+  showcaseWrap.addEventListener('focusout', (e) => {
+    const nextTarget = e.relatedTarget as Node | null;
+    if (!nextTarget || !showcaseWrap.contains(nextTarget)) {
+      if (wlthHoveredMilestoneKey !== null) {
+        wlthHoveredMilestoneKey = null;
+        renderMilestoneExplainPanel();
+      }
     }
   });
 
@@ -2019,23 +2096,23 @@ const bindEvents = () => {
     const key = card.dataset.milestoneKey as MilestoneKey | undefined;
     const clickedFoot = Boolean(target.closest('[data-locate-direct]'));
 
-    if (!explainEnabled || clickedFoot) {
+    if (!wlthExplainEnabled || clickedFoot) {
       locateMilestoneRow(yr, period);
       return;
     }
 
     if (key) {
-      pinnedMilestoneKey = pinnedMilestoneKey === key ? null : key;
-      hoveredMilestoneKey = pinnedMilestoneKey;
+      wlthPinnedMilestoneKey = wlthPinnedMilestoneKey === key ? null : key;
+      wlthHoveredMilestoneKey = wlthPinnedMilestoneKey;
       renderMilestoneExplainPanel();
     }
   });
 
-  $('milestone-explain-panel').addEventListener('click', (e) => {
+  wlthEl('milestone-explain-panel').addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     if (target.closest('#btn-explain-close')) {
-      pinnedMilestoneKey = null;
-      hoveredMilestoneKey = null;
+      wlthPinnedMilestoneKey = null;
+      wlthHoveredMilestoneKey = null;
       renderMilestoneExplainPanel();
       return;
     }
@@ -2053,121 +2130,133 @@ const bindEvents = () => {
       e.preventDefault();
       e.stopPropagation();
       const next = btn.dataset.scheduleView as 'yearly' | 'period';
-      if (next === scheduleView) return;
-      scheduleView = next;
+      if (next === wlthScheduleView) return;
+      wlthScheduleView = next;
       syncScheduleSwitch();
-      if (lastAnalysis) renderSchedule(lastAnalysis, lastMilestones);
+      if (wlthLastAnalysis) renderSchedule(wlthLastAnalysis, wlthLastMilestones);
     });
   });
 
   // Header Actions: Pin to compare
-  $('btn-pin').addEventListener('click', () => {
-    if (pinnedState) {
-      pinnedState = null;
-      pinnedAnalysis = null;
-      savePinnedState();
-      render();
-      showToast('Pinned Plan A cleared');
+  wlthEl('btn-pin').addEventListener('click', () => {
+    if (wlthPinnedState) {
+      wlthPinnedState = null;
+      wlthPinnedAnalysis = null;
+      wlthSavePinnedState();
+      wlthRender();
+      wlthShowToast('Pinned Plan A cleared');
     } else {
-      pinnedState = { ...state };
-      pinnedAnalysis = analyzeWealth(pinnedState);
-      savePinnedState();
-      render();
-      showToast('Pinned current plan as Plan A — tweak inputs to compare');
+      wlthPinnedState = { ...wlthState };
+      wlthPinnedAnalysis = analyzeWealth(wlthPinnedState);
+      wlthSavePinnedState();
+      wlthRender();
+      wlthShowToast('Pinned current plan as Plan A — tweak inputs to compare');
     }
   });
 
-  $('btn-pin-swap').addEventListener('click', () => {
-    if (!pinnedState) return;
-    const prevCurrent = { ...state };
-    const nextCurrent = { ...pinnedState };
-    pinnedState = prevCurrent;
-    pinnedAnalysis = analyzeWealth(pinnedState);
-    savePinnedState();
-    triggerKineticPulse();
-    update(nextCurrent, true);
-    showToast('Swapped Plan A and current Plan B');
+  wlthEl('btn-pin-swap').addEventListener('click', () => {
+    if (!wlthPinnedState) return;
+    const prevCurrent = { ...wlthState };
+    const nextCurrent = { ...wlthPinnedState };
+    wlthPinnedState = prevCurrent;
+    wlthPinnedAnalysis = analyzeWealth(wlthPinnedState);
+    wlthSavePinnedState();
+    wlthTriggerKineticPulse();
+    wlthUpdate(nextCurrent, true);
+    wlthShowToast('Swapped Plan A and current Plan B');
   });
 
-  $('btn-pin-restore').addEventListener('click', () => {
-    if (!pinnedState) return;
-    const restored = { ...pinnedState };
-    triggerKineticPulse();
-    update(restored, true);
-    showToast('Restored Plan A inputs');
+  wlthEl('btn-pin-restore').addEventListener('click', () => {
+    if (!wlthPinnedState) return;
+    const restored = { ...wlthPinnedState };
+    wlthTriggerKineticPulse();
+    wlthUpdate(restored, true);
+    wlthShowToast('Restored Plan A inputs');
   });
 
-  $('btn-pin-clear').addEventListener('click', () => {
-    pinnedState = null;
-    pinnedAnalysis = null;
-    savePinnedState();
-    render();
-    showToast('Comparison cleared');
+  wlthEl('btn-pin-clear').addEventListener('click', () => {
+    wlthPinnedState = null;
+    wlthPinnedAnalysis = null;
+    wlthSavePinnedState();
+    wlthRender();
+    wlthShowToast('Comparison cleared');
   });
 
   // Header Action: Share Link
-  $('btn-share').addEventListener('click', async () => {
-    const query = serializeUrlInputs(state);
+  wlthEl('btn-share').addEventListener('click', async () => {
+    const query = wlthSerializeUrlInputs(wlthState);
     const url = `${window.location.origin}${window.location.pathname}${query}`;
     try {
       await navigator.clipboard.writeText(url);
-      showToast('Shareable wealth plan link copied');
+      wlthShowToast('Shareable wealth plan link copied');
     } catch {
       window.history.replaceState(null, '', `${window.location.pathname}${query}`);
-      showToast('URL updated — copy from your address bar to share');
+      wlthShowToast('URL updated — copy from your address bar to share');
     }
   });
 
   // Header Action: Atelier Suite Home switcher, 5-Scale Luminance Theme & Wide Studio Layout
-  bindSuiteSwitcher();
-  bindThemePopover();
-  $('btn-layout-wide')?.addEventListener('click', () => {
-    const nextWide = !isWideLayout();
-    applyWideLayout(nextWide, true);
-    showToast(nextWide ? 'Wide studio layout enabled' : 'Standard layout restored');
+  wlthBindSuiteSwitcher();
+  wlthBindThemePopover();
+  wlthEl('btn-layout-wide')?.addEventListener('click', () => {
+    const nextWide = !wlthIsWideLayout();
+    wlthApplyWideLayout(nextWide, true);
+    wlthShowToast(nextWide ? 'Wide studio layout enabled' : 'Standard layout restored');
   });
 
-  // Print Statement (ensures pristine light-mode canvases)
-  const triggerPrint = () => {
+  // Print Statement (ensures pristine light-mode canvases and expanded schedule table)
+  let scheduleWasClosedBeforePrint = false;
+  const enterPrintMode = () => {
+    const details = wlthEl<HTMLDetailsElement>('schedule-details');
+    if (details && !details.open) {
+      scheduleWasClosedBeforePrint = true;
+      details.open = true;
+    }
     setPrintLightMode(true);
-    chartsManager?.preparePrintCharts();
+    wlthChartsManager?.preparePrintCharts();
+  };
+  const exitPrintMode = () => {
+    if (scheduleWasClosedBeforePrint) {
+      const details = wlthEl<HTMLDetailsElement>('schedule-details');
+      if (details) details.open = false;
+      scheduleWasClosedBeforePrint = false;
+    }
+    setPrintLightMode(false);
+    wlthChartsManager?.drawAll();
+  };
+  const triggerPrint = () => {
+    enterPrintMode();
     window.print();
   };
-  window.addEventListener('beforeprint', () => {
-    setPrintLightMode(true);
-    chartsManager?.preparePrintCharts();
-  });
-  window.addEventListener('afterprint', () => {
-    setPrintLightMode(false);
-    chartsManager?.drawAll();
-  });
-  $('btn-print').addEventListener('click', triggerPrint);
-  $('btn-print-table').addEventListener('click', triggerPrint);
+  window.addEventListener('beforeprint', enterPrintMode);
+  window.addEventListener('afterprint', exitPrintMode);
+  wlthEl('btn-print').addEventListener('click', triggerPrint);
+  wlthEl('btn-print-table').addEventListener('click', triggerPrint);
 
   // Reset with Undo
-  $('btn-reset').addEventListener('click', () => {
-    const prev = { ...state, ageStepMilestones: state.ageStepMilestones.map((m) => ({ ...m })) };
-    triggerKineticPulse();
-    update(
+  wlthEl('btn-reset').addEventListener('click', () => {
+    const prev = { ...wlthState, ageStepMilestones: wlthState.ageStepMilestones.map((m) => ({ ...m })) };
+    wlthTriggerKineticPulse();
+    wlthUpdate(
       {
-        ...DEFAULT_INPUTS,
-        ageStepMilestones: DEFAULT_AGE_MILESTONES.map((m) => ({ ...m })),
-        startDate: defaultStartDate(),
+        ...WLTH_DEFAULT_INPUTS,
+        ageStepMilestones: WLTH_DEFAULT_AGE_MILESTONES.map((m) => ({ ...m })),
+        startDate: wlthDefaultStartDate(),
         endDate: defaultEndDate(47)
       },
       true
     );
-    showToast('Reset to Age 18 → 65 S&P 500 baseline', {
+    wlthShowToast('Reset to Age 18 → 65 S&P 500 baseline', {
       actionLabel: 'Undo',
-      onAction: () => update(prev, true)
+      onAction: () => wlthUpdate(prev, true)
     });
   });
 
   // Download CSV
-  $('btn-csv').addEventListener('click', () => {
-    if (!lastAnalysis || !lastAnalysis.hasPlan) return;
-    const csv = buildScheduleCsv(lastAnalysis, scheduleView);
-    const filename = buildCsvFilename(lastAnalysis, scheduleView);
+  wlthEl('btn-csv').addEventListener('click', () => {
+    if (!wlthLastAnalysis || !wlthLastAnalysis.hasPlan) return;
+    const csv = wlthBuildScheduleCsv(wlthLastAnalysis, wlthScheduleView);
+    const filename = wlthBuildCsvFilename(wlthLastAnalysis, wlthScheduleView);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -2177,18 +2266,18 @@ const bindEvents = () => {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast(`Exported ${filename}`);
+    wlthShowToast(`Exported ${filename}`);
   });
 
   // Copy Executive Summary
-  $('btn-copy-summary').addEventListener('click', async () => {
-    if (!lastAnalysis || !lastAnalysis.hasPlan) return;
-    const text = buildExecutiveSummary(lastAnalysis, pinnedAnalysis);
+  wlthEl('btn-copy-summary').addEventListener('click', async () => {
+    if (!wlthLastAnalysis || !wlthLastAnalysis.hasPlan) return;
+    const text = wlthBuildExecutiveSummary(wlthLastAnalysis, wlthPinnedAnalysis);
     try {
       await navigator.clipboard.writeText(text);
-      showToast('Executive wealth summary copied to clipboard');
+      wlthShowToast('Executive wealth summary copied to clipboard');
     } catch {
-      showToast('Unable to access clipboard in this context');
+      wlthShowToast('Unable to access clipboard in this context');
     }
   });
 };
@@ -2196,28 +2285,28 @@ const bindEvents = () => {
 // ---------- Boot ----------
 
 const boot = () => {
-  initTheme();
-  initLayout();
-  if (!hydratedFromUrl) saveNow();
-  chartsManager = new WealthChartsManager({
+  wlthInitTheme();
+  wlthInitLayout();
+  if (!wlthHydratedFromUrl) wlthSaveNow();
+  wlthChartsManager = new WealthChartsManager({
     onApply: (action) => {
-      const prev = { ...state };
-      triggerKineticPulse();
-      update(action.patch, true);
-      showToast(action.message, {
+      const prev = { ...wlthState };
+      wlthTriggerKineticPulse();
+      wlthUpdate(action.patch, true);
+      wlthShowToast(action.message, {
         actionLabel: 'Undo',
-        onAction: () => update(prev, true)
+        onAction: () => wlthUpdate(prev, true)
       });
     },
     onMilestoneClick: (m) => locateMilestoneRow(m.year, m.periodIndex)
   });
-  bindEvents();
-  render(true);
+  wlthBindEvents();
+  wlthRender(true);
 };
 
-window.addEventListener('pagehide', flushPendingSave);
+window.addEventListener('pagehide', wlthFlushPendingSave);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') flushPendingSave();
+  if (document.visibilityState === 'hidden') wlthFlushPendingSave();
 });
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {

@@ -19,7 +19,7 @@ type CompactRow = readonly [
   dualSymbol: string
 ];
 
-const RAW_CATALOG: readonly CompactRow[] = [
+const STK_RAW_CATALOG: readonly CompactRow[] = [
   ["A", "Agilent Technologies", "Health Care", "Life Sciences Tools & Services", "US", "", "USD", 1, 0, ""],
   ["AAPL", "Apple Inc.", "Information Technology", "Technology Hardware, Storage & Peripherals", "US", "", "USD", 1, 0, ""],
   ["ABBV", "AbbVie", "Health Care", "Biotechnology", "US", "", "USD", 1, 0, ""],
@@ -833,7 +833,7 @@ const RAW_CATALOG: readonly CompactRow[] = [
   ["ZWB.TO", "BMO Covered Call Canadian Banks ETF", "ETF", "Income Equity ETF", "CA", "TSX", "CAD", 0, 1, ""],
 ];
 
-export const STOCK_CATALOG: readonly StockCatalogEntry[] = RAW_CATALOG.map(
+export const STK_STOCK_CATALOG: readonly StockCatalogEntry[] = STK_RAW_CATALOG.map(
   ([symbol, name, sector, industry, country, exchange, currency, isSp500, isTsx, dualSymbol]) => ({
     symbol,
     name,
@@ -849,10 +849,10 @@ export const STOCK_CATALOG: readonly StockCatalogEntry[] = RAW_CATALOG.map(
   })
 );
 
-export const CATALOG_BY_SYMBOL: ReadonlyMap<string, StockCatalogEntry> = new Map(
-  STOCK_CATALOG.map((item) => [item.symbol, item])
+export const STK_CATALOG_BY_SYMBOL: ReadonlyMap<string, StockCatalogEntry> = new Map(
+  STK_STOCK_CATALOG.map((item) => [item.symbol, item])
 );
 
-export const SP500_COUNT = 503;
-export const CANADIAN_COUNT = 236;
-export const TSX_COUNT = 167;
+export const STK_SP500_COUNT = 503;
+export const STK_CANADIAN_COUNT = 236;
+export const STK_TSX_COUNT = 167;

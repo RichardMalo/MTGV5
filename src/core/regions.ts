@@ -32,7 +32,7 @@ export interface Region {
   prepaymentCapIncludesIncrease?: boolean;
 }
 
-export const REGIONS: Record<Country, Region> = {
+export const MTG_REGIONS: Record<Country, Region> = {
   CA: {
     name: 'Canada',
     lenderAdjective: 'Canadian',
@@ -100,7 +100,7 @@ export const REGIONS: Record<Country, Region> = {
   }
 };
 
-export const FREQUENCIES: Record<Frequency, { label: string; perYear: number; noun: string }> = {
+export const MTG_FREQUENCIES: Record<Frequency, { label: string; perYear: number; noun: string }> = {
   monthly: { label: 'Monthly', perYear: 12, noun: 'per month' },
   'semi-monthly': { label: 'Twice a month', perYear: 24, noun: 'twice a month' },
   'bi-weekly': { label: 'Every 2 weeks', perYear: 26, noun: 'every 2 weeks' },
@@ -110,31 +110,31 @@ export const FREQUENCIES: Record<Frequency, { label: string; perYear: number; no
 };
 
 /** CMHC premium tiers (loan-to-value → premium rate). */
-export const CMHC_TIERS = [
+export const MTG_CMHC_TIERS = [
   { maxLtv: 0.85, rate: 0.028 }, // 15–19.99% down
   { maxLtv: 0.9, rate: 0.031 }, // 10–14.99% down
   { maxLtv: 0.95, rate: 0.04 } // 5–9.99% down
 ] as const;
-export const CMHC_LONG_AMORTIZATION_SURCHARGE = 0.002; // +0.20% when amortization > 25 years
-export const CMHC_MAX_PRICE = 1_500_000;
+export const MTG_CMHC_LONG_AMORTIZATION_SURCHARGE = 0.002; // +0.20% when amortization > 25 years
+export const MTG_CMHC_MAX_PRICE = 1_500_000;
 /** Longest amortization allowed on an insured (high-ratio) Canadian mortgage. */
-export const CMHC_MAX_AMORTIZATION = 30;
+export const MTG_CMHC_MAX_AMORTIZATION = 30;
 
 /** Canada OSFI B-20 stress test qualifying rate floor & buffer. */
-export const CA_STRESS_TEST_FLOOR = 5.25;
-export const CA_STRESS_TEST_BUFFER = 2;
+export const MTG_CA_STRESS_TEST_FLOOR = 5.25;
+export const MTG_CA_STRESS_TEST_BUFFER = 2;
 
 /** US: borrower can request PMI removal at 80% LTV; it cancels automatically at 78% LTV (Homeowners Protection Act). */
-export const PMI_REQUEST_CANCEL_LTV = 0.8;
-export const PMI_AUTO_CANCEL_LTV = 0.78;
+export const MTG_PMI_REQUEST_CANCEL_LTV = 0.8;
+export const MTG_PMI_AUTO_CANCEL_LTV = 0.78;
 
 /** First payment defaults to the 1st of next month. */
-export const defaultStartDate = (today = new Date()): string => {
+export const mtgDefaultStartDate = (today = new Date()): string => {
   const d = new Date(today.getFullYear(), today.getMonth() + 1, 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
 };
 
-const CA_TIMEZONES = new Set([
+const MTG_CA_TIMEZONES = new Set([
   'America/Atikokan',
   'America/Blanc-Sablon',
   'America/Cambridge_Bay',
@@ -167,7 +167,7 @@ const CA_TIMEZONES = new Set([
   'America/Yellowknife'
 ]);
 
-const US_TIMEZONES = new Set([
+const MTG_US_TIMEZONES = new Set([
   'America/Adak',
   'America/Anchorage',
   'America/Boise',
@@ -203,7 +203,7 @@ const US_TIMEZONES = new Set([
   'Pacific/Saipan'
 ]);
 
-const UK_TIMEZONES = new Set([
+const MTG_UK_TIMEZONES = new Set([
   'Europe/Belfast',
   'Europe/Gibraltar',
   'Europe/Guernsey',
@@ -214,14 +214,14 @@ const UK_TIMEZONES = new Set([
   'GB-Eire'
 ]);
 
-const AU_EXTRA_TIMEZONES = new Set([
+const MTG_AU_EXTRA_TIMEZONES = new Set([
   'Antarctica/Macquarie',
   'Indian/Christmas',
   'Indian/Cocos',
   'Pacific/Norfolk'
 ]);
 
-const NZ_TIMEZONES = new Set([
+const MTG_NZ_TIMEZONES = new Set([
   'Antarctica/McMurdo',
   'Antarctica/South_Pole',
   'NZ',
@@ -234,16 +234,16 @@ const countryFromTimeZone = (tz?: string): Country | null => {
   if (!tz) return null;
   const clean = tz.trim();
   if (!clean) return null;
-  if (clean.startsWith('Australia/') || AU_EXTRA_TIMEZONES.has(clean)) return 'AU';
-  if (NZ_TIMEZONES.has(clean)) return 'NZ';
-  if (UK_TIMEZONES.has(clean)) return 'UK';
-  if (clean.startsWith('Canada/') || CA_TIMEZONES.has(clean)) return 'CA';
+  if (clean.startsWith('Australia/') || MTG_AU_EXTRA_TIMEZONES.has(clean)) return 'AU';
+  if (MTG_NZ_TIMEZONES.has(clean)) return 'NZ';
+  if (MTG_UK_TIMEZONES.has(clean)) return 'UK';
+  if (clean.startsWith('Canada/') || MTG_CA_TIMEZONES.has(clean)) return 'CA';
   if (
     clean.startsWith('US/') ||
     clean.startsWith('America/Indiana/') ||
     clean.startsWith('America/Kentucky/') ||
     clean.startsWith('America/North_Dakota/') ||
-    US_TIMEZONES.has(clean)
+    MTG_US_TIMEZONES.has(clean)
   ) {
     return 'US';
   }
@@ -325,7 +325,7 @@ export const detectCountry = (env?: LocaleEnvironment): Country => {
   return 'CA';
 };
 
-export const DEFAULT_INPUTS: MortgageInputs = {
+export const MTG_DEFAULT_INPUTS: MortgageInputs = {
   country: 'CA',
   mode: 'purchase',
   homePrice: 770_000,
@@ -335,7 +335,7 @@ export const DEFAULT_INPUTS: MortgageInputs = {
   amortizationYears: 25,
   termYears: 5,
   frequency: 'monthly',
-  startDate: defaultStartDate(),
+  startDate: mtgDefaultStartDate(),
   extraMonthly: 0,
   extraMonthlyTiming: 'end',
   annualLumpSum: 0,

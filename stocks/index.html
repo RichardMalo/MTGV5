@@ -34,33 +34,36 @@
     <link rel="manifest" href="/stocks/manifest.json" />
     <script>
       (function () {
-        var t = null;
+        var stkStoredTheme = null;
         try {
-          t =
-            localStorage.getItem('truemortgage:theme') ||
-            localStorage.getItem('truestock:theme') ||
-            localStorage.getItem('truewealth:theme');
-        } catch (e) {}
-        var lvl = null;
-        if (t === '1' || t === '2' || t === '3' || t === '4' || t === '5') {
-          lvl = t;
-        } else if (t === 'dark') {
-          lvl = '5';
-        } else if (t === 'light') {
-          lvl = '2';
+          stkStoredTheme = localStorage.getItem('atelier:theme') || localStorage.getItem('truestock:theme');
+        } catch (stkErr) {}
+        var stkThemeLevel = null;
+        if (
+          stkStoredTheme === '1' ||
+          stkStoredTheme === '2' ||
+          stkStoredTheme === '3' ||
+          stkStoredTheme === '4' ||
+          stkStoredTheme === '5'
+        ) {
+          stkThemeLevel = stkStoredTheme;
+        } else if (stkStoredTheme === 'dark') {
+          stkThemeLevel = '5';
+        } else if (stkStoredTheme === 'light') {
+          stkThemeLevel = '2';
         } else {
-          var prefersDark = Boolean(
+          var stkPrefersDark = Boolean(
             window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
           );
-          lvl = prefersDark ? '5' : '2';
+          stkThemeLevel = stkPrefersDark ? '5' : '2';
         }
-        document.documentElement.setAttribute('data-theme-level', lvl);
-        document.documentElement.setAttribute('data-theme', Number(lvl) >= 4 ? 'dark' : 'light');
-        var layout = null;
+        document.documentElement.setAttribute('data-theme-level', stkThemeLevel);
+        document.documentElement.setAttribute('data-theme', Number(stkThemeLevel) >= 4 ? 'dark' : 'light');
+        var stkStoredLayout = null;
         try {
-          layout = localStorage.getItem('truemortgage:layout') || localStorage.getItem('truestock:layout');
-        } catch (e) {}
-        if (layout === 'wide') {
+          stkStoredLayout = localStorage.getItem('atelier:layout') || localStorage.getItem('truestock:layout');
+        } catch (stkErr) {}
+        if (stkStoredLayout === 'wide') {
           document.documentElement.setAttribute('data-layout', 'wide');
         }
       })();

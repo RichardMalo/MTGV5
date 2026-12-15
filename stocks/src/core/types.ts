@@ -2,7 +2,7 @@
  * True Stock Tracker — Core Domain Types
  */
 
-export type ThemeLevel = 1 | 2 | 3 | 4 | 5;
+export type StkThemeLevel = 1 | 2 | 3 | 4 | 5;
 
 export type ScreenMode = 'portfolio' | 'manage';
 

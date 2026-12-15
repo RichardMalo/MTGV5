@@ -3,52 +3,52 @@
  */
 
 import { Analysis, Country } from './types.js';
-import { FREQUENCIES, REGIONS } from './regions.js';
+import { MTG_FREQUENCIES, MTG_REGIONS } from './regions.js';
 
-const moneyFormatters = new Map<string, Intl.NumberFormat>();
-const monthYearFormatters = new Map<Country, Intl.DateTimeFormat>();
-const shortMonthFormatters = new Map<Country, Intl.DateTimeFormat>();
-const shortMonthDayFormatters = new Map<Country, Intl.DateTimeFormat>();
+const mtgMoneyFormatters = new Map<string, Intl.NumberFormat>();
+const mtgMonthYearFormatters = new Map<Country, Intl.DateTimeFormat>();
+const mtgShortMonthFormatters = new Map<Country, Intl.DateTimeFormat>();
+const mtgShortMonthDayFormatters = new Map<Country, Intl.DateTimeFormat>();
 
-const getMoneyFormatter = (country: Country, cents: boolean): Intl.NumberFormat => {
+const mtgGetMoneyFormatter = (country: Country, cents: boolean): Intl.NumberFormat => {
   const key = `${country}:${cents ? 2 : 0}`;
-  let fmt = moneyFormatters.get(key);
+  let fmt = mtgMoneyFormatters.get(key);
   if (!fmt) {
-    const r = REGIONS[country];
+    const r = MTG_REGIONS[country];
     fmt = new Intl.NumberFormat(r.locale, {
       style: 'currency',
       currency: r.currency,
       minimumFractionDigits: cents ? 2 : 0,
       maximumFractionDigits: cents ? 2 : 0
     });
-    moneyFormatters.set(key, fmt);
+    mtgMoneyFormatters.set(key, fmt);
   }
   return fmt;
 };
 
-export const formatMoney = (amount: number, country: Country, cents = false): string => {
+export const mtgFormatMoney = (amount: number, country: Country, cents = false): string => {
   const threshold = cents ? 0.005 : 0.5;
   const clean = !Number.isFinite(amount) || Math.abs(amount) < threshold ? 0 : amount;
-  return getMoneyFormatter(country, cents).format(clean);
+  return mtgGetMoneyFormatter(country, cents).format(clean);
 };
 
-export const formatMonthYear = (date: Date | null, country: Country): string => {
+export const mtgFormatMonthYear = (date: Date | null, country: Country): string => {
   if (!date || Number.isNaN(date.getTime())) return '—';
-  let fmt = monthYearFormatters.get(country);
+  let fmt = mtgMonthYearFormatters.get(country);
   if (!fmt) {
-    fmt = new Intl.DateTimeFormat(REGIONS[country].locale, { month: 'short', year: 'numeric' });
-    monthYearFormatters.set(country, fmt);
+    fmt = new Intl.DateTimeFormat(MTG_REGIONS[country].locale, { month: 'short', year: 'numeric' });
+    mtgMonthYearFormatters.set(country, fmt);
   }
   return fmt.format(date);
 };
 
 export const formatShortDate = (date: Date, country: Country, includeDay = false): string => {
   if (!date || Number.isNaN(date.getTime())) return '—';
-  const map = includeDay ? shortMonthDayFormatters : shortMonthFormatters;
+  const map = includeDay ? mtgShortMonthDayFormatters : mtgShortMonthFormatters;
   let fmt = map.get(country);
   if (!fmt) {
     fmt = new Intl.DateTimeFormat(
-      REGIONS[country].locale,
+      MTG_REGIONS[country].locale,
       includeDay ? { month: 'short', day: 'numeric' } : { month: 'short' }
     );
     map.set(country, fmt);
@@ -56,7 +56,7 @@ export const formatShortDate = (date: Date, country: Country, includeDay = false
   return fmt.format(date);
 };
 
-export const formatDuration = (totalMonths: number): string => {
+export const mtgFormatDuration = (totalMonths: number): string => {
   if (!Number.isFinite(totalMonths)) return '0 mos';
   const m = Math.max(0, Math.round(totalMonths));
   const y = Math.floor(m / 12);
@@ -67,11 +67,11 @@ export const formatDuration = (totalMonths: number): string => {
   return parts.join(' ');
 };
 
-export const isoDate = (d: Date): string =>
+export const mtgIsoDate = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** Parses a possibly comma- or currency-formatted numeric string into a finite number (or NaN). */
-export const parseCurrencyInput = (raw: string): number => {
+export const mtgParseCurrencyInput = (raw: string): number => {
   const cleaned = raw.replace(/[^0-9.-]/g, '');
   if (!cleaned || cleaned === '-' || cleaned === '.' || cleaned === '-.') return NaN;
   const n = parseFloat(cleaned);
@@ -79,7 +79,7 @@ export const parseCurrencyInput = (raw: string): number => {
 };
 
 /** Formats a finite number with thousand separators for display inside currency text inputs. */
-export const formatCurrencyInput = (value: number, maxDecimals = 2): string => {
+export const mtgFormatCurrencyInput = (value: number, maxDecimals = 2): string => {
   if (!Number.isFinite(value)) return '';
   const rounded = Math.round(value * Math.pow(10, maxDecimals)) / Math.pow(10, maxDecimals);
   const isNeg = rounded < 0;
@@ -93,7 +93,7 @@ export const formatCurrencyInput = (value: number, maxDecimals = 2): string => {
  * Formats a live-typed currency string with thousand separators while preserving the user's
  * caret position and allowing in-progress decimal typing (e.g. "3,287." or "3,287.50").
  */
-export const formatLiveCurrencyInput = (
+export const mtgFormatLiveCurrencyInput = (
   raw: string,
   caretPos: number,
   maxDecimals = 2
@@ -175,7 +175,7 @@ export const formatLiveCurrencyInput = (
 };
 
 /** Formats a signed money delta with typographic minus sign (e.g. "−$184/mo", "+$120/mo"). */
-export const formatSignedMoney = (
+export const mtgFormatSignedMoney = (
   delta: number,
   country: Country,
   cents = false,
@@ -183,15 +183,15 @@ export const formatSignedMoney = (
 ): string => {
   const threshold = cents ? 0.005 : 0.5;
   if (!Number.isFinite(delta) || Math.abs(delta) < threshold) {
-    return `+${formatMoney(0, country, cents)}${suffix}`;
+    return `+${mtgFormatMoney(0, country, cents)}${suffix}`;
   }
   const abs = Math.abs(delta);
   const sign = delta < 0 ? '−' : '+';
-  return `${sign}${formatMoney(abs, country, cents)}${suffix}`;
+  return `${sign}${mtgFormatMoney(abs, country, cents)}${suffix}`;
 };
 
 /** Generates a descriptive CSV filename (e.g. "truemortgagemath-CA-616k-5pct.csv"). */
-export const buildCsvFilename = (a: Analysis): string => {
+export const mtgBuildCsvFilename = (a: Analysis): string => {
   const c = a.inputs.country;
   const loan = Math.max(0, a.loanAmount);
   let loanSlug: string;
@@ -209,7 +209,7 @@ export const buildCsvFilename = (a: Analysis): string => {
 };
 
 /** Builds the full payment-by-payment CSV including cumulative interest and cumulative principal/equity. */
-export const buildScheduleCsv = (a: Analysis): string => {
+export const mtgBuildScheduleCsv = (a: Analysis): string => {
   const lines = [
     'Payment #,Date,Payment,Interest,Principal,Extra,Balance,Cumulative Interest,Cumulative Principal / Equity'
   ];
@@ -221,7 +221,7 @@ export const buildScheduleCsv = (a: Analysis): string => {
     lines.push(
       [
         r.n,
-        isoDate(r.date),
+        mtgIsoDate(r.date),
         (r.scheduled + r.extra).toFixed(2),
         r.interest.toFixed(2),
         r.principal.toFixed(2),
@@ -239,15 +239,15 @@ export const buildScheduleCsv = (a: Analysis): string => {
  * Generates a crisp, human-readable executive brief suitable for pasting into email, SMS,
  * or messaging a partner, realtor, or mortgage broker.
  */
-export const buildExecutiveSummary = (
+export const mtgBuildExecutiveSummary = (
   a: Analysis,
   pinned?: Analysis | null,
   renewalSummary?: { termYears: number; balanceAtTerm: number; shockRate: number; renewalMonthly: number } | null
 ): string => {
   const inp = a.inputs;
   const c = inp.country;
-  const region = REGIONS[c];
-  const money = (x: number, cents = false) => formatMoney(x, c, cents);
+  const region = MTG_REGIONS[c];
+  const money = (x: number, cents = false) => mtgFormatMoney(x, c, cents);
   const lines: string[] = [];
 
   lines.push(`True Mortgage Math — Executive Summary (${region.name})`);
@@ -263,10 +263,10 @@ export const buildExecutiveSummary = (
 
   const termLabel = inp.termYears > 0 ? ` | ${inp.termYears}-Yr Term` : '';
   lines.push(
-    `Loan: ${money(a.loanAmount)} | Rate: ${inp.annualRate}% (${region.compounding}) | ${inp.amortizationYears} yrs${termLabel} | ${FREQUENCIES[inp.frequency].label}`
+    `Loan: ${money(a.loanAmount)} | Rate: ${inp.annualRate}% (${region.compounding}) | ${inp.amortizationYears} yrs${termLabel} | ${MTG_FREQUENCIES[inp.frequency].label}`
   );
 
-  const freqNoun = FREQUENCIES[inp.frequency].noun;
+  const freqNoun = MTG_FREQUENCIES[inp.frequency].noun;
   const eqNote = inp.frequency !== 'monthly' ? ` (≈ ${money(a.monthlyEquivalent)}/mo)` : '';
   lines.push(`Payment: ${money(a.plan.regularPayment, true)} ${freqNoun}${eqNote}`);
 
@@ -275,13 +275,13 @@ export const buildExecutiveSummary = (
     `Total Interest: ${money(a.plan.totalInterest)} (${money(perDollar, true)} repaid per ${money(1)} borrowed)`
   );
   lines.push(
-    `Mortgage-Free: ${formatMonthYear(a.plan.payoffDate, c)} (${formatDuration((a.plan.numPayments * 12) / a.plan.periodsPerYear)})`
+    `Mortgage-Free: ${mtgFormatMonthYear(a.plan.payoffDate, c)} (${mtgFormatDuration((a.plan.numPayments * 12) / a.plan.periodsPerYear)})`
   );
 
   if (a.hasStrategy && (a.interestSaved >= 1 || a.monthsSaved > 0)) {
     const parts: string[] = [];
     if (a.interestSaved >= 1) parts.push(`${money(a.interestSaved)} interest saved`);
-    if (a.monthsSaved > 0) parts.push(`${formatDuration(a.monthsSaved)} sooner`);
+    if (a.monthsSaved > 0) parts.push(`${mtgFormatDuration(a.monthsSaved)} sooner`);
     const earStr = inp.annualRate > 0 ? ` · ${a.effectiveAnnualRate.toFixed(2)}% guaranteed tax-free return` : '';
     lines.push(`Prepayment Impact: ${parts.join(', ')}${earStr}`);
   }
@@ -327,15 +327,20 @@ export const buildExecutiveSummary = (
   }
 
   if (pinned && pinned.loanAmount > 0) {
+    const sameCurrency = MTG_REGIONS[c].currency === MTG_REGIONS[pinned.inputs.country].currency;
     const pmtDiff = a.monthlyEquivalent - pinned.monthlyEquivalent;
     const intDiff = a.plan.totalInterest - pinned.plan.totalInterest;
     const curMonths = (a.plan.numPayments * 12) / a.plan.periodsPerYear;
     const pinMonths = (pinned.plan.numPayments * 12) / pinned.plan.periodsPerYear;
     const moDiff = Math.round(curMonths - pinMonths);
     const cmp: string[] = [];
-    if (Math.abs(pmtDiff) >= 1) cmp.push(formatSignedMoney(pmtDiff, c, false, '/mo'));
-    if (Math.abs(intDiff) >= 1) cmp.push(`${formatSignedMoney(intDiff, c, false)} interest`);
-    if (moDiff !== 0) cmp.push(`${formatDuration(Math.abs(moDiff))} ${moDiff < 0 ? 'sooner' : 'later'}`);
+    if (sameCurrency) {
+      if (Math.abs(pmtDiff) >= 1) cmp.push(mtgFormatSignedMoney(pmtDiff, c, false, '/mo'));
+      if (Math.abs(intDiff) >= 1) cmp.push(`${mtgFormatSignedMoney(intDiff, c, false)} interest`);
+    } else {
+      cmp.push(`different currency (${MTG_REGIONS[pinned.inputs.country].currency} vs ${MTG_REGIONS[c].currency})`);
+    }
+    if (moDiff !== 0) cmp.push(`${mtgFormatDuration(Math.abs(moDiff))} ${moDiff < 0 ? 'sooner' : 'later'}`);
     if (cmp.length > 0) {
       lines.push(`vs. Pinned Plan A: ${cmp.join(', ')}`);
     }

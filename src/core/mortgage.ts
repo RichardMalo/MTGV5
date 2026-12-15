@@ -14,29 +14,29 @@ import {
   LumpSumTiming,
   MortgageInputs,
   MortgageInsurance,
-  Note,
+  MtgNote,
   PaymentRow,
   ScheduleResult,
   StressTestInfo,
   YearRow
 } from './types.js';
 import {
-  CA_STRESS_TEST_BUFFER,
-  CA_STRESS_TEST_FLOOR,
-  CMHC_LONG_AMORTIZATION_SURCHARGE,
-  CMHC_MAX_AMORTIZATION,
-  CMHC_MAX_PRICE,
-  CMHC_TIERS,
-  DEFAULT_INPUTS,
-  FREQUENCIES,
-  PMI_AUTO_CANCEL_LTV,
-  PMI_REQUEST_CANCEL_LTV,
-  REGIONS,
-  defaultStartDate
+  MTG_CA_STRESS_TEST_BUFFER,
+  MTG_CA_STRESS_TEST_FLOOR,
+  MTG_CMHC_LONG_AMORTIZATION_SURCHARGE,
+  MTG_CMHC_MAX_AMORTIZATION,
+  MTG_CMHC_MAX_PRICE,
+  MTG_CMHC_TIERS,
+  MTG_DEFAULT_INPUTS,
+  MTG_FREQUENCIES,
+  MTG_PMI_AUTO_CANCEL_LTV,
+  MTG_PMI_REQUEST_CANCEL_LTV,
+  MTG_REGIONS,
+  mtgDefaultStartDate
 } from './regions.js';
-import { formatMoney, formatMonthYear } from './format.js';
+import { mtgFormatMoney, mtgFormatMonthYear } from './format.js';
 
-export const round2 = (x: number): number => {
+export const mtgRound2 = (x: number): number => {
   const v = Math.round((x + Number.EPSILON) * 100) / 100;
   return v === 0 ? 0 : v;
 };
@@ -47,7 +47,7 @@ const num = (v: unknown, fallback: number): number => {
   const n = typeof v === 'number' ? v : parseFloat(String(v));
   return Number.isFinite(n) ? n : fallback;
 };
-export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+export const mtgClamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 /** True for a real calendar date in YYYY-MM-DD form (rejects e.g. 2026-02-30 or 2026-13-01). */
 export const isValidIsoDate = (s: unknown): s is string => {
@@ -58,18 +58,18 @@ export const isValidIsoDate = (s: unknown): s is string => {
 };
 
 /** Maximum number of additional lump sum rows beyond the primary entry (20 total). */
-export const MAX_ADDITIONAL_LUMP_SUMS = 19;
+export const MTG_MAX_ADDITIONAL_LUMP_SUMS = 19;
 
 /** Sanitizes an unknown additionalLumpSums list, preserving rows while clamping values and validating dates. */
 export const sanitizeAdditionalLumpSums = (raw: unknown): LumpSumEntry[] => {
   if (!Array.isArray(raw)) return [];
   const out: LumpSumEntry[] = [];
-  for (let i = 0; i < raw.length && out.length < MAX_ADDITIONAL_LUMP_SUMS; i++) {
+  for (let i = 0; i < raw.length && out.length < MTG_MAX_ADDITIONAL_LUMP_SUMS; i++) {
     const item = raw[i];
     if (!item || typeof item !== 'object') continue;
     const rec = item as Partial<LumpSumEntry>;
     out.push({
-      amount: clamp(num(rec.amount, 0), 0, 1e9),
+      amount: mtgClamp(num(rec.amount, 0), 0, 1e9),
       date: isValidIsoDate(rec.date) ? rec.date : ''
     });
   }
@@ -91,7 +91,7 @@ export const collectOneTimeLumpSums = (p: {
     });
   }
   if (Array.isArray(p.additionalLumpSums)) {
-    for (let i = 0; i < p.additionalLumpSums.length && entries.length <= MAX_ADDITIONAL_LUMP_SUMS; i++) {
+    for (let i = 0; i < p.additionalLumpSums.length && entries.length <= MTG_MAX_ADDITIONAL_LUMP_SUMS; i++) {
       const item = p.additionalLumpSums[i];
       if (!item) continue;
       const amount = Math.max(0, num(item.amount, 0));
@@ -123,54 +123,54 @@ export const sameActiveLumpSums = (
 };
 
 /** Coerces any (possibly stale or hand-edited) input object into a valid one. */
-export const sanitizeInputs = (raw: Partial<MortgageInputs>): MortgageInputs => {
-  const d = DEFAULT_INPUTS;
+export const mtgSanitizeInputs = (raw: Partial<MortgageInputs>): MortgageInputs => {
+  const d = MTG_DEFAULT_INPUTS;
   const country =
-    typeof raw.country === 'string' && hasOwn(REGIONS, raw.country)
+    typeof raw.country === 'string' && hasOwn(MTG_REGIONS, raw.country)
       ? (raw.country as Country)
       : d.country;
   const frequency =
-    typeof raw.frequency === 'string' && hasOwn(FREQUENCIES, raw.frequency)
+    typeof raw.frequency === 'string' && hasOwn(MTG_FREQUENCIES, raw.frequency)
       ? (raw.frequency as Frequency)
       : d.frequency;
-  const homePrice = clamp(num(raw.homePrice, d.homePrice), 0, 1e9);
-  const defaultAmort = REGIONS[country].defaultAmortizationYears;
+  const homePrice = mtgClamp(num(raw.homePrice, d.homePrice), 0, 1e9);
+  const defaultAmort = MTG_REGIONS[country].defaultAmortizationYears;
   const rawAmort = raw.amortizationYears === undefined ? defaultAmort : num(raw.amortizationYears, defaultAmort);
-  const amortizationYears = clamp(rawAmort, 0.5, 40);
-  const defaultTerm = REGIONS[country].defaultTermYears;
+  const amortizationYears = mtgClamp(rawAmort, 0.5, 40);
+  const defaultTerm = MTG_REGIONS[country].defaultTermYears;
   const rawTerm = raw.termYears === undefined ? defaultTerm : num(raw.termYears, defaultTerm);
-  const termYears = clamp(Math.round(rawTerm), 0, 40);
+  const termYears = mtgClamp(Math.round(rawTerm), 0, 40);
 
   return {
     country,
     mode: raw.mode === 'existing' ? 'existing' : 'purchase',
     homePrice,
-    downPayment: clamp(num(raw.downPayment, d.downPayment), 0, homePrice),
-    currentBalance: clamp(num(raw.currentBalance, d.currentBalance), 0, 1e9),
-    annualRate: clamp(num(raw.annualRate, d.annualRate), 0, 30),
+    downPayment: mtgClamp(num(raw.downPayment, d.downPayment), 0, homePrice),
+    currentBalance: mtgClamp(num(raw.currentBalance, d.currentBalance), 0, 1e9),
+    annualRate: mtgClamp(num(raw.annualRate, d.annualRate), 0, 30),
     amortizationYears,
     termYears,
     frequency,
-    startDate: isValidIsoDate(raw.startDate) ? raw.startDate : defaultStartDate(),
-    extraMonthly: clamp(num(raw.extraMonthly, 0), 0, 1e7),
+    startDate: isValidIsoDate(raw.startDate) ? raw.startDate : mtgDefaultStartDate(),
+    extraMonthly: mtgClamp(num(raw.extraMonthly, 0), 0, 1e7),
     extraMonthlyTiming: raw.extraMonthlyTiming === 'start' ? 'start' : 'end',
-    annualLumpSum: clamp(num(raw.annualLumpSum, 0), 0, 1e9),
+    annualLumpSum: mtgClamp(num(raw.annualLumpSum, 0), 0, 1e9),
     lumpSumTiming: raw.lumpSumTiming === 'start' ? 'start' : 'end',
-    oneTimeLumpSum: clamp(num(raw.oneTimeLumpSum, 0), 0, 1e9),
+    oneTimeLumpSum: mtgClamp(num(raw.oneTimeLumpSum, 0), 0, 1e9),
     oneTimeLumpSumDate: isValidIsoDate(raw.oneTimeLumpSumDate) ? raw.oneTimeLumpSumDate : '',
     additionalLumpSums: sanitizeAdditionalLumpSums(raw.additionalLumpSums),
-    offsetBalance: clamp(num(raw.offsetBalance, 0), 0, 1e9),
+    offsetBalance: mtgClamp(num(raw.offsetBalance, 0), 0, 1e9),
     paymentIncreaseEnabled: Boolean(raw.paymentIncreaseEnabled),
-    customPayment: clamp(num(raw.customPayment, 0), 0, 1e7),
-    propertyTaxYearly: clamp(num(raw.propertyTaxYearly, 0), 0, 1e7),
-    homeInsuranceYearly: clamp(num(raw.homeInsuranceYearly, 0), 0, 1e7),
-    feesMonthly: clamp(num(raw.feesMonthly, 0), 0, 1e7),
-    pmiRate: clamp(num(raw.pmiRate, d.pmiRate), 0, 5)
+    customPayment: mtgClamp(num(raw.customPayment, 0), 0, 1e7),
+    propertyTaxYearly: mtgClamp(num(raw.propertyTaxYearly, 0), 0, 1e7),
+    homeInsuranceYearly: mtgClamp(num(raw.homeInsuranceYearly, 0), 0, 1e7),
+    feesMonthly: mtgClamp(num(raw.feesMonthly, 0), 0, 1e7),
+    pmiRate: mtgClamp(num(raw.pmiRate, d.pmiRate), 0, 5)
   };
 };
 
 /** Parses URL query string into a partial input patch (or null when no recognized keys exist). */
-export const parseUrlInputs = (search: string): Partial<MortgageInputs> | null => {
+export const mtgParseUrlInputs = (search: string): Partial<MortgageInputs> | null => {
   if (!search) return null;
   const p = new URLSearchParams(search);
   const patch: Partial<MortgageInputs> = {};
@@ -197,7 +197,7 @@ export const parseUrlInputs = (search: string): Partial<MortgageInputs> | null =
       const parsed: LumpSumEntry[] = [];
       const tokens = rawLumps.split(/[~,]/);
       for (const token of tokens) {
-        if (parsed.length >= MAX_ADDITIONAL_LUMP_SUMS) break;
+        if (parsed.length >= MTG_MAX_ADDITIONAL_LUMP_SUMS) break;
         const clean = token.trim();
         if (!clean) continue;
         const sepIdx = clean.search(/[_@]/);
@@ -206,7 +206,7 @@ export const parseUrlInputs = (search: string): Partial<MortgageInputs> | null =
         const amount = parseFloat(amtStr);
         if (Number.isFinite(amount) && amount > 0) {
           parsed.push({
-            amount: clamp(amount, 0, 1e9),
+            amount: mtgClamp(amount, 0, 1e9),
             date: isValidIsoDate(dateStr) ? dateStr : ''
           });
         }
@@ -231,7 +231,7 @@ export const parseUrlInputs = (search: string): Partial<MortgageInputs> | null =
 };
 
 /** Serializes sanitized mortgage inputs into URLSearchParams for link sharing. */
-export const serializeUrlInputs = (raw: Partial<MortgageInputs>): URLSearchParams => {
+export const mtgSerializeUrlInputs = (raw: Partial<MortgageInputs>): URLSearchParams => {
   const { inputs: inp, basePayment, maxPayment } = computeBasePayment(raw);
   const params = new URLSearchParams();
   params.set('country', inp.country);
@@ -244,7 +244,7 @@ export const serializeUrlInputs = (raw: Partial<MortgageInputs>): URLSearchParam
   }
   params.set('rate', String(inp.annualRate));
   params.set('years', String(inp.amortizationYears));
-  if (inp.termYears !== REGIONS[inp.country].defaultTermYears) {
+  if (inp.termYears !== MTG_REGIONS[inp.country].defaultTermYears) {
     params.set('term', String(inp.termYears));
   }
   params.set('freq', inp.frequency);
@@ -269,11 +269,11 @@ export const serializeUrlInputs = (raw: Partial<MortgageInputs>): URLSearchParam
       );
     }
   }
-  if (REGIONS[inp.country].supportsOffset && inp.offsetBalance > 0) {
+  if (MTG_REGIONS[inp.country].supportsOffset && inp.offsetBalance > 0) {
     params.set('offset', String(inp.offsetBalance));
   }
   if (inp.paymentIncreaseEnabled && inp.customPayment) {
-    const clampedCustom = round2(clamp(inp.customPayment, basePayment, maxPayment));
+    const clampedCustom = mtgRound2(mtgClamp(inp.customPayment, basePayment, maxPayment));
     if (clampedCustom > 0) {
       params.set('custom', String(clampedCustom));
     }
@@ -281,7 +281,7 @@ export const serializeUrlInputs = (raw: Partial<MortgageInputs>): URLSearchParam
   if (inp.propertyTaxYearly > 0) params.set('tax', String(inp.propertyTaxYearly));
   if (inp.homeInsuranceYearly > 0) params.set('ins', String(inp.homeInsuranceYearly));
   if (inp.feesMonthly > 0) params.set('fees', String(inp.feesMonthly));
-  if ((inp.country === 'US' && inp.mode === 'purchase') || inp.pmiRate !== DEFAULT_INPUTS.pmiRate) {
+  if ((inp.country === 'US' && inp.mode === 'purchase') || inp.pmiRate !== MTG_DEFAULT_INPUTS.pmiRate) {
     params.set('pmi', String(inp.pmiRate));
   }
   return params;
@@ -325,13 +325,13 @@ export const annuityPayment = (principal: number, r: number, n: number): number 
 };
 
 /** Parses YYYY-MM-DD as a local date (avoids the UTC off-by-one of `new Date('YYYY-MM-DD')`). */
-export const parseDate = (s: string): Date => {
+export const mtgParseDate = (s: string): Date => {
   const [y, m, d] = s.split('-').map(Number);
   if (!Number.isFinite(y)) return new Date(2026, 0, 1);
   return new Date(y!, (m || 1) - 1, d || 1);
 };
 
-export const addMonthsClamped = (start: Date, months: number): Date => {
+export const mtgAddMonthsClamped = (start: Date, months: number): Date => {
   const day = start.getDate();
   if (day <= 28) {
     return new Date(start.getFullYear(), start.getMonth() + months, day);
@@ -345,12 +345,12 @@ export const addMonthsClamped = (start: Date, months: number): Date => {
 /** Date of payment number `n` (1-based). */
 export const paymentDate = (start: Date, n: number, frequency: Frequency): Date => {
   const i = n - 1;
-  switch (FREQUENCIES[frequency].perYear) {
+  switch (MTG_FREQUENCIES[frequency].perYear) {
     case 12:
-      return addMonthsClamped(start, i);
+      return mtgAddMonthsClamped(start, i);
     case 24: {
       if (start.getDate() <= 15) {
-        const d = addMonthsClamped(start, Math.floor(i / 2));
+        const d = mtgAddMonthsClamped(start, Math.floor(i / 2));
         if (i % 2 === 1) {
           const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
           d.setDate(Math.min(start.getDate() + 15, lastDay));
@@ -358,7 +358,7 @@ export const paymentDate = (start: Date, n: number, frequency: Frequency): Date 
         return d;
       }
       if (i % 2 === 0) {
-        return addMonthsClamped(start, i / 2);
+        return mtgAddMonthsClamped(start, i / 2);
       }
       return new Date(start.getFullYear(), start.getMonth() + Math.floor(i / 2) + 1, start.getDate() - 15);
     }
@@ -381,7 +381,7 @@ export const findPeriodForDate = (
 ): number | null => {
   if (maxPeriods < 1) return null;
   if (!targetDateStr || !isValidIsoDate(targetDateStr)) return 1;
-  const targetMs = parseDate(targetDateStr).getTime();
+  const targetMs = mtgParseDate(targetDateStr).getTime();
   if (targetMs <= paymentDate(start, 1, frequency).getTime()) return 1;
   if (targetMs > paymentDate(start, maxPeriods, frequency).getTime()) return null;
 
@@ -415,7 +415,7 @@ export const mapLumpSumsToPeriods = (
     const period = findPeriodForDate(start, e.date, frequency, maxPeriods);
     if (period !== null) {
       if (!byPeriod) byPeriod = new Map<number, number>();
-      byPeriod.set(period, round2((byPeriod.get(period) ?? 0) + e.amount));
+      byPeriod.set(period, mtgRound2((byPeriod.get(period) ?? 0) + e.amount));
     }
   }
   return byPeriod;
@@ -441,9 +441,9 @@ export const evaluateScheduledLumpSums = (
   if (entries.length === 0) {
     return { anyApplied: false, peakYearAmount: 0, peakYear: null, peakYearCount: 0, unapplied: [] };
   }
-  const perYear = FREQUENCIES[frequency].perYear;
+  const perYear = MTG_FREQUENCIES[frequency].perYear;
   const maxPeriods = Math.max(1, Math.round(amortizationYears * perYear));
-  const start = parseDate(startDate);
+  const start = mtgParseDate(startDate);
   const byLoanYear = new Map<number, { amount: number; count: number }>();
   const unapplied: LumpSumEntry[] = [];
   let anyApplied = false;
@@ -456,7 +456,7 @@ export const evaluateScheduledLumpSums = (
       const loanYear = Math.ceil(period / perYear);
       const prev = byLoanYear.get(loanYear);
       byLoanYear.set(loanYear, {
-        amount: round2((prev?.amount ?? 0) + e.amount),
+        amount: mtgRound2((prev?.amount ?? 0) + e.amount),
         count: (prev?.count ?? 0) + 1
       });
     } else if (e.date) {
@@ -503,11 +503,11 @@ export const isLumpSumPeriod = (n: number, periodsPerYear: number, timing: LumpS
 /** Required payment per period. Accelerated payments are the monthly payment ÷ 2 (bi-weekly) or ÷ 4 (weekly). */
 export const regularPayment = (p: Omit<ScheduleParams, 'startDate'>): number => {
   if (p.principal <= 0.005) return 0;
-  const f = FREQUENCIES[p.frequency];
+  const f = MTG_FREQUENCIES[p.frequency];
   const r = periodicRate(p.annualRate, p.compounding, f.perYear);
-  const bal0 = round2(p.principal);
-  const period1Interest = round2(bal0 * r);
-  const minAmortizing = round2(period1Interest + 0.01);
+  const bal0 = mtgRound2(p.principal);
+  const period1Interest = mtgRound2(bal0 * r);
+  const minAmortizing = mtgRound2(period1Interest + 0.01);
 
   if (p.frequency === 'accelerated-bi-weekly' || p.frequency === 'accelerated-weekly') {
     const monthly = annuityPayment(
@@ -515,12 +515,12 @@ export const regularPayment = (p: Omit<ScheduleParams, 'startDate'>): number => 
       periodicRate(p.annualRate, p.compounding, 12),
       Math.max(1, Math.round(p.years * 12))
     );
-    return Math.max(round2(monthly / (f.perYear === 26 ? 2 : 4)), minAmortizing);
+    return Math.max(mtgRound2(monthly / (f.perYear === 26 ? 2 : 4)), minAmortizing);
   }
 
   const n = Math.max(1, Math.round(p.years * f.perYear));
   const exact = annuityPayment(p.principal, r, n);
-  let pmt = round2(exact);
+  let pmt = mtgRound2(exact);
   if (pmt < minAmortizing) {
     pmt = minAmortizing;
   } else if (n > 1) {
@@ -529,22 +529,22 @@ export const regularPayment = (p: Omit<ScheduleParams, 'startDate'>): number => 
     const maxPotentialDrift = Math.max(0, exact - pmt) + (r > 0 ? 0.005 : 0);
     if (maxPotentialDrift * fvFactor > pmt * 0.5) {
       if (r <= 0) {
-        pmt = round2(pmt + 0.01);
+        pmt = mtgRound2(pmt + 0.01);
       } else {
         const finalPaymentRatio = (cand: number): number => {
           let bal = bal0;
           for (let k = 1; k < n && bal > 0; k++) {
-            const intr = round2(bal * r);
-            const prin = round2(cand - intr);
-            bal = round2(bal - prin);
+            const intr = mtgRound2(bal * r);
+            const prin = mtgRound2(cand - intr);
+            bal = mtgRound2(bal - prin);
             if (bal < 0.005) return 0;
           }
           if (bal <= 0) return 0;
-          return round2(bal + round2(bal * r)) / cand;
+          return mtgRound2(bal + mtgRound2(bal * r)) / cand;
         };
         let bumps = 0;
         while (bumps < 5 && finalPaymentRatio(pmt) > 1.5) {
-          pmt = round2(pmt + 0.01);
+          pmt = mtgRound2(pmt + 0.01);
           bumps++;
         }
       }
@@ -555,10 +555,10 @@ export const regularPayment = (p: Omit<ScheduleParams, 'startDate'>): number => 
 
 /** Full payment-by-payment schedule. */
 export const buildSchedule = (p: ScheduleParams): ScheduleResult => {
-  const perYear = FREQUENCIES[p.frequency].perYear;
+  const perYear = MTG_FREQUENCIES[p.frequency].perYear;
   const basePayment = regularPayment(p);
   const paymentIncrease = Math.max(0, p.paymentIncrease || 0);
-  const effectivePayment = round2(basePayment + paymentIncrease);
+  const effectivePayment = mtgRound2(basePayment + paymentIncrease);
 
   const empty: ScheduleResult = {
     rows: [],
@@ -580,25 +580,25 @@ export const buildSchedule = (p: ScheduleParams): ScheduleResult => {
   const lumpTiming: LumpSumTiming = p.lumpSumTiming === 'start' ? 'start' : 'end';
   const scheduledLumps = collectOneTimeLumpSums(p);
   const offset = Math.max(0, p.offsetBalance || 0);
-  const start = parseDate(p.startDate);
+  const start = mtgParseDate(p.startDate);
   const lumpByPeriod = mapLumpSumsToPeriods(start, scheduledLumps, p.frequency, lastScheduled);
 
   const rows: PaymentRow[] = [];
-  let balance = round2(p.principal);
+  let balance = mtgRound2(p.principal);
   let totalInterest = 0;
   let totalPaid = 0;
 
   for (let n = 1; n <= lastScheduled && balance > 0; n++) {
-    const extraStart = extraTiming === 'start' && extraPerPeriod > 0 ? Math.min(balance, round2(extraPerPeriod)) : 0;
-    const balanceAfterStart = extraStart > 0 ? round2(balance - extraStart) : balance;
+    const extraStart = extraTiming === 'start' && extraPerPeriod > 0 ? Math.min(balance, mtgRound2(extraPerPeriod)) : 0;
+    const balanceAfterStart = extraStart > 0 ? mtgRound2(balance - extraStart) : balance;
     const interestBearing = Math.max(0, balanceAfterStart - offset);
-    const interest = round2(interestBearing * r);
-    const owing = round2(balanceAfterStart + interest);
+    const interest = mtgRound2(interestBearing * r);
+    const owing = mtgRound2(balanceAfterStart + interest);
     let scheduled = basePayment;
     // Extra monthly payment applies either at the beginning of each period (before interest accrues) or at the end with the payment.
     // Lump sum lands at the beginning (first payment) or end (last payment / anniversary) of each loan year.
     // Payment increase prepayment privilege (TD Payment Increase / RBC Double-Up) adds directly to principal.
-    let extraEnd = round2(
+    let extraEnd = mtgRound2(
       (extraTiming === 'end' ? extraPerPeriod : 0) +
         paymentIncrease +
         (isLumpSumPeriod(n, perYear, lumpTiming) ? lump : 0) +
@@ -610,15 +610,15 @@ export const buildSchedule = (p: ScheduleParams): ScheduleResult => {
       scheduled = owing;
       extraEnd = 0;
     } else if (scheduled + extraEnd >= owing) {
-      extraEnd = round2(owing - scheduled);
+      extraEnd = mtgRound2(owing - scheduled);
     } else if (n === lastScheduled) {
       // Final scheduled payment absorbs any cent-rounding drift while preserving extra.
-      scheduled = round2(owing - extraEnd);
+      scheduled = mtgRound2(owing - extraEnd);
     }
 
-    const principal = round2(scheduled - interest);
-    const extra = round2(extraStart + extraEnd);
-    balance = round2(balanceAfterStart - principal - extraEnd);
+    const principal = mtgRound2(scheduled - interest);
+    const extra = mtgRound2(extraStart + extraEnd);
+    balance = mtgRound2(balanceAfterStart - principal - extraEnd);
     if (balance < 0.005) balance = 0;
 
     totalInterest += interest;
@@ -631,8 +631,8 @@ export const buildSchedule = (p: ScheduleParams): ScheduleResult => {
     regularPayment: effectivePayment,
     basePayment,
     periodsPerYear: perYear,
-    totalInterest: round2(totalInterest),
-    totalPaid: round2(totalPaid),
+    totalInterest: mtgRound2(totalInterest),
+    totalPaid: mtgRound2(totalPaid),
     numPayments: rows.length,
     payoffDate: rows.length ? rows[rows.length - 1]!.date : null
   };
@@ -654,10 +654,10 @@ export interface ScheduleSummary {
  * Identical math to `buildSchedule`, but avoids allocating intermediate `PaymentRow` and `Date` objects per period.
  */
 export const simulateScheduleSummary = (p: ScheduleParams): ScheduleSummary => {
-  const perYear = FREQUENCIES[p.frequency].perYear;
+  const perYear = MTG_FREQUENCIES[p.frequency].perYear;
   const basePayment = regularPayment(p);
   const paymentIncrease = Math.max(0, p.paymentIncrease || 0);
-  const effectivePayment = round2(basePayment + paymentIncrease);
+  const effectivePayment = mtgRound2(basePayment + paymentIncrease);
 
   if (p.principal <= 0.005) {
     return {
@@ -680,24 +680,24 @@ export const simulateScheduleSummary = (p: ScheduleParams): ScheduleSummary => {
   const lumpTiming: LumpSumTiming = p.lumpSumTiming === 'start' ? 'start' : 'end';
   const scheduledLumps = collectOneTimeLumpSums(p);
   const offset = Math.max(0, p.offsetBalance || 0);
-  const start = scheduledLumps.length > 0 ? parseDate(p.startDate) : null;
+  const start = scheduledLumps.length > 0 ? mtgParseDate(p.startDate) : null;
   const lumpByPeriod =
     scheduledLumps.length > 0 && start ? mapLumpSumsToPeriods(start, scheduledLumps, p.frequency, lastScheduled) : null;
 
-  let balance = round2(p.principal);
+  let balance = mtgRound2(p.principal);
   let totalInterest = 0;
   let totalPaid = 0;
   let totalExtra = 0;
   let numPayments = 0;
 
   for (let n = 1; n <= lastScheduled && balance > 0; n++) {
-    const extraStart = extraTiming === 'start' && extraPerPeriod > 0 ? Math.min(balance, round2(extraPerPeriod)) : 0;
-    const balanceAfterStart = extraStart > 0 ? round2(balance - extraStart) : balance;
+    const extraStart = extraTiming === 'start' && extraPerPeriod > 0 ? Math.min(balance, mtgRound2(extraPerPeriod)) : 0;
+    const balanceAfterStart = extraStart > 0 ? mtgRound2(balance - extraStart) : balance;
     const interestBearing = Math.max(0, balanceAfterStart - offset);
-    const interest = round2(interestBearing * r);
-    const owing = round2(balanceAfterStart + interest);
+    const interest = mtgRound2(interestBearing * r);
+    const owing = mtgRound2(balanceAfterStart + interest);
     let scheduled = basePayment;
-    let extraEnd = round2(
+    let extraEnd = mtgRound2(
       (extraTiming === 'end' ? extraPerPeriod : 0) +
         paymentIncrease +
         (isLumpSumPeriod(n, perYear, lumpTiming) ? lump : 0) +
@@ -708,14 +708,14 @@ export const simulateScheduleSummary = (p: ScheduleParams): ScheduleSummary => {
       scheduled = owing;
       extraEnd = 0;
     } else if (scheduled + extraEnd >= owing) {
-      extraEnd = round2(owing - scheduled);
+      extraEnd = mtgRound2(owing - scheduled);
     } else if (n === lastScheduled) {
-      scheduled = round2(owing - extraEnd);
+      scheduled = mtgRound2(owing - extraEnd);
     }
 
-    const principal = round2(scheduled - interest);
-    const extra = round2(extraStart + extraEnd);
-    balance = round2(balanceAfterStart - principal - extraEnd);
+    const principal = mtgRound2(scheduled - interest);
+    const extra = mtgRound2(extraStart + extraEnd);
+    balance = mtgRound2(balanceAfterStart - principal - extraEnd);
     if (balance < 0.005) balance = 0;
 
     totalInterest += interest;
@@ -728,11 +728,11 @@ export const simulateScheduleSummary = (p: ScheduleParams): ScheduleSummary => {
     regularPayment: effectivePayment,
     basePayment,
     periodsPerYear: perYear,
-    totalInterest: round2(totalInterest),
-    totalPaid: round2(totalPaid),
-    totalExtra: round2(totalExtra),
+    totalInterest: mtgRound2(totalInterest),
+    totalPaid: mtgRound2(totalPaid),
+    totalExtra: mtgRound2(totalExtra),
     numPayments,
-    payoffDate: numPayments > 0 ? paymentDate(start ?? parseDate(p.startDate), numPayments, p.frequency) : null
+    payoffDate: numPayments > 0 ? paymentDate(start ?? mtgParseDate(p.startDate), numPayments, p.frequency) : null
   };
 };
 
@@ -743,28 +743,28 @@ export const simulateScheduleSummary = (p: ScheduleParams): ScheduleSummary => {
 export const computeBasePayment = (
   raw: Partial<MortgageInputs>
 ): { inputs: MortgageInputs; loanAmount: number; basePayment: number; maxPayment: number } => {
-  const inputs = sanitizeInputs(raw);
-  const region = REGIONS[inputs.country];
+  const inputs = mtgSanitizeInputs(raw);
+  const region = MTG_REGIONS[inputs.country];
   let loanAmount: number;
   if (inputs.mode === 'purchase') {
     const { homePrice, downPayment } = inputs;
     const base = homePrice - downPayment;
     const ltv = homePrice > 0 ? base / homePrice : 0;
-    loanAmount = round2(base);
+    loanAmount = mtgRound2(base);
     if (region.insurance === 'cmhc' && homePrice > 0 && base > 0) {
       const minDown = canadianMinimumDown(homePrice);
       const minDownTol = Math.min(0.5, minDown * 0.01);
       const meetsMinDown = downPayment + minDownTol >= minDown;
       const rate =
-        homePrice < CMHC_MAX_PRICE && meetsMinDown
+        homePrice < MTG_CMHC_MAX_PRICE && meetsMinDown
           ? cmhcPremiumRate(Math.min(ltv, 0.95), inputs.amortizationYears)
           : null;
       if (rate !== null) {
-        loanAmount = round2(base + round2(base * rate));
+        loanAmount = mtgRound2(base + mtgRound2(base * rate));
       }
     }
   } else {
-    loanAmount = round2(inputs.currentBalance);
+    loanAmount = mtgRound2(inputs.currentBalance);
   }
   const basePayment = regularPayment({
     principal: loanAmount,
@@ -777,7 +777,7 @@ export const computeBasePayment = (
     inputs,
     loanAmount,
     basePayment,
-    maxPayment: round2(basePayment * 2)
+    maxPayment: mtgRound2(basePayment * 2)
   };
 };
 
@@ -787,17 +787,17 @@ export const computeBasePayment = (
  */
 export const canadianMinimumDown = (price: number): number => {
   if (price <= 0) return 0;
-  if (price >= CMHC_MAX_PRICE) return round2(price * 0.2);
-  if (price <= 500_000) return round2(price * 0.05);
-  return round2(25_000 + (price - 500_000) * 0.1);
+  if (price >= MTG_CMHC_MAX_PRICE) return mtgRound2(price * 0.2);
+  if (price <= 500_000) return mtgRound2(price * 0.05);
+  return mtgRound2(25_000 + (price - 500_000) * 0.1);
 };
 
 /** CMHC premium rate for a given loan-to-value, or null when insurance is not needed / not available. */
 export const cmhcPremiumRate = (ltv: number, amortizationYears: number): number | null => {
   const eps = 1e-9;
   if (ltv <= 0.8 + eps || ltv > 0.95 + eps) return null;
-  const tier = CMHC_TIERS.find((t) => ltv <= t.maxLtv + eps)!;
-  return tier.rate + (amortizationYears > 25 ? CMHC_LONG_AMORTIZATION_SURCHARGE : 0);
+  const tier = MTG_CMHC_TIERS.find((t) => ltv <= t.maxLtv + eps)!;
+  return tier.rate + (amortizationYears > 25 ? MTG_CMHC_LONG_AMORTIZATION_SURCHARGE : 0);
 };
 
 /**
@@ -813,7 +813,7 @@ export const cappedPrepaymentPerYear = (
 ): number =>
   extraMonthly * 12 +
   annualLumpSum +
-  (REGIONS[country].prepaymentCapIncludesIncrease ? paymentIncrease * periodsPerYear : 0);
+  (MTG_REGIONS[country].prepaymentCapIncludesIncrease ? paymentIncrease * periodsPerYear : 0);
 
 /** Groups the schedule by loan year. */
 export const summarizeByYear = (s: ScheduleResult): YearRow[] => {
@@ -825,9 +825,9 @@ export const summarizeByYear = (s: ScheduleResult): YearRow[] => {
       yr = { year: y, endDate: row.date, interest: 0, principal: 0, extra: 0, endBalance: 0 };
       years.push(yr);
     }
-    yr.interest = round2(yr.interest + row.interest);
-    yr.principal = round2(yr.principal + row.principal);
-    yr.extra = round2(yr.extra + row.extra);
+    yr.interest = mtgRound2(yr.interest + row.interest);
+    yr.principal = mtgRound2(yr.principal + row.principal);
+    yr.extra = mtgRound2(yr.extra + row.extra);
     yr.endBalance = row.balance;
     yr.endDate = row.date;
   }
@@ -836,10 +836,10 @@ export const summarizeByYear = (s: ScheduleResult): YearRow[] => {
 
 /** Runs the whole calculation for the UI. */
 export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
-  const inputs = sanitizeInputs(raw);
-  const region = REGIONS[inputs.country];
-  const notes: Note[] = [];
-  const money = (x: number) => formatMoney(x, inputs.country);
+  const inputs = mtgSanitizeInputs(raw);
+  const region = MTG_REGIONS[inputs.country];
+  const notes: MtgNote[] = [];
+  const money = (x: number) => mtgFormatMoney(x, inputs.country);
 
   const insurance: MortgageInsurance = {
     kind: 'none',
@@ -857,7 +857,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     const { homePrice, downPayment } = inputs;
     const base = homePrice - downPayment;
     purchaseLtv = homePrice > 0 ? base / homePrice : 0;
-    loanAmount = round2(base);
+    loanAmount = mtgRound2(base);
 
     if (raw.downPayment !== undefined && num(raw.downPayment, 0) > homePrice) {
       notes.push({ level: 'error', text: 'Your down payment is larger than the home price.' });
@@ -874,24 +874,24 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
         });
       }
       const rate =
-        homePrice < CMHC_MAX_PRICE && meetsMinDown
+        homePrice < MTG_CMHC_MAX_PRICE && meetsMinDown
           ? cmhcPremiumRate(Math.min(purchaseLtv, 0.95), inputs.amortizationYears)
           : null;
       if (rate !== null) {
         insurance.kind = 'cmhc';
         insurance.premiumRate = rate;
-        insurance.premium = round2(base * rate);
-        loanAmount = round2(base + insurance.premium);
+        insurance.premium = mtgRound2(base * rate);
+        loanAmount = mtgRound2(base + insurance.premium);
         notes.push({
           level: 'info',
           text: `With less than 20% down, mortgage default insurance is required. A premium of ${money(
             insurance.premium
           )} (${(rate * 100).toFixed(2)}%) has been added to your loan. In ON, QC and SK, sales tax on the premium is paid at closing.`
         });
-        if (inputs.amortizationYears > CMHC_MAX_AMORTIZATION) {
+        if (inputs.amortizationYears > MTG_CMHC_MAX_AMORTIZATION) {
           notes.push({
             level: 'error',
-            text: `Insured mortgages in Canada (less than 20% down) are limited to a ${CMHC_MAX_AMORTIZATION}-year amortization.`
+            text: `Insured mortgages in Canada (less than 20% down) are limited to a ${MTG_CMHC_MAX_AMORTIZATION}-year amortization.`
           });
         } else if (inputs.amortizationYears > 25) {
           notes.push({
@@ -904,10 +904,10 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
 
     if (region.insurance === 'pmi' && purchaseLtv > 0.8 + 1e-9 && inputs.pmiRate > 0) {
       insurance.kind = 'pmi';
-      insurance.pmiMonthly = round2((loanAmount * inputs.pmiRate) / 100 / 12);
+      insurance.pmiMonthly = mtgRound2((loanAmount * inputs.pmiRate) / 100 / 12);
     }
   } else {
-    loanAmount = round2(inputs.currentBalance);
+    loanAmount = mtgRound2(inputs.currentBalance);
   }
 
   const activeOffset = region.supportsOffset ? inputs.offsetBalance : 0;
@@ -924,12 +924,12 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     ...common,
     frequency: inputs.frequency
   });
-  const maxPayment = round2(basePayment * 2);
+  const maxPayment = mtgRound2(basePayment * 2);
 
   let paymentIncrease = 0;
   if (inputs.paymentIncreaseEnabled && loanAmount > 0 && inputs.customPayment && inputs.customPayment > basePayment) {
-    const clampedCustom = round2(clamp(inputs.customPayment, basePayment, maxPayment));
-    paymentIncrease = round2(clampedCustom - basePayment);
+    const clampedCustom = mtgRound2(mtgClamp(inputs.customPayment, basePayment, maxPayment));
+    paymentIncrease = mtgRound2(clampedCustom - basePayment);
   }
 
   const plan = buildSchedule({
@@ -947,38 +947,71 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
   });
   const baseline = buildSchedule({ ...common, frequency: 'monthly' });
 
-  // US PMI: track both 80% LTV (borrower-requested cancellation) and 78% LTV (automatic cancellation under HPA).
+  // US PMI (Homeowners Protection Act, 12 U.S.C. § 4902):
+  // - Borrower-requested cancellation at 80% LTV (§ 4902(a)) can be accelerated by prepayments (`plan.rows`).
+  // - Automatic lender termination at 78% LTV (§ 4902(b)) follows the initial amortization schedule (`baseline.rows`),
+  //   capped by early loan payoff (`plan.payoffDate`).
   if (insurance.kind === 'pmi') {
-    const reqThreshold = inputs.homePrice * PMI_REQUEST_CANCEL_LTV;
-    const autoThreshold = inputs.homePrice * PMI_AUTO_CANCEL_LTV;
+    const reqThreshold = inputs.homePrice * MTG_PMI_REQUEST_CANCEL_LTV;
+    const autoThreshold = inputs.homePrice * MTG_PMI_AUTO_CANCEL_LTV;
     const perPayment = (loanAmount * inputs.pmiRate) / 100 / plan.periodsPerYear;
-    let opening = loanAmount;
-    let count = 0;
+
+    let planOpening = loanAmount;
     for (const row of plan.rows) {
-      if (!insurance.pmiRequestDate && opening <= reqThreshold) {
+      if (!insurance.pmiRequestDate && planOpening <= reqThreshold) {
         insurance.pmiRequestDate = row.date;
-      }
-      if (opening <= autoThreshold) {
-        insurance.pmiEndDate = row.date;
         break;
       }
-      count++;
-      opening = row.balance;
+      planOpening = row.balance;
     }
+
+    let baseOpening = loanAmount;
+    let baselineAutoDate: Date | null = null;
+    for (const row of baseline.rows) {
+      if (baseOpening <= autoThreshold) {
+        baselineAutoDate = row.date;
+        break;
+      }
+      baseOpening = row.balance;
+    }
+
     if (!insurance.pmiRequestDate && plan.payoffDate) {
       insurance.pmiRequestDate = plan.payoffDate;
     }
-    if (!insurance.pmiEndDate && plan.payoffDate) {
-      insurance.pmiEndDate = plan.payoffDate;
-    }
-    insurance.pmiTotal = round2(count * perPayment);
 
-    const reqDateStr = insurance.pmiRequestDate ? formatMonthYear(insurance.pmiRequestDate, inputs.country) : '';
-    const autoDateStr = insurance.pmiEndDate ? formatMonthYear(insurance.pmiEndDate, inputs.country) : '';
+    if (baselineAutoDate && plan.payoffDate) {
+      insurance.pmiEndDate =
+        plan.payoffDate.getTime() < baselineAutoDate.getTime() ? plan.payoffDate : baselineAutoDate;
+    } else {
+      insurance.pmiEndDate = baselineAutoDate ?? plan.payoffDate;
+    }
+
+    let count = 0;
+    if (insurance.pmiEndDate) {
+      const endMs = insurance.pmiEndDate.getTime();
+      for (const row of plan.rows) {
+        if (row.date.getTime() >= endMs) break;
+        count++;
+      }
+      // If loan pays off before baseline 78% LTV is reached, the final payoff row is still billed PMI
+      // unless its opening balance was already <= 78% LTV on the original schedule.
+      if (
+        plan.payoffDate &&
+        insurance.pmiEndDate.getTime() === plan.payoffDate.getTime() &&
+        (!baselineAutoDate || plan.payoffDate.getTime() < baselineAutoDate.getTime()) &&
+        count < plan.rows.length
+      ) {
+        count = plan.rows.length;
+      }
+    }
+    insurance.pmiTotal = mtgRound2(count * perPayment);
+
+    const reqDateStr = insurance.pmiRequestDate ? mtgFormatMonthYear(insurance.pmiRequestDate, inputs.country) : '';
+    const autoDateStr = insurance.pmiEndDate ? mtgFormatMonthYear(insurance.pmiEndDate, inputs.country) : '';
     const dateDetails =
       reqDateStr && autoDateStr && reqDateStr !== autoDateStr
-        ? ` You can request removal at 80% LTV (around ${reqDateStr}), and it cancels automatically at 78% LTV (around ${autoDateStr}).`
-        : ` It cancels automatically once you owe 78% of the home's original value${autoDateStr ? ` (around ${autoDateStr})` : ''}.`;
+        ? ` You can request removal at 80% LTV (around ${reqDateStr}); under federal HPA rules, it cancels automatically at 78% LTV on the original schedule (around ${autoDateStr}).`
+        : ` It cancels automatically once you reach 78% LTV on the original schedule${autoDateStr ? ` (around ${autoDateStr})` : ''}.`;
 
     notes.push({
       level: 'info',
@@ -1000,8 +1033,8 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
 
   // LTV / LVR Cliff Nudge (15.5%–19.99% down/deposit in CA, US, and NZ purchase mode)
   if (inputs.mode === 'purchase' && inputs.homePrice > 0 && purchaseLtv > 0.8 + 1e-9 && purchaseLtv <= 0.845 + 1e-9) {
-    const targetDown = round2(inputs.homePrice * 0.2);
-    const needed = round2(targetDown - inputs.downPayment);
+    const targetDown = mtgRound2(inputs.homePrice * 0.2);
+    const needed = mtgRound2(targetDown - inputs.downPayment);
     if (needed >= 1) {
       if (insurance.kind === 'cmhc' && insurance.premium > 0) {
         notes.push({
@@ -1044,7 +1077,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
   // Canada OSFI B-20 Stress-Test Reference (purchase mode)
   let stressTest: StressTestInfo | undefined;
   if (inputs.country === 'CA' && inputs.mode === 'purchase' && loanAmount > 0) {
-    const qualifyingRate = round2(Math.max(inputs.annualRate + CA_STRESS_TEST_BUFFER, CA_STRESS_TEST_FLOOR));
+    const qualifyingRate = mtgRound2(Math.max(inputs.annualRate + MTG_CA_STRESS_TEST_BUFFER, MTG_CA_STRESS_TEST_FLOOR));
     const qualifyingMonthlyPayment = regularPayment({
       principal: loanAmount,
       annualRate: qualifyingRate,
@@ -1102,8 +1135,8 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     for (const u of lumpEval.unapplied) {
       notes.push({
         level: 'info',
-        text: `Your ${money(u.amount)} ${noun} (${formatMonthYear(
-          parseDate(u.date),
+        text: `Your ${money(u.amount)} ${noun} (${mtgFormatMonthYear(
+          mtgParseDate(u.date),
           inputs.country
         )}) falls after the loan is paid off and isn't applied.`
       });
@@ -1154,8 +1187,8 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
   const baselineMonths = baseline.numPayments;
   const planMonths = (plan.numPayments * 12) / plan.periodsPerYear;
   const hasLoan = loanAmount > 0 && plan.numPayments > 0;
-  const monthlyEquivalent = round2((plan.regularPayment * plan.periodsPerYear) / 12);
-  const monthlyHousingCost = round2(
+  const monthlyEquivalent = mtgRound2((plan.regularPayment * plan.periodsPerYear) / 12);
+  const monthlyHousingCost = mtgRound2(
     monthlyEquivalent +
       (hasLoan ? inputs.extraMonthly : 0) +
       inputs.propertyTaxYearly / 12 +
@@ -1171,7 +1204,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     plan,
     baseline,
     hasStrategy,
-    interestSaved: round2(Math.max(0, baseline.totalInterest - plan.totalInterest)),
+    interestSaved: mtgRound2(Math.max(0, baseline.totalInterest - plan.totalInterest)),
     monthsSaved: Math.max(0, Math.round(baselineMonths - planMonths)),
     effectiveAnnualRate: effectiveAnnualRate(inputs.annualRate, region.compounding),
     stressTest,

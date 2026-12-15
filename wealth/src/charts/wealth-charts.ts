@@ -14,54 +14,54 @@
 import { WealthAnalysis } from '../core/types.js';
 import {
   formatAge,
-  formatCompactMoney,
-  formatMoney,
-  formatMonthYear,
+  wlthFormatCompactMoney,
+  wlthFormatMoney,
+  wlthFormatMonthYear,
   formatMultiplier,
-  formatSignedMoney
+  wlthFormatSignedMoney
 } from '../core/format.js';
 import {
-  MilestoneData,
+  WlthMilestoneData,
   activeBalance,
   balanceAtYears,
-  buildMilestones
+  wlthBuildMilestones
 } from '../core/scenarios.js';
 import {
-  ChartPadding,
+  WlthChartPadding,
   drawDot,
-  drawEmptyState,
+  wlthDrawEmptyState,
   drawGuideLine,
   drawHorizonAxis,
-  drawMoneyGrid,
-  drawPill,
-  font,
-  getMilestoneColor,
-  getNiceTicks,
-  getThemeColors,
-  initHiDpiCanvas,
-  prefersReducedMotion,
+  wlthDrawMoneyGrid,
+  wlthDrawPill,
+  wlthFont,
+  wlthGetMilestoneColor,
+  wlthGetNiceTicks,
+  wlthGetThemeColors,
+  wlthInitHiDpiCanvas,
+  wlthPrefersReducedMotion,
   strokePolyline
 } from './chart-utils.js';
-import { ApplyAction, INSIGHT_CHARTS, InsightChart, InsightData, computeInsights } from './insight-charts.js';
+import { WlthApplyAction, WLTH_INSIGHT_CHARTS, WlthInsightChart, WlthInsightData, wlthComputeInsights } from './insight-charts.js';
 
-export { getNiceTicks, getThemeColors, initHiDpiCanvas, setPrintLightMode } from './chart-utils.js';
-export type { ChartThemeColors } from './chart-utils.js';
+export { wlthGetNiceTicks as getNiceTicks, wlthGetThemeColors as getThemeColors, wlthInitHiDpiCanvas as initHiDpiCanvas, wlthSetPrintLightMode as setPrintLightMode } from './chart-utils.js';
+export type { WlthChartThemeColors as ChartThemeColors } from './chart-utils.js';
 
-const stripHtml = (html: string): string => html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+const wlthStripHtml = (html: string): string => html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
-type BuiltInChartId = 'growth' | 'annual' | 'breakdown';
+type WlthBuiltInChartId = 'growth' | 'annual' | 'breakdown';
 
-interface SlideDef {
+interface WlthSlideDef {
   id: string;
   title: string;
   el: HTMLElement;
-  insight?: InsightChart;
+  insight?: WlthInsightChart;
   canvas: HTMLCanvasElement;
 }
 
-export interface ChartsManagerOptions {
-  onApply?: (action: ApplyAction, chartId: string) => void;
-  onMilestoneClick?: (milestone: MilestoneData) => void;
+export interface WlthChartsManagerOptions {
+  onApply?: (action: WlthApplyAction, chartId: string) => void;
+  onMilestoneClick?: (milestone: WlthMilestoneData) => void;
 }
 
 export class WealthChartsManager {
@@ -80,7 +80,7 @@ export class WealthChartsManager {
   private canvasAnnual: HTMLCanvasElement;
   private canvasBreakdown: HTMLCanvasElement;
 
-  private slides: SlideDef[] = [];
+  private slides: WlthSlideDef[] = [];
   private dirtySlides = new Set<string>();
   private tooltipEl: HTMLElement;
 
@@ -94,9 +94,9 @@ export class WealthChartsManager {
   private isExpanded = false;
   private currentAnalysis: WealthAnalysis | null = null;
   private pinnedAnalysis: WealthAnalysis | null = null;
-  private milestones: MilestoneData[] = [];
-  private growthMilestoneHits: Array<{ milestone: MilestoneData; x: number; y: number; color: string }> = [];
-  private insightData: InsightData | null = null;
+  private milestones: WlthMilestoneData[] = [];
+  private growthMilestoneHits: Array<{ milestone: WlthMilestoneData; x: number; y: number; color: string }> = [];
+  private insightData: WlthInsightData | null = null;
   private hasPlan = false;
   private lastViewportWidth = 0;
   private resizeObserver: ResizeObserver | null = null;
@@ -110,18 +110,18 @@ export class WealthChartsManager {
   private darkSchemeMql: MediaQueryList | null = null;
   private onColorSchemeChange: (() => void) | null = null;
   private onWindowScroll: (() => void) | null = null;
-  private readonly options: ChartsManagerOptions;
+  private readonly options: WlthChartsManagerOptions;
 
   // Hover states
   private hoverGrowthYearIdx: number | null = null;
-  private hoverGrowthMilestone: MilestoneData | null = null;
+  private hoverGrowthMilestone: WlthMilestoneData | null = null;
   private hoverAnnualYearIdx: number | null = null;
   private hoverAnnualCategory: 'contrib' | 'growth' | null = null;
   private hoverBreakdownCol: 'nominal' | 'real' | null = null;
   private hoverBreakdownSeg: 'start' | 'contrib' | 'growth' | 'fee' | null = null;
   private insightHover: Record<string, number | null> = {};
 
-  constructor(options: ChartsManagerOptions = {}) {
+  constructor(options: WlthChartsManagerOptions = {}) {
     this.options = options;
     this.card = document.getElementById('chart-card') as HTMLElement;
     this.viewport = document.getElementById('chart-carousel-viewport') as HTMLElement;
@@ -143,7 +143,7 @@ export class WealthChartsManager {
     this.canvasAnnual = this.setupCanvas('chart-annual');
     this.canvasBreakdown = this.setupCanvas('chart-breakdown');
 
-    const builtIn: Record<BuiltInChartId, HTMLCanvasElement> = {
+    const builtIn: Record<WlthBuiltInChartId, HTMLCanvasElement> = {
       growth: this.canvasGrowth,
       annual: this.canvasAnnual,
       breakdown: this.canvasBreakdown
@@ -153,12 +153,12 @@ export class WealthChartsManager {
       const id = el.dataset.chart || '';
       const title = el.dataset.title || 'Wealth chart';
       el.classList.toggle('active', idx === 0);
-      const insight = INSIGHT_CHARTS[id];
+      const insight = WLTH_INSIGHT_CHARTS[id];
       if (insight) {
         this.insightHover[id] = null;
         return { id, title, el, insight, canvas: this.setupCanvas(`chart-${id}`) };
       }
-      const canvas = builtIn[id as BuiltInChartId];
+      const canvas = builtIn[id as WlthBuiltInChartId];
       if (!canvas) throw new Error(`Unknown chart slide "${id}".`);
       return { id, title, el, canvas };
     });
@@ -198,13 +198,13 @@ export class WealthChartsManager {
   public render(
     analysis: WealthAnalysis,
     pinnedAnalysis: WealthAnalysis | null = null,
-    milestones?: MilestoneData[]
+    milestones?: WlthMilestoneData[]
   ) {
     this.currentAnalysis = analysis;
     this.pinnedAnalysis = pinnedAnalysis && pinnedAnalysis.hasPlan ? pinnedAnalysis : null;
     this.hasPlan = analysis.hasPlan;
-    this.milestones = milestones ?? (analysis.hasPlan ? buildMilestones(analysis) : []);
-    this.insightData = analysis.hasPlan ? computeInsights(analysis) : null;
+    this.milestones = milestones ?? (analysis.hasPlan ? wlthBuildMilestones(analysis) : []);
+    this.insightData = analysis.hasPlan ? wlthComputeInsights(analysis) : null;
     this.hideTooltip(false);
 
     if (this.pinnedLegend) {
@@ -233,7 +233,7 @@ export class WealthChartsManager {
     this.updateCaption();
   }
 
-  private drawSlide(slide: SlideDef | undefined) {
+  private drawSlide(slide: WlthSlideDef | undefined) {
     if (!slide) return;
     if (slide.id === 'growth') this.drawGrowthChart();
     else if (slide.id === 'annual') this.drawAnnualChart();
@@ -252,19 +252,23 @@ export class WealthChartsManager {
   public preparePrintCharts() {
     this.drawAll();
     const a = this.currentAnalysis;
-    if (!a || !this.hasPlan) return;
     const growthCapEl = document.getElementById('print-caption-growth');
-    if (growthCapEl) growthCapEl.innerHTML = this.builtInCaption('growth', a);
     const tippingCapEl = document.getElementById('print-caption-tipping');
+    if (!a || !this.hasPlan) {
+      if (growthCapEl) growthCapEl.innerHTML = '';
+      if (tippingCapEl) tippingCapEl.innerHTML = '';
+      return;
+    }
+    if (growthCapEl) growthCapEl.innerHTML = this.builtInCaption('growth', a);
     if (tippingCapEl && this.insightData) {
-      tippingCapEl.innerHTML = INSIGHT_CHARTS.tipping.caption(a, this.insightData);
+      tippingCapEl.innerHTML = WLTH_INSIGHT_CHARTS.tipping.caption(a, this.insightData);
     }
   }
 
   private getDimensions(
     canvas: HTMLCanvasElement,
     defaultHeight = 264,
-    padding: ChartPadding = { top: 22, right: 20, bottom: 38, left: 66 },
+    padding: WlthChartPadding = { top: 22, right: 20, bottom: 38, left: 66 },
     expandedHeight = 430
   ) {
     const rect = canvas.parentElement?.getBoundingClientRect();
@@ -279,7 +283,7 @@ export class WealthChartsManager {
   // =========================================================================
   // Built-in Captions
   // =========================================================================
-  private builtInCaption(id: BuiltInChartId, a: WealthAnalysis): string {
+  private builtInCaption(id: WlthBuiltInChartId, a: WealthAnalysis): string {
     const cur = a.inputs.currency;
     const real = a.inputs.showRealDollars;
     const b = (s: string) => `<strong>${s}</strong>`;
@@ -289,9 +293,9 @@ export class WealthChartsManager {
       const targetStr =
         a.inputs.mode === 'age'
           ? `age ${Math.round(a.inputs.endAge)}`
-          : formatMonthYear(a.plan.endDate, cur);
-      return `Your ${b(formatMoney(a.plan.totalInvested, cur))} invested grows to ${b(
-        formatMoney(endBal, cur)
+          : wlthFormatMonthYear(a.plan.endDate, cur);
+      return `Your ${b(wlthFormatMoney(a.plan.totalInvested, cur))} invested grows to ${b(
+        wlthFormatMoney(endBal, cur)
       )}${lens} by ${b(targetStr)} — ${b(`${Math.max(0, Math.round(a.plan.growthSharePct))}%`)} pure compounding (${b(
         formatMultiplier(a.plan.growthMultiplier)
       )}).`;
@@ -301,16 +305,16 @@ export class WealthChartsManager {
       if (!last) return '';
       const first = a.plan.years[0]!;
       return `In Year 1 your portfolio earns ${b(
-        `+${formatMoney(first.growth, cur)}`
+        `+${wlthFormatMoney(first.growth, cur)}`
       )}; by Year ${last.year} (${last.calendarYear}) annual compounding generates ${b(
-        `+${formatMoney(last.growth, cur)}`
+        `+${wlthFormatMoney(last.growth, cur)}`
       )} in a single year.`;
     }
-    const nom = formatMoney(a.plan.endingBalance, cur);
-    const realStr = formatMoney(a.plan.realEndingBalance, cur);
+    const nom = wlthFormatMoney(a.plan.endingBalance, cur);
+    const realStr = wlthFormatMoney(a.plan.realEndingBalance, cur);
     const feeNote =
       a.plan.totalFeeDrag >= 100
-        ? ` Annual ${a.inputs.feeRate}% fees cost ${b(formatMoney(a.plan.totalFeeDrag, cur))} over the horizon.`
+        ? ` Annual ${a.inputs.feeRate}% fees cost ${b(wlthFormatMoney(a.plan.totalFeeDrag, cur))} over the horizon.`
         : '';
     return `Your ending balance reaches ${b(nom)} nominal (${b(realStr)} in today's purchasing power after ${
       a.inputs.inflationRate
@@ -346,7 +350,7 @@ export class WealthChartsManager {
 
   private drawGrowthChart() {
     const dims = this.getDimensions(this.canvasGrowth, 264);
-    const ctx = initHiDpiCanvas(this.canvasGrowth, dims.width, dims.height);
+    const ctx = wlthInitHiDpiCanvas(this.canvasGrowth, dims.width, dims.height);
     if (!ctx) return;
 
     ctx.clearRect(0, 0, dims.width, dims.height);
@@ -354,14 +358,14 @@ export class WealthChartsManager {
 
     if (!this.hasPlan || !this.currentAnalysis || this.currentAnalysis.plan.years.length === 0) {
       this.canvasGrowth.setAttribute('aria-label', 'Wealth growth chart: enter a plan to view growth.');
-      drawEmptyState(ctx, dims, 'Enter a starting sum or recurring contribution to chart growth.');
+      wlthDrawEmptyState(ctx, dims, 'Enter a starting sum or recurring contribution to chart growth.');
       return;
     }
 
     const a = this.currentAnalysis;
     const pinned = this.pinnedAnalysis;
     const real = a.inputs.showRealDollars;
-    const colors = getThemeColors();
+    const colors = wlthGetThemeColors();
     const cur = a.inputs.currency;
 
     const maxYears = this.getGrowthMaxYears(a);
@@ -378,24 +382,27 @@ export class WealthChartsManager {
         secondary: a.plan.startingSum
       },
       ...years.map((y) => {
-        const defl = real && y.endBalance > 0 ? y.realEndBalance / y.endBalance : 1;
+        const realInvested = Math.max(0, y.realEndBalance - y.realCumulativeGrowth);
         return {
           elapsed: y.elapsedYears,
           total: real ? y.realEndBalance : y.endBalance,
-          invested: real ? y.cumulativeContributed * defl : y.cumulativeContributed,
-          starting: real ? a.plan.startingSum * defl : a.plan.startingSum,
+          invested: real ? realInvested : y.cumulativeContributed,
+          starting: a.plan.startingSum,
           secondary: real ? y.endBalance : y.realEndBalance
         };
       })
     ];
 
-    let peakVal = Math.max(1, ...series.map((s) => Math.max(s.total, showSecondary ? s.secondary : 0)));
+    let peakVal = Math.max(
+      1,
+      ...series.map((s) => Math.max(s.total, s.invested, showSecondary ? s.secondary : 0))
+    );
     if (pinned && pinned.plan.years.length > 0) {
       const pinPeak = activeBalance(pinned.plan, real);
       peakVal = Math.max(peakVal, pinPeak);
     }
 
-    const yTicks = getNiceTicks(peakVal, 5);
+    const yTicks = wlthGetNiceTicks(peakVal, 5);
     const maxY = yTicks[yTicks.length - 1]!;
 
     const getX = (elapsed: number) => dims.padding.left + (elapsed / maxYears) * dims.plotWidth;
@@ -405,35 +412,57 @@ export class WealthChartsManager {
 
     this.canvasGrowth.setAttribute(
       'aria-label',
-      `Wealth growth chart: ${formatMoney(a.plan.totalInvested, cur)} invested growing to ${formatMoney(
+      `Wealth growth chart: ${wlthFormatMoney(a.plan.totalInvested, cur)} invested growing to ${wlthFormatMoney(
         activeBalance(a.plan, real),
         cur
       )} over ${a.plan.horizonYears} years with ${this.milestones.length} milestones.`
     );
 
-    drawMoneyGrid(ctx, dims, colors, yTicks, maxY, cur);
+    wlthDrawMoneyGrid(ctx, dims, colors, yTicks, maxY, cur);
     drawHorizonAxis(ctx, dims, colors, a, maxYears);
 
-    // 1. Compound Growth Layer (between invested curve and total curve — luminous emerald gradient)
-    ctx.save();
-    ctx.beginPath();
-    series.forEach((pt, idx) => {
-      const x = getX(pt.elapsed);
-      const y = getY(Math.max(pt.total, pt.invested));
-      if (idx === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
-    for (let i = series.length - 1; i >= 0; i--) {
-      const pt = series[i]!;
-      ctx.lineTo(getX(pt.elapsed), getY(Math.min(pt.total, pt.invested)));
+    // 1. Compound Growth (or Loss) Layer between invested curve and total curve
+    const hasNetLoss = series.some((pt) => pt.total < pt.invested - 0.5);
+    const hasNetGain = series.some((pt) => pt.total > pt.invested + 0.5);
+    if (hasNetGain) {
+      ctx.save();
+      ctx.beginPath();
+      series.forEach((pt, idx) => {
+        const x = getX(pt.elapsed);
+        const y = getY(Math.max(pt.total, pt.invested));
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      for (let i = series.length - 1; i >= 0; i--) {
+        const pt = series[i]!;
+        ctx.lineTo(getX(pt.elapsed), getY(pt.invested));
+      }
+      ctx.closePath();
+      const growthGrad = ctx.createLinearGradient(0, dims.padding.top, 0, floor);
+      growthGrad.addColorStop(0, colors.growthTop);
+      growthGrad.addColorStop(1, colors.growthBottom);
+      ctx.fillStyle = growthGrad;
+      ctx.fill();
+      ctx.restore();
     }
-    ctx.closePath();
-    const growthGrad = ctx.createLinearGradient(0, dims.padding.top, 0, floor);
-    growthGrad.addColorStop(0, colors.growthTop);
-    growthGrad.addColorStop(1, colors.growthBottom);
-    ctx.fillStyle = growthGrad;
-    ctx.fill();
-    ctx.restore();
+    if (hasNetLoss) {
+      ctx.save();
+      ctx.beginPath();
+      series.forEach((pt, idx) => {
+        const x = getX(pt.elapsed);
+        const y = getY(pt.invested);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      for (let i = series.length - 1; i >= 0; i--) {
+        const pt = series[i]!;
+        ctx.lineTo(getX(pt.elapsed), getY(Math.min(pt.total, pt.invested)));
+      }
+      ctx.closePath();
+      ctx.fillStyle = colors.lossSoft;
+      ctx.fill();
+      ctx.restore();
+    }
 
     // 2. Contributions Layer (between startingSum and cumulativeContributed — sapphire gradient)
     ctx.save();
@@ -516,7 +545,7 @@ export class WealthChartsManager {
     for (const m of this.milestones) {
       const mx = getX(m.elapsedYears);
       const my = getY(m.balance);
-      const color = getMilestoneColor(m.key, colors);
+      const color = wlthGetMilestoneColor(m.key, colors);
       this.growthMilestoneHits.push({ milestone: m, x: mx, y: my, color });
 
       const isHoveredJewel = this.hoverGrowthMilestone?.key === m.key;
@@ -554,13 +583,13 @@ export class WealthChartsManager {
       if (this.hoverGrowthMilestone) {
         const hit = this.growthMilestoneHits.find((h) => h.milestone.key === this.hoverGrowthMilestone!.key);
         if (hit) {
-          drawPill(
+          wlthDrawPill(
             ctx,
             `${hit.milestone.icon} ${hit.milestone.title}`,
             hit.x,
             Math.max(dims.padding.top + 20, hit.y - 13),
             hit.color,
-            '#ffffff',
+            colors.isDark ? '#090b10' : '#ffffff',
             dims
           );
         }
@@ -575,34 +604,34 @@ export class WealthChartsManager {
   // =========================================================================
   private drawAnnualChart() {
     const dims = this.getDimensions(this.canvasAnnual, 264);
-    const ctx = initHiDpiCanvas(this.canvasAnnual, dims.width, dims.height);
+    const ctx = wlthInitHiDpiCanvas(this.canvasAnnual, dims.width, dims.height);
     if (!ctx) return;
 
     ctx.clearRect(0, 0, dims.width, dims.height);
 
     if (!this.hasPlan || !this.currentAnalysis || this.currentAnalysis.plan.years.length === 0) {
       this.canvasAnnual.setAttribute('aria-label', 'Annual wealth engine chart: no data.');
-      drawEmptyState(ctx, dims, 'No annual wealth data to chart.');
+      wlthDrawEmptyState(ctx, dims, 'No annual wealth data to chart.');
       return;
     }
 
     const a = this.currentAnalysis;
     const years = a.plan.years;
-    const colors = getThemeColors();
+    const colors = wlthGetThemeColors();
     const cur = a.inputs.currency;
 
     this.canvasAnnual.setAttribute(
       'aria-label',
-      `Annual wealth engine stacked bar chart across ${years.length} years. ${stripHtml(
+      `Annual wealth engine stacked bar chart across ${years.length} years. ${wlthStripHtml(
         this.builtInCaption('annual', a)
       )}`
     );
 
     const maxAnnual = Math.max(1, ...years.map((y) => Math.max(0, y.contributed) + Math.max(0, y.growth)));
-    const niceTicks = getNiceTicks(maxAnnual, 5);
+    const niceTicks = wlthGetNiceTicks(maxAnnual, 5);
     const maxY = niceTicks[niceTicks.length - 1]!;
 
-    drawMoneyGrid(ctx, dims, colors, niceTicks, maxY, cur);
+    wlthDrawMoneyGrid(ctx, dims, colors, niceTicks, maxY, cur);
 
     const floor = dims.padding.top + dims.plotHeight;
     const slotW = dims.plotWidth / years.length;
@@ -662,7 +691,7 @@ export class WealthChartsManager {
 
       if (!collidesHover && ((idx % step === 0 && !nearEnd) || idx === years.length - 1 || isHovered)) {
         ctx.fillStyle = isHovered ? colors.textColor : colors.mutedColor;
-        ctx.font = font(10.5, isHovered ? 700 : 500);
+        ctx.font = wlthFont(10.5, isHovered ? 700 : 500);
         ctx.textAlign = 'center';
         ctx.fillText(labelText, cx, floor + 20);
       }
@@ -674,33 +703,45 @@ export class WealthChartsManager {
   // =========================================================================
   private drawBreakdownChart() {
     const dims = this.getDimensions(this.canvasBreakdown, 264, { top: 26, right: 20, bottom: 40, left: 66 });
-    const ctx = initHiDpiCanvas(this.canvasBreakdown, dims.width, dims.height);
+    const ctx = wlthInitHiDpiCanvas(this.canvasBreakdown, dims.width, dims.height);
     if (!ctx) return;
 
     ctx.clearRect(0, 0, dims.width, dims.height);
 
     if (!this.hasPlan || !this.currentAnalysis) {
       this.canvasBreakdown.setAttribute('aria-label', 'Final wealth breakdown chart: no data.');
-      drawEmptyState(ctx, dims, 'No wealth breakdown to display.');
+      wlthDrawEmptyState(ctx, dims, 'No wealth breakdown to display.');
       return;
     }
 
     const a = this.currentAnalysis;
-    const colors = getThemeColors();
+    const colors = wlthGetThemeColors();
     const cur = a.inputs.currency;
 
     const startAmt = Math.max(0, a.plan.startingSum);
     const contribAmt = Math.max(0, a.plan.totalContributions);
     const growthAmt = Math.max(0, a.plan.totalGrowth);
     const feeAmt = Math.max(0, a.plan.totalFeeDrag);
-    const grossPotential = a.plan.endingBalance + feeAmt;
+    const stackedNomTotal = startAmt + contribAmt + growthAmt;
+    const grossPotential = Math.max(a.plan.endingBalance, stackedNomTotal) + feeAmt;
     const realEnd = Math.max(0, a.plan.realEndingBalance);
 
     const maxVal = Math.max(1, grossPotential, realEnd);
-    const ticks = getNiceTicks(maxVal, 5);
+    const ticks = wlthGetNiceTicks(maxVal, 5);
     const maxY = ticks[ticks.length - 1]!;
 
-    drawMoneyGrid(ctx, dims, colors, ticks, maxY, cur);
+    this.canvasBreakdown.setAttribute(
+      'aria-label',
+      `Final wealth breakdown: ${wlthFormatMoney(a.plan.totalInvested, cur)} invested and ${wlthFormatSignedMoney(
+        a.plan.totalGrowth,
+        cur
+      )} growth totaling ${wlthFormatMoney(a.plan.endingBalance, cur)} nominal (${wlthFormatMoney(
+        a.plan.realEndingBalance,
+        cur
+      )} in today's dollars).`
+    );
+
+    wlthDrawMoneyGrid(ctx, dims, colors, ticks, maxY, cur);
 
     const floor = dims.padding.top + dims.plotHeight;
     const showRealBar = a.inputs.inflationRate > 0;
@@ -761,10 +802,10 @@ export class WealthChartsManager {
     // Nominal top total label & X-axis title
     ctx.save();
     ctx.textAlign = 'center';
-    ctx.font = font(12, 700);
+    ctx.font = wlthFont(12, 700);
     ctx.fillStyle = colors.textColor;
-    ctx.fillText(formatCompactMoney(a.plan.endingBalance, cur), nomCenterX, Math.max(dims.padding.top + 10, curY - 7));
-    ctx.font = font(11.5, 600);
+    ctx.fillText(wlthFormatCompactMoney(a.plan.endingBalance, cur), nomCenterX, Math.max(dims.padding.top + 10, curY - 7));
+    ctx.font = wlthFont(11.5, 600);
     ctx.fillText('Nominal Wealth', nomCenterX, floor + 22);
     ctx.restore();
 
@@ -801,10 +842,10 @@ export class WealthChartsManager {
 
       ctx.save();
       ctx.textAlign = 'center';
-      ctx.font = font(12, 700);
+      ctx.font = wlthFont(12, 700);
       ctx.fillStyle = colors.contribColor;
-      ctx.fillText(formatCompactMoney(realEnd, cur), realCenterX, Math.max(dims.padding.top + 10, realTop - 7));
-      ctx.font = font(11.5, 600);
+      ctx.fillText(wlthFormatCompactMoney(realEnd, cur), realCenterX, Math.max(dims.padding.top + 10, realTop - 7));
+      ctx.font = wlthFont(11.5, 600);
       ctx.fillStyle = colors.textColor;
       ctx.fillText("Today's Dollars", realCenterX, floor + 22);
       ctx.restore();
@@ -814,15 +855,15 @@ export class WealthChartsManager {
   // =========================================================================
   // Registry-Driven Insight Charts
   // =========================================================================
-  private insightDims(slide: SlideDef) {
+  private insightDims(slide: WlthSlideDef) {
     const chart = slide.insight!;
     return this.getDimensions(slide.canvas, chart.height, chart.padding, chart.expandedHeight);
   }
 
-  private drawInsight(slide: SlideDef) {
+  private drawInsight(slide: WlthSlideDef) {
     const chart = slide.insight!;
     const dims = this.insightDims(slide);
-    const ctx = initHiDpiCanvas(slide.canvas, dims.width, dims.height);
+    const ctx = wlthInitHiDpiCanvas(slide.canvas, dims.width, dims.height);
     if (!ctx) return;
     ctx.clearRect(0, 0, dims.width, dims.height);
 
@@ -830,7 +871,7 @@ export class WealthChartsManager {
     if (!this.hasPlan || !this.currentAnalysis || !this.insightData) {
       container?.classList.remove('clickable');
       slide.canvas.setAttribute('aria-label', `${slide.title}: Enter a wealth plan to view this chart.`);
-      drawEmptyState(ctx, dims, 'Enter a wealth plan to see this chart.');
+      wlthDrawEmptyState(ctx, dims, 'Enter a wealth plan to see this chart.');
       return;
     }
 
@@ -840,7 +881,7 @@ export class WealthChartsManager {
       (!chart.apply || hoverIdx === null || chart.apply(hoverIdx, this.currentAnalysis, this.insightData) !== null);
     container?.classList.toggle('clickable', isActionable);
 
-    const captionPlain = stripHtml(chart.caption(this.currentAnalysis, this.insightData));
+    const captionPlain = wlthStripHtml(chart.caption(this.currentAnalysis, this.insightData));
     slide.canvas.setAttribute(
       'aria-label',
       chart.ariaLabel
@@ -855,7 +896,7 @@ export class WealthChartsManager {
       dims,
       a: this.currentAnalysis,
       d: this.insightData,
-      colors: getThemeColors(),
+      colors: wlthGetThemeColors(),
       hover: hoverIdx
     });
   }
@@ -887,7 +928,7 @@ export class WealthChartsManager {
         const targetScroll = tab.offsetLeft - this.tabsEl.clientWidth / 2 + tab.offsetWidth / 2;
         this.tabsEl.scrollTo({
           left: Math.max(0, targetScroll),
-          behavior: prefersReducedMotion() ? 'auto' : 'smooth'
+          behavior: wlthPrefersReducedMotion() ? 'auto' : 'smooth'
         });
       }
     });
@@ -909,14 +950,14 @@ export class WealthChartsManager {
       clearTimeout(this.programmaticScrollTimer);
       this.viewport.scrollTo({
         left: targetLeft,
-        behavior: prefersReducedMotion() ? 'auto' : 'smooth'
+        behavior: wlthPrefersReducedMotion() ? 'auto' : 'smooth'
       });
       this.programmaticScrollTimer = setTimeout(
         () => {
           this.isProgrammaticScrolling = false;
           this.isResizeSnapping = false;
         },
-        prefersReducedMotion() ? 60 : 450
+        wlthPrefersReducedMotion() ? 60 : 450
       );
     }
 
@@ -1023,6 +1064,18 @@ export class WealthChartsManager {
       tab.addEventListener('click', () => {
         const idx = parseInt(tab.dataset.tab || '0', 10);
         this.setActiveIndex(idx, true);
+      });
+      tab.addEventListener('keydown', (e) => {
+        let nextIdx: number | null = null;
+        if (e.key === 'ArrowRight') nextIdx = (this.activeIndex + 1) % this.slideCount;
+        else if (e.key === 'ArrowLeft') nextIdx = (this.activeIndex - 1 + this.slideCount) % this.slideCount;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = this.slideCount - 1;
+        if (nextIdx !== null) {
+          e.preventDefault();
+          this.setActiveIndex(nextIdx, true);
+          this.tabs[nextIdx]?.focus();
+        }
       });
     });
 
@@ -1138,7 +1191,7 @@ export class WealthChartsManager {
   // =========================================================================
   // Insight Slide Interactivity
   // =========================================================================
-  private bindInsightInteractivity(slide: SlideDef) {
+  private bindInsightInteractivity(slide: WlthSlideDef) {
     const chart = slide.insight!;
     const canvas = slide.canvas;
 
@@ -1214,7 +1267,7 @@ export class WealthChartsManager {
     return best;
   }
 
-  public buildGrowthTooltipHtml(a: WealthAnalysis, yearIdx: number, milestone?: MilestoneData | null): string {
+  public buildGrowthTooltipHtml(a: WealthAnalysis, yearIdx: number, milestone?: WlthMilestoneData | null): string {
     const cur = a.inputs.currency;
     const real = a.inputs.showRealDollars;
     const yr = yearIdx === 0 ? null : a.plan.years[Math.min(a.plan.years.length - 1, yearIdx - 1)];
@@ -1223,16 +1276,18 @@ export class WealthChartsManager {
       yearIdx === 0
         ? a.inputs.mode === 'age'
           ? `Start · ${formatAge(a.inputs.startAge)} (${a.plan.startDate.getFullYear()})`
-          : `Start · ${formatMonthYear(a.plan.startDate, cur)}`
+          : `Start · ${wlthFormatMonthYear(a.plan.startDate, cur)}`
         : a.inputs.mode === 'age'
           ? `${formatAge(yr!.age)} · ${yr!.calendarYear} <span class="tip-sub">Yr ${yr!.year}</span>`
-          : `${formatMonthYear(yr!.endDate, cur)} <span class="tip-sub">Yr ${yr!.year}</span>`;
+          : `${wlthFormatMonthYear(yr!.endDate, cur)} <span class="tip-sub">Yr ${yr!.year}</span>`;
 
     const totalNom = yr ? yr.endBalance : a.plan.startingSum;
     const totalReal = yr ? yr.realEndBalance : a.plan.startingSum;
-    const invested = yr ? yr.cumulativeContributed : a.plan.startingSum;
-    const growth = yr ? yr.cumulativeGrowth : 0;
-    const growthPct = totalNom > 0 ? Math.max(0, (growth / totalNom) * 100) : 0;
+    const investedNom = yr ? yr.cumulativeContributed : a.plan.startingSum;
+    const investedDisplay = real && yr ? Math.max(0, yr.realEndBalance - yr.realCumulativeGrowth) : investedNom;
+    const growthDisplay = real && yr ? yr.realCumulativeGrowth : yr ? yr.cumulativeGrowth : 0;
+    const totalDisplay = real ? totalReal : totalNom;
+    const growthPct = totalDisplay > 0 ? Math.max(0, (growthDisplay / totalDisplay) * 100) : 0;
     const elapsed = yr ? yr.elapsedYears : 0;
 
     const ms = milestone ?? (yr ? this.milestones.find((m) => m.year === yr.year) ?? null : null);
@@ -1241,15 +1296,15 @@ export class WealthChartsManager {
       : '';
 
     let pinnedHtml = '';
-    if (this.pinnedAnalysis && this.pinnedAnalysis.hasPlan) {
+    if (this.pinnedAnalysis && this.pinnedAnalysis.hasPlan && this.pinnedAnalysis.inputs.currency === cur) {
       const pinVal = balanceAtYears(this.pinnedAnalysis.plan, elapsed, real);
       const curPrimary = real ? totalReal : totalNom;
       const diff = curPrimary - pinVal;
       pinnedHtml = `
-        <div class="tip-row pinned"><span>Pinned Plan A:</span> <strong>${formatMoney(pinVal, cur)}</strong></div>
+        <div class="tip-row pinned"><span>Pinned Plan A:</span> <strong>${wlthFormatMoney(pinVal, cur)}</strong></div>
         ${
           Math.abs(diff) >= 10
-            ? `<div class="tip-row ${diff >= 0 ? 'good' : 'interest'}"><span>vs. Plan A:</span> <strong>${formatSignedMoney(
+            ? `<div class="tip-row ${diff >= 0 ? 'good' : 'interest'}"><span>vs. Plan A:</span> <strong>${wlthFormatSignedMoney(
                 diff,
                 cur
               )}</strong></div>`
@@ -1265,13 +1320,13 @@ export class WealthChartsManager {
     return `
       <div class="tip-header">${header}</div>
       ${milestoneHtml}
-      <div class="tip-row good"><span>Portfolio${real ? " (today's $)" : ''}:</span> <strong>${formatMoney(
-        real ? totalReal : totalNom,
+      <div class="tip-row good"><span>Portfolio${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatMoney(
+        totalDisplay,
         cur
       )}</strong></div>
       ${
         a.inputs.inflationRate > 0
-          ? `<div class="tip-row muted"><span>${real ? 'Nominal future $:' : "Today's dollars:"}</span> <strong>${formatMoney(
+          ? `<div class="tip-row muted"><span>${real ? 'Nominal future $:' : "Today's dollars:"}</span> <strong>${wlthFormatMoney(
               real ? totalNom : totalReal,
               cur
             )}</strong></div>`
@@ -1279,9 +1334,9 @@ export class WealthChartsManager {
       }
       ${pinnedHtml}
       <div class="tip-divider"></div>
-      <div class="tip-row plan"><span>Total invested:</span> <strong>${formatMoney(invested, cur)}</strong></div>
-      <div class="tip-row good"><span>Compound growth:</span> <strong>+${formatMoney(
-        growth,
+      <div class="tip-row plan"><span>Total invested${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatMoney(investedDisplay, cur)}</strong></div>
+      <div class="tip-row ${growthDisplay >= 0 ? 'good' : 'interest'}"><span>Compound growth${real ? ' (real)' : ''}:</span> <strong>${wlthFormatSignedMoney(
+        growthDisplay,
         cur
       )} <span class="tip-pct">(${growthPct.toFixed(0)}%)</span></strong></div>
       ${ctaHtml}
@@ -1313,7 +1368,7 @@ export class WealthChartsManager {
       this.canvasGrowth.parentElement?.classList.toggle('clickable', Boolean(jewelHit));
 
       let nextIdx: number;
-      let nextMs: MilestoneData | null = null;
+      let nextMs: WlthMilestoneData | null = null;
       let tipX = clientX;
 
       if (jewelHit) {
@@ -1422,11 +1477,11 @@ export class WealthChartsManager {
         clientY,
         `
           <div class="tip-header">${header}</div>
-          <div class="tip-row good"><span><i class="swatch growth"></i>Investment growth:</span> <strong>+${formatMoney(yr.growth, cur)}</strong></div>
-          <div class="tip-row plan"><span><i class="swatch contrib"></i>Your contributions:</span> <strong>${formatMoney(yr.contributed, cur)}</strong></div>
+          <div class="tip-row good"><span><i class="swatch growth"></i>Investment growth:</span> <strong>+${wlthFormatMoney(yr.growth, cur)}</strong></div>
+          <div class="tip-row plan"><span><i class="swatch contrib"></i>Your contributions:</span> <strong>${wlthFormatMoney(yr.contributed, cur)}</strong></div>
           <div class="tip-divider"></div>
-          <div class="tip-row total"><span>Total wealth added:</span> <strong>+${formatMoney(totalAdded, cur)}</strong></div>
-          <div class="tip-row muted"><span>Year-end balance:</span> <strong>${formatMoney(yr.endBalance, cur)}</strong></div>
+          <div class="tip-row total"><span>Total wealth added:</span> <strong>+${wlthFormatMoney(totalAdded, cur)}</strong></div>
+          <div class="tip-row muted"><span>Year-end balance:</span> <strong>${wlthFormatMoney(yr.endBalance, cur)}</strong></div>
         `
       );
     };
@@ -1516,11 +1571,11 @@ export class WealthChartsManager {
           clientY,
           `
             <div class="tip-header">Today's Purchasing Power</div>
-            <div class="tip-row plan"><span>Real portfolio value:</span> <strong>${formatMoney(a.plan.realEndingBalance, cur)}</strong></div>
-            <div class="tip-row muted"><span>Nominal value:</span> <strong>${formatMoney(a.plan.endingBalance, cur)}</strong></div>
-            <div class="tip-row interest"><span>Inflation adjustment (${a.inputs.inflationRate}%/yr):</span> <strong>−${formatMoney(lostToInf, cur)}</strong></div>
+            <div class="tip-row plan"><span>Real portfolio value:</span> <strong>${wlthFormatMoney(a.plan.realEndingBalance, cur)}</strong></div>
+            <div class="tip-row muted"><span>Nominal value:</span> <strong>${wlthFormatMoney(a.plan.endingBalance, cur)}</strong></div>
+            <div class="tip-row interest"><span>Inflation adjustment (${a.inputs.inflationRate}%/yr):</span> <strong>−${wlthFormatMoney(lostToInf, cur)}</strong></div>
             <div class="tip-divider"></div>
-            <div class="tip-row good"><span>Real ${a.inputs.safeWithdrawalRate}% income:</span> <strong>${formatMoney(a.plan.realMonthlySafeWithdrawal, cur)}/mo</strong></div>
+            <div class="tip-row good"><span>Real ${a.inputs.safeWithdrawalRate}% income:</span> <strong>${wlthFormatMoney(a.plan.realMonthlySafeWithdrawal, cur)}/mo</strong></div>
           `
         );
       } else {
@@ -1529,16 +1584,16 @@ export class WealthChartsManager {
           clientY,
           `
             <div class="tip-header">Nominal Wealth Composition</div>
-            <div class="tip-row good"><span><i class="swatch growth"></i>Compound growth:</span> <strong>${formatMoney(a.plan.totalGrowth, cur)} <span class="tip-pct">(${pct(a.plan.totalGrowth)})</span></strong></div>
-            <div class="tip-row plan"><span><i class="swatch contrib"></i>Contributions:</span> <strong>${formatMoney(a.plan.totalContributions, cur)} <span class="tip-pct">(${pct(a.plan.totalContributions)})</span></strong></div>
-            <div class="tip-row muted"><span><i class="swatch start"></i>Starting sum:</span> <strong>${formatMoney(a.plan.startingSum, cur)} <span class="tip-pct">(${pct(a.plan.startingSum)})</span></strong></div>
+            <div class="tip-row good"><span><i class="swatch growth"></i>Compound growth:</span> <strong>${wlthFormatMoney(a.plan.totalGrowth, cur)} <span class="tip-pct">(${pct(a.plan.totalGrowth)})</span></strong></div>
+            <div class="tip-row plan"><span><i class="swatch contrib"></i>Contributions:</span> <strong>${wlthFormatMoney(a.plan.totalContributions, cur)} <span class="tip-pct">(${pct(a.plan.totalContributions)})</span></strong></div>
+            <div class="tip-row muted"><span><i class="swatch start"></i>Starting sum:</span> <strong>${wlthFormatMoney(a.plan.startingSum, cur)} <span class="tip-pct">(${pct(a.plan.startingSum)})</span></strong></div>
             ${
               a.plan.totalFeeDrag >= 1
-                ? `<div class="tip-row interest"><span>Fee drag (${a.inputs.feeRate}%/yr):</span> <strong>−${formatMoney(a.plan.totalFeeDrag, cur)}</strong></div>`
+                ? `<div class="tip-row interest"><span>Fee drag (${a.inputs.feeRate}%/yr):</span> <strong>−${wlthFormatMoney(a.plan.totalFeeDrag, cur)}</strong></div>`
                 : ''
             }
             <div class="tip-divider"></div>
-            <div class="tip-row total"><span>Ending Balance:</span> <strong>${formatMoney(a.plan.endingBalance, cur)}</strong></div>
+            <div class="tip-row total"><span>Ending Balance:</span> <strong>${wlthFormatMoney(a.plan.endingBalance, cur)}</strong></div>
           `
         );
       }

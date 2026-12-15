@@ -4,41 +4,41 @@
  */
 
 import {
-  MAX_ADDITIONAL_LUMP_SUMS,
-  addMonthsClamped,
+  MTG_MAX_ADDITIONAL_LUMP_SUMS,
+  mtgAddMonthsClamped,
   analyzeMortgage,
   canadianMinimumDown,
-  clamp,
+  mtgClamp,
   collectOneTimeLumpSums,
   computeBasePayment,
   equivalentPreTaxRange,
-  parseDate,
-  parseUrlInputs,
-  round2,
-  sanitizeInputs,
-  serializeUrlInputs,
+  mtgParseDate,
+  mtgParseUrlInputs,
+  mtgRound2,
+  mtgSanitizeInputs,
+  mtgSerializeUrlInputs,
   simulateScheduleSummary
 } from './core/mortgage.js';
-import { DEFAULT_INPUTS, FREQUENCIES, REGIONS, defaultStartDate, detectCountry } from './core/regions.js';
+import { MTG_DEFAULT_INPUTS, MTG_FREQUENCIES, MTG_REGIONS, mtgDefaultStartDate, detectCountry } from './core/regions.js';
 import {
-  buildCsvFilename,
-  buildExecutiveSummary,
-  buildScheduleCsv,
-  formatCurrencyInput,
-  formatDuration,
-  formatLiveCurrencyInput,
-  formatMoney,
-  formatMonthYear,
+  mtgBuildCsvFilename,
+  mtgBuildExecutiveSummary,
+  mtgBuildScheduleCsv,
+  mtgFormatCurrencyInput,
+  mtgFormatDuration,
+  mtgFormatLiveCurrencyInput,
+  mtgFormatMoney,
+  mtgFormatMonthYear,
   formatShortDate,
-  formatSignedMoney,
-  parseCurrencyInput
+  mtgFormatSignedMoney,
+  mtgParseCurrencyInput
 } from './core/format.js';
 import {
-  GoalSeekResult,
-  MilestoneData,
+  MtgGoalSeekResult,
+  MtgMilestoneData,
   RenewalStressResult,
   StrategyInputs,
-  buildMilestones,
+  mtgBuildMilestones,
   compareAnalyses,
   computeRenewalStressTest,
   extractStrategyInputs,
@@ -53,18 +53,20 @@ import {
   LumpSumEntry,
   LumpSumTiming,
   MortgageInputs,
-  NoteAction
+  MtgNoteAction
 } from './core/types.js';
 import { MortgageChartsManager, formatCompactMoney, setPrintLightMode } from './charts/mortgage-charts.js';
-import { prefersReducedMotion } from './charts/chart-utils.js';
+import { mtgPrefersReducedMotion } from './charts/chart-utils.js';
 
-const STORAGE_KEY = 'truemortgage:v5.1';
-const PINNED_STORAGE_KEY = 'truemortgage:pinned:v5.1';
-const THEME_KEY = 'truemortgage:theme';
-const LAYOUT_KEY = 'truemortgage:layout';
-const IDEA_UNDO_KEY = 'truemortgage:idea-undo:v1';
-const TEXT_KEYS = new Set<keyof MortgageInputs>(['country', 'mode', 'frequency', 'startDate', 'oneTimeLumpSumDate']);
-const STRATEGY_KEYS: Array<keyof MortgageInputs> = [
+const MTG_STORAGE_KEY = 'truemortgage:v5.1';
+const MTG_PINNED_STORAGE_KEY = 'truemortgage:pinned:v5.1';
+const MTG_THEME_KEY = 'atelier:theme';
+const MTG_LEGACY_THEME_KEY = 'truemortgage:theme';
+const MTG_LAYOUT_KEY = 'atelier:layout';
+const MTG_LEGACY_LAYOUT_KEY = 'truemortgage:layout';
+const MTG_IDEA_UNDO_KEY = 'truemortgage:idea-undo:v1';
+const MTG_TEXT_KEYS = new Set<keyof MortgageInputs>(['country', 'mode', 'frequency', 'startDate', 'oneTimeLumpSumDate']);
+const MTG_STRATEGY_KEYS: Array<keyof MortgageInputs> = [
   'frequency',
   'extraMonthly',
   'extraMonthlyTiming',
@@ -78,11 +80,11 @@ const STRATEGY_KEYS: Array<keyof MortgageInputs> = [
   'customPayment'
 ];
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const mtgEl = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const hasOwn = (obj: object, key: string): boolean => Object.prototype.hasOwnProperty.call(obj, key);
 
-const addMqlListener = (mql: MediaQueryList | null, cb: (e: MediaQueryListEvent) => void) => {
+const mtgAddMqlListener = (mql: MediaQueryList | null, cb: (e: MediaQueryListEvent) => void) => {
   if (!mql) return;
   if (typeof mql.addEventListener === 'function') mql.addEventListener('change', cb);
   else if (typeof mql.addListener === 'function') mql.addListener(cb);
@@ -91,12 +93,12 @@ const addMqlListener = (mql: MediaQueryList | null, cb: (e: MediaQueryListEvent)
 // ---------- state & url serialization ----------
 
 /** Parses URL search params into Partial<MortgageInputs> if present. */
-const loadFromUrl = (): Partial<MortgageInputs> | null => {
+const mtgLoadFromUrl = (): Partial<MortgageInputs> | null => {
   if (typeof window === 'undefined' || !window.location.search) return null;
-  return parseUrlInputs(window.location.search);
+  return mtgParseUrlInputs(window.location.search);
 };
 
-const clearUrlQueryIfPresent = () => {
+const mtgClearUrlQueryIfPresent = () => {
   if (typeof window !== 'undefined' && window.location.search) {
     try {
       window.history.replaceState(null, '', window.location.pathname);
@@ -106,8 +108,8 @@ const clearUrlQueryIfPresent = () => {
   }
 };
 
-const initialUrlPatch = loadFromUrl();
-const hydratedFromUrl = initialUrlPatch !== null;
+const mtgInitialUrlPatch = mtgLoadFromUrl();
+let mtgHydratedFromUrl = mtgInitialUrlPatch !== null;
 
 const cloneState = (s: MortgageInputs): MortgageInputs => ({
   ...s,
@@ -120,52 +122,52 @@ const sameLumpSumEntries = (a: readonly LumpSumEntry[] | undefined, b: readonly 
   return la.length === lb.length && la.every((e, i) => e.amount === lb[i]!.amount && e.date === lb[i]!.date);
 };
 
-const loadState = (): MortgageInputs => {
-  if (initialUrlPatch) {
+const mtgLoadState = (): MortgageInputs => {
+  if (mtgInitialUrlPatch) {
     // Allow country-aware defaults when URL specifies country without explicit term or amortization
-    const baseSeed: Partial<MortgageInputs> = { ...DEFAULT_INPUTS, startDate: defaultStartDate(), ...initialUrlPatch };
-    if (initialUrlPatch.country && initialUrlPatch.termYears === undefined) {
+    const baseSeed: Partial<MortgageInputs> = { ...MTG_DEFAULT_INPUTS, startDate: mtgDefaultStartDate(), ...mtgInitialUrlPatch };
+    if (mtgInitialUrlPatch.country && mtgInitialUrlPatch.termYears === undefined) {
       delete baseSeed.termYears;
     }
-    if (initialUrlPatch.country && initialUrlPatch.amortizationYears === undefined) {
+    if (mtgInitialUrlPatch.country && mtgInitialUrlPatch.amortizationYears === undefined) {
       delete baseSeed.amortizationYears;
     }
-    return sanitizeInputs(baseSeed);
+    return mtgSanitizeInputs(baseSeed);
   }
 
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return sanitizeInputs(JSON.parse(raw));
+    const raw = localStorage.getItem(MTG_STORAGE_KEY);
+    if (raw) return mtgSanitizeInputs(JSON.parse(raw));
   } catch {
     /* ignore corrupt storage */
   }
   const detectedCountry = detectCountry();
   return {
-    ...DEFAULT_INPUTS,
+    ...MTG_DEFAULT_INPUTS,
     country: detectedCountry,
-    amortizationYears: REGIONS[detectedCountry].defaultAmortizationYears,
-    termYears: REGIONS[detectedCountry].defaultTermYears,
+    amortizationYears: MTG_REGIONS[detectedCountry].defaultAmortizationYears,
+    termYears: MTG_REGIONS[detectedCountry].defaultTermYears,
     additionalLumpSums: [],
-    startDate: defaultStartDate()
+    startDate: mtgDefaultStartDate()
   };
 };
 
-const loadPinnedState = (): MortgageInputs | null => {
+const mtgLoadPinnedState = (): MortgageInputs | null => {
   try {
-    const raw = localStorage.getItem(PINNED_STORAGE_KEY);
-    if (raw) return sanitizeInputs(JSON.parse(raw));
+    const raw = localStorage.getItem(MTG_PINNED_STORAGE_KEY);
+    if (raw) return mtgSanitizeInputs(JSON.parse(raw));
   } catch {
     /* ignore corrupt storage */
   }
   return null;
 };
 
-const savePinnedState = () => {
+const mtgSavePinnedState = () => {
   try {
-    if (pinnedState) {
-      localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(pinnedState));
+    if (mtgPinnedState) {
+      localStorage.setItem(MTG_PINNED_STORAGE_KEY, JSON.stringify(mtgPinnedState));
     } else {
-      localStorage.removeItem(PINNED_STORAGE_KEY);
+      localStorage.removeItem(MTG_PINNED_STORAGE_KEY);
     }
   } catch {
     /* storage unavailable */
@@ -176,100 +178,100 @@ const computeRatioFromState = (s: MortgageInputs): number => {
   if (!s.paymentIncreaseEnabled || !s.customPayment) return 1;
   const a = computeBasePayment(s);
   return a.basePayment > 0 && s.customPayment >= a.basePayment
-    ? clamp(s.customPayment / a.basePayment, 1, 2)
+    ? mtgClamp(s.customPayment / a.basePayment, 1, 2)
     : 1;
 };
 
-let state: MortgageInputs = loadState();
-let pinnedState: MortgageInputs | null = loadPinnedState();
-let pinnedAnalysis: Analysis | null = pinnedState ? analyzeMortgage(pinnedState) : null;
-let paymentIncreaseRatio: number = computeRatioFromState(state);
-let entryStrategy: StrategyInputs = extractStrategyInputs(state);
-let entryPaymentIncreaseRatio: number = paymentIncreaseRatio;
-let scheduleView: 'yearly' | 'monthly' = 'yearly';
-let lastRenderedTheadView: 'yearly' | 'monthly' | null = null;
-let lastVisibilityKey = '';
-let lastAnalysis: Analysis | null = null;
-let lastMilestones: MilestoneData[] = [];
-let lastNoteActions: Array<NoteAction | undefined> = [];
-let lastRenewalResult: RenewalStressResult | null = null;
-let renewalShockOffset: number | null = 1; // default +1% stress test
-let customRenewalRate: number | null = null;
-let goalSeekerOpen = false;
-let goalTargetMonths = Math.max(12, Math.min(180, Math.round(state.amortizationYears * 6)));
-let lastGoalResult: GoalSeekResult | null = null;
-let scheduleDirty = false;
-let isDraggingExtraSlider = false;
-let frozenExtraSliderMax = 2000;
-let chartsManager: MortgageChartsManager | null = null;
-let saveTimer: ReturnType<typeof setTimeout> | undefined;
-let srAnnounceTimer: ReturnType<typeof setTimeout> | undefined;
+let mtgState: MortgageInputs = mtgLoadState();
+let mtgPinnedState: MortgageInputs | null = mtgLoadPinnedState();
+let mtgPinnedAnalysis: Analysis | null = mtgPinnedState ? analyzeMortgage(mtgPinnedState) : null;
+let mtgPaymentIncreaseRatio: number = computeRatioFromState(mtgState);
+let mtgEntryStrategy: StrategyInputs = extractStrategyInputs(mtgState);
+let mtgEntryPaymentIncreaseRatio: number = mtgPaymentIncreaseRatio;
+let mtgScheduleView: 'yearly' | 'monthly' = 'yearly';
+let mtgLastRenderedTheadView: 'yearly' | 'monthly' | null = null;
+let mtgLastVisibilityKey = '';
+let mtgLastAnalysis: Analysis | null = null;
+let mtgLastMilestones: MtgMilestoneData[] = [];
+let mtgLastNoteActions: Array<MtgNoteAction | undefined> = [];
+let mtgLastRenewalResult: RenewalStressResult | null = null;
+let mtgRenewalShockOffset: number | null = 1; // default +1% stress test
+let mtgCustomRenewalRate: number | null = null;
+let mtgGoalSeekerOpen = false;
+let mtgGoalTargetMonths = Math.max(12, Math.min(180, Math.round(mtgState.amortizationYears * 6)));
+let mtgLastGoalResult: MtgGoalSeekResult | null = null;
+let mtgScheduleDirty = false;
+let mtgIsDraggingExtraSlider = false;
+let mtgFrozenExtraSliderMax = 2000;
+let mtgChartsManager: MortgageChartsManager | null = null;
+let mtgSaveTimer: ReturnType<typeof setTimeout> | undefined;
+let mtgSrAnnounceTimer: ReturnType<typeof setTimeout> | undefined;
 
 // Cached static DOM collections (populated on first query after DOMContentLoaded)
-let downPctPills: HTMLButtonElement[] | null = null;
-let amortPills: HTMLButtonElement[] | null = null;
-let termPills: HTMLButtonElement[] | null = null;
-let renewalShockPills: HTMLButtonElement[] | null = null;
-let goalPresetPills: HTMLButtonElement[] | null = null;
-let formKeyControls: Array<HTMLInputElement | HTMLSelectElement> | null = null;
-let visibilityEls: HTMLElement[] | null = null;
-let segButtons: HTMLButtonElement[] | null = null;
-let extraTimingButtons: HTMLButtonElement[] | null = null;
-let lumpTimingButtons: HTMLButtonElement[] | null = null;
-let currencyEls: HTMLElement[] | null = null;
-let taxLabelEls: HTMLElement[] | null = null;
-let feesLabelEls: HTMLElement[] | null = null;
-let scheduleSwitchBtns: HTMLButtonElement[] | null = null;
+let mtgDownPctPills: HTMLButtonElement[] | null = null;
+let mtgAmortPills: HTMLButtonElement[] | null = null;
+let mtgTermPills: HTMLButtonElement[] | null = null;
+let mtgRenewalShockPills: HTMLButtonElement[] | null = null;
+let mtgGoalPresetPills: HTMLButtonElement[] | null = null;
+let mtgFormKeyControls: Array<HTMLInputElement | HTMLSelectElement> | null = null;
+let mtgVisibilityEls: HTMLElement[] | null = null;
+let mtgSegButtons: HTMLButtonElement[] | null = null;
+let mtgExtraTimingButtons: HTMLButtonElement[] | null = null;
+let mtgLumpTimingButtons: HTMLButtonElement[] | null = null;
+let mtgCurrencyEls: HTMLElement[] | null = null;
+let mtgTaxLabelEls: HTMLElement[] | null = null;
+let mtgFeesLabelEls: HTMLElement[] | null = null;
+let mtgScheduleSwitchBtns: HTMLButtonElement[] | null = null;
 
 const getDownPctPills = () =>
-  (downPctPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-down-pct]')));
+  (mtgDownPctPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-down-pct]')));
 const getAmortPills = () =>
-  (amortPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-amort]')));
+  (mtgAmortPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-amort]')));
 const getTermPills = () =>
-  (termPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-term]')));
+  (mtgTermPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-term]')));
 const getRenewalShockPills = () =>
-  (renewalShockPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-shock]')));
+  (mtgRenewalShockPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-shock]')));
 const getGoalPresetPills = () =>
-  (goalPresetPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-goal-years]')));
+  (mtgGoalPresetPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-goal-years]')));
 const getFormKeyControls = () =>
-  (formKeyControls ??= Array.from(document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-key]')));
+  (mtgFormKeyControls ??= Array.from(document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-key]')));
 const getVisibilityEls = () =>
-  (visibilityEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-show], [data-show-country]')));
+  (mtgVisibilityEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-show], [data-show-country]')));
 const getSegButtons = () =>
-  (segButtons ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-mode]')));
+  (mtgSegButtons ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-mode]')));
 const getExtraTimingButtons = () =>
-  (extraTimingButtons ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-extra-timing]')));
+  (mtgExtraTimingButtons ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-extra-timing]')));
 const getLumpTimingButtons = () =>
-  (lumpTimingButtons ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-lump-timing]')));
+  (mtgLumpTimingButtons ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-lump-timing]')));
 const getCurrencyEls = () =>
-  (currencyEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-currency]')));
+  (mtgCurrencyEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-currency]')));
 const getTaxLabelEls = () =>
-  (taxLabelEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-label="tax"]')));
+  (mtgTaxLabelEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-label="tax"]')));
 const getFeesLabelEls = () =>
-  (feesLabelEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-label="fees"]')));
+  (mtgFeesLabelEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-label="fees"]')));
 const getScheduleSwitchBtns = () =>
-  (scheduleSwitchBtns ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.schedule-switch-btn')));
+  (mtgScheduleSwitchBtns ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.schedule-switch-btn')));
 
-let hasPendingSave = false;
+let mtgHasPendingSave = false;
 
-const saveNow = () => {
-  clearTimeout(saveTimer);
-  hasPendingSave = false;
+const mtgSaveNow = () => {
+  clearTimeout(mtgSaveTimer);
+  mtgHasPendingSave = false;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(MTG_STORAGE_KEY, JSON.stringify(mtgState));
   } catch {
     /* storage unavailable (private mode) */
   }
 };
 
-const save = () => {
-  hasPendingSave = true;
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveNow, 250);
+const mtgSave = () => {
+  mtgHasPendingSave = true;
+  clearTimeout(mtgSaveTimer);
+  mtgSaveTimer = setTimeout(mtgSaveNow, 250);
 };
 
-const triggerKineticPulse = () => {
-  if (prefersReducedMotion()) return;
+const mtgTriggerKineticPulse = () => {
+  if (mtgPrefersReducedMotion()) return;
   for (const id of ['out-payment', 'out-payoff']) {
     const el = document.getElementById(id);
     if (!el) continue;
@@ -279,53 +281,54 @@ const triggerKineticPulse = () => {
   }
 };
 
-const update = (
+const mtgUpdate = (
   patch: Partial<MortgageInputs>,
   preserveEntryStrategy = false,
   explicitRatio?: number,
   forceInputs = false
 ) => {
-  state = { ...state, ...patch };
+  mtgState = { ...mtgState, ...patch };
   if (explicitRatio !== undefined) {
-    paymentIncreaseRatio = clamp(explicitRatio, 1, 2);
+    mtgPaymentIncreaseRatio = mtgClamp(explicitRatio, 1, 2);
   } else if ('customPayment' in patch) {
-    const prelim = computeBasePayment(state);
-    if (state.paymentIncreaseEnabled && prelim.basePayment > 0 && state.customPayment) {
-      paymentIncreaseRatio = clamp(state.customPayment / prelim.basePayment, 1, 2);
+    const prelim = computeBasePayment(mtgState);
+    if (mtgState.paymentIncreaseEnabled && prelim.basePayment > 0 && mtgState.customPayment) {
+      mtgPaymentIncreaseRatio = mtgClamp(mtgState.customPayment / prelim.basePayment, 1, 2);
     } else {
-      paymentIncreaseRatio = 1;
+      mtgPaymentIncreaseRatio = 1;
     }
-  } else if (state.paymentIncreaseEnabled) {
-    const prelim = computeBasePayment(state);
+  } else if (mtgState.paymentIncreaseEnabled) {
+    const prelim = computeBasePayment(mtgState);
     if (prelim.basePayment > 0) {
-      state.customPayment = round2(
-        clamp(prelim.basePayment * paymentIncreaseRatio, prelim.basePayment, prelim.maxPayment)
+      mtgState.customPayment = mtgRound2(
+        mtgClamp(prelim.basePayment * mtgPaymentIncreaseRatio, prelim.basePayment, prelim.maxPayment)
       );
     }
   }
-  const hasStrategyKey = STRATEGY_KEYS.some((k) => k in patch);
-  if (!hasStrategyKey && entryStrategy.paymentIncreaseEnabled) {
-    const entryPrelim = computeBasePayment({ ...state, ...entryStrategy });
+  const hasStrategyKey = MTG_STRATEGY_KEYS.some((k) => k in patch);
+  if (!hasStrategyKey && mtgEntryStrategy.paymentIncreaseEnabled) {
+    const entryPrelim = computeBasePayment({ ...mtgState, ...mtgEntryStrategy });
     if (entryPrelim.basePayment > 0) {
-      entryStrategy.customPayment = round2(
-        clamp(entryPrelim.basePayment * entryPaymentIncreaseRatio, entryPrelim.basePayment, entryPrelim.maxPayment)
+      mtgEntryStrategy.customPayment = mtgRound2(
+        mtgClamp(entryPrelim.basePayment * mtgEntryPaymentIncreaseRatio, entryPrelim.basePayment, entryPrelim.maxPayment)
       );
     }
   }
   if (!preserveEntryStrategy && hasStrategyKey) {
-    entryStrategy = extractStrategyInputs(sanitizeInputs(state));
-    entryPaymentIncreaseRatio = paymentIncreaseRatio;
+    mtgEntryStrategy = extractStrategyInputs(mtgSanitizeInputs(mtgState));
+    mtgEntryPaymentIncreaseRatio = mtgPaymentIncreaseRatio;
   }
-  clearUrlQueryIfPresent();
-  save();
-  render(forceInputs);
+  mtgClearUrlQueryIfPresent();
+  mtgHydratedFromUrl = false;
+  mtgSave();
+  mtgRender(forceInputs);
 };
 
 // ---------- theme management (5-scale luminance spectrum) ----------
 
-type ThemeLevel = 1 | 2 | 3 | 4 | 5;
+type MtgThemeLevel = 1 | 2 | 3 | 4 | 5;
 
-const THEME_SCALE_META: Record<ThemeLevel, { name: string; polarity: 'light' | 'dark'; themeColor: string }> = {
+const MTG_THEME_SCALE_META: Record<MtgThemeLevel, { name: string; polarity: 'light' | 'dark'; themeColor: string }> = {
   1: { name: 'Alabaster', polarity: 'light', themeColor: '#f8f9fa' },
   2: { name: 'Pietra', polarity: 'light', themeColor: '#ccced2' },
   3: { name: 'Argilla', polarity: 'light', themeColor: '#9ca0a8' },
@@ -333,49 +336,52 @@ const THEME_SCALE_META: Record<ThemeLevel, { name: string; polarity: 'light' | '
   5: { name: 'Obsidian', polarity: 'dark', themeColor: '#090b10' }
 };
 
-const parseStoredThemeLevel = (raw: string | null): ThemeLevel | null => {
+const mtgParseStoredThemeLevel = (raw: string | null): MtgThemeLevel | null => {
   if (raw === '1' || raw === '2' || raw === '3' || raw === '4' || raw === '5') {
-    return Number(raw) as ThemeLevel;
+    return Number(raw) as MtgThemeLevel;
   }
   if (raw === 'light') return 2;
   if (raw === 'dark') return 5;
   return null;
 };
 
-const getSystemDefaultThemeLevel = (): ThemeLevel => {
+const mtgGetSystemDefaultThemeLevel = (): MtgThemeLevel => {
   const prefersDark = Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches);
   return prefersDark ? 5 : 2;
 };
 
-const getStoredThemeLevel = (): ThemeLevel | null => {
+const mtgGetStoredThemeLevel = (): MtgThemeLevel | null => {
   try {
-    return parseStoredThemeLevel(localStorage.getItem(THEME_KEY));
+    return (
+      mtgParseStoredThemeLevel(localStorage.getItem(MTG_THEME_KEY)) ??
+      mtgParseStoredThemeLevel(localStorage.getItem(MTG_LEGACY_THEME_KEY))
+    );
   } catch {
     return null;
   }
 };
 
-const getActiveThemeLevel = (): ThemeLevel => {
+const mtgGetActiveThemeLevel = (): MtgThemeLevel => {
   const levelAttr = document.documentElement.getAttribute('data-theme-level');
-  const fromAttr = parseStoredThemeLevel(levelAttr);
+  const fromAttr = mtgParseStoredThemeLevel(levelAttr);
   if (fromAttr) return fromAttr;
-  const legacy = parseStoredThemeLevel(document.documentElement.getAttribute('data-theme'));
+  const legacy = mtgParseStoredThemeLevel(document.documentElement.getAttribute('data-theme'));
   if (legacy) return legacy;
-  return getSystemDefaultThemeLevel();
+  return mtgGetSystemDefaultThemeLevel();
 };
 
-const setThemePopoverLabel = (level: ThemeLevel) => {
-  const labelEl = $('theme-popover-label');
+const mtgSetThemePopoverLabel = (level: MtgThemeLevel) => {
+  const labelEl = mtgEl('theme-popover-label');
   if (labelEl) {
-    labelEl.textContent = `${level} · ${THEME_SCALE_META[level].name}`;
+    labelEl.textContent = `${level} · ${MTG_THEME_SCALE_META[level].name}`;
   }
 };
 
-const syncThemePickerUI = () => {
-  const active = getActiveThemeLevel();
-  setThemePopoverLabel(active);
+const mtgSyncThemePickerUI = () => {
+  const active = mtgGetActiveThemeLevel();
+  mtgSetThemePopoverLabel(active);
   document.querySelectorAll<HTMLButtonElement>('.theme-dot[data-theme-opt]').forEach((btn) => {
-    const opt = Number(btn.dataset.themeOpt) as ThemeLevel;
+    const opt = Number(btn.dataset.themeOpt) as MtgThemeLevel;
     const isActive = opt === active;
     btn.classList.toggle('active', isActive);
     btn.setAttribute('aria-checked', String(isActive));
@@ -383,10 +389,10 @@ const syncThemePickerUI = () => {
   });
 };
 
-const syncThemeColorMeta = () => {
+const mtgSyncThemeColorMeta = () => {
   if (typeof document === 'undefined') return;
-  const level = getActiveThemeLevel();
-  const color = THEME_SCALE_META[level].themeColor;
+  const level = mtgGetActiveThemeLevel();
+  const color = MTG_THEME_SCALE_META[level].themeColor;
   const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
   if (metas.length === 0) return;
   metas.forEach((meta) => {
@@ -395,31 +401,32 @@ const syncThemeColorMeta = () => {
   });
 };
 
-const applyThemeLevel = (level: ThemeLevel, persist = true) => {
-  const meta = THEME_SCALE_META[level];
+const mtgApplyThemeLevel = (level: MtgThemeLevel, persist = true) => {
+  const meta = MTG_THEME_SCALE_META[level];
   document.documentElement.setAttribute('data-theme-level', String(level));
   document.documentElement.setAttribute('data-theme', meta.polarity);
   if (persist) {
     try {
-      localStorage.setItem(THEME_KEY, String(level));
+      localStorage.setItem(MTG_THEME_KEY, String(level));
+      localStorage.removeItem(MTG_LEGACY_THEME_KEY);
     } catch {
       /* ignore */
     }
   }
-  syncThemeColorMeta();
-  syncThemePickerUI();
-  chartsManager?.drawAll();
+  mtgSyncThemeColorMeta();
+  mtgSyncThemePickerUI();
+  mtgChartsManager?.drawAll();
 };
 
-const setThemePopoverOpen = (open: boolean, options?: { focusActive?: boolean; returnFocus?: boolean }) => {
-  const popover = $('theme-popover');
-  const trigger = $('btn-theme');
+const mtgSetThemePopoverOpen = (open: boolean, options?: { focusActive?: boolean; returnFocus?: boolean }) => {
+  const popover = mtgEl('theme-popover');
+  const trigger = mtgEl('btn-theme');
   if (!popover || !trigger) return;
   popover.hidden = !open;
   trigger.setAttribute('aria-expanded', String(open));
   if (open) {
-    setSuitePopoverOpen(false);
-    syncThemePickerUI();
+    mtgSetSuitePopoverOpen(false);
+    mtgSyncThemePickerUI();
     if (options?.focusActive) {
       const activeDot = popover.querySelector<HTMLButtonElement>('.theme-dot.active');
       activeDot?.focus();
@@ -431,16 +438,16 @@ const setThemePopoverOpen = (open: boolean, options?: { focusActive?: boolean; r
 
 // ---------- Atelier Financial Suite switcher (Home button) ----------
 
-const setSuitePopoverOpen = (open: boolean, options?: { focusFirst?: boolean; returnFocus?: boolean }) => {
-  const switcher = $('brand-switcher');
-  const trigger = $('btn-suite-menu');
-  const popover = $('suite-popover');
+const mtgSetSuitePopoverOpen = (open: boolean, options?: { focusFirst?: boolean; returnFocus?: boolean }) => {
+  const switcher = mtgEl('brand-switcher');
+  const trigger = mtgEl('btn-suite-menu');
+  const popover = mtgEl('suite-popover');
   if (!switcher || !trigger || !popover) return;
   popover.hidden = !open;
   switcher.classList.toggle('is-open', open);
   trigger.setAttribute('aria-expanded', String(open));
   if (open) {
-    setThemePopoverOpen(false);
+    mtgSetThemePopoverOpen(false);
     if (options?.focusFirst) {
       const targetItem =
         popover.querySelector<HTMLElement>('[data-suite-link]') ??
@@ -452,29 +459,29 @@ const setSuitePopoverOpen = (open: boolean, options?: { focusFirst?: boolean; re
   }
 };
 
-const toggleSuitePopover = () => {
-  const popover = $('suite-popover');
+const mtgToggleSuitePopover = () => {
+  const popover = mtgEl('suite-popover');
   if (!popover) return;
-  setSuitePopoverOpen(popover.hidden);
+  mtgSetSuitePopoverOpen(popover.hidden);
 };
 
-const bindSuiteSwitcher = () => {
-  const switcher = $('brand-switcher');
-  const brandTrigger = $('brand-trigger');
-  const triggerBtn = $('btn-suite-menu');
-  const popover = $('suite-popover');
+const mtgBindSuiteSwitcher = () => {
+  const switcher = mtgEl('brand-switcher');
+  const brandTrigger = mtgEl('brand-trigger');
+  const triggerBtn = mtgEl('btn-suite-menu');
+  const popover = mtgEl('suite-popover');
   if (!switcher || !brandTrigger || !triggerBtn || !popover) return;
 
   brandTrigger.addEventListener('click', (e) => {
     e.stopPropagation();
-    toggleSuitePopover();
+    mtgToggleSuitePopover();
   });
 
   triggerBtn.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
       if (popover.hidden) {
         e.preventDefault();
-        setSuitePopoverOpen(true, { focusFirst: true });
+        mtgSetSuitePopoverOpen(true, { focusFirst: true });
       }
     }
   });
@@ -496,12 +503,12 @@ const bindSuiteSwitcher = () => {
       items[items.length - 1]?.focus();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      setSuitePopoverOpen(false, { returnFocus: true });
+      mtgSetSuitePopoverOpen(false, { returnFocus: true });
     }
   });
 
   popover.querySelector<HTMLElement>('[data-suite-current]')?.addEventListener('click', () => {
-    setSuitePopoverOpen(false, { returnFocus: true });
+    mtgSetSuitePopoverOpen(false, { returnFocus: true });
   });
 
   // Flush state synchronously before same-tab navigation so values are always preserved on return
@@ -510,61 +517,61 @@ const bindSuiteSwitcher = () => {
       if (document.activeElement instanceof HTMLElement && document.activeElement !== link) {
         document.activeElement.blur();
       }
-      if (!hydratedFromUrl || hasPendingSave) {
-        saveNow();
+      if (!mtgHydratedFromUrl || mtgHasPendingSave) {
+        mtgSaveNow();
       }
       saveIdeaUndoStacks();
-      setSuitePopoverOpen(false);
+      mtgSetSuitePopoverOpen(false);
     });
   });
 
   document.addEventListener('click', (e) => {
     if (!popover.hidden && e.target instanceof Node && !switcher.contains(e.target)) {
-      setSuitePopoverOpen(false);
+      mtgSetSuitePopoverOpen(false);
     }
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !popover.hidden) {
-      setSuitePopoverOpen(false, { returnFocus: true });
+      mtgSetSuitePopoverOpen(false, { returnFocus: true });
     }
   });
 };
 
-const toggleThemePopover = () => {
-  const popover = $('theme-popover');
+const mtgToggleThemePopover = () => {
+  const popover = mtgEl('theme-popover');
   if (!popover) return;
-  setThemePopoverOpen(popover.hidden);
+  mtgSetThemePopoverOpen(popover.hidden);
 };
 
-const initTheme = () => {
-  const initialLevel = getStoredThemeLevel() ?? getSystemDefaultThemeLevel();
+const mtgInitTheme = () => {
+  const initialLevel = mtgGetStoredThemeLevel() ?? mtgGetSystemDefaultThemeLevel();
   document.documentElement.setAttribute('data-theme-level', String(initialLevel));
-  document.documentElement.setAttribute('data-theme', THEME_SCALE_META[initialLevel].polarity);
-  syncThemeColorMeta();
-  syncThemePickerUI();
+  document.documentElement.setAttribute('data-theme', MTG_THEME_SCALE_META[initialLevel].polarity);
+  mtgSyncThemeColorMeta();
+  mtgSyncThemePickerUI();
   const darkMql = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
-  addMqlListener(darkMql, () => {
-    if (getStoredThemeLevel() !== null) return;
-    applyThemeLevel(getSystemDefaultThemeLevel(), false);
+  mtgAddMqlListener(darkMql, () => {
+    if (mtgGetStoredThemeLevel() !== null) return;
+    mtgApplyThemeLevel(mtgGetSystemDefaultThemeLevel(), false);
   });
 };
 
 // ---------- desktop wide studio layout toggle ----------
 
-const isWideLayout = (): boolean => document.documentElement.getAttribute('data-layout') === 'wide';
+const mtgIsWideLayout = (): boolean => document.documentElement.getAttribute('data-layout') === 'wide';
 
-const syncWideLayoutButton = () => {
-  const btn = $<HTMLButtonElement>('btn-layout-wide');
+const mtgSyncWideLayoutButton = () => {
+  const btn = mtgEl<HTMLButtonElement>('btn-layout-wide');
   if (!btn) return;
-  const wide = isWideLayout();
+  const wide = mtgIsWideLayout();
   btn.setAttribute('aria-pressed', String(wide));
   const label = wide ? 'Switch to standard layout' : 'Switch to wide studio layout';
   btn.title = label;
   btn.setAttribute('aria-label', label);
 };
 
-const applyWideLayout = (wide: boolean, persist = true) => {
+const mtgApplyWideLayout = (wide: boolean, persist = true) => {
   if (wide) {
     document.documentElement.setAttribute('data-layout', 'wide');
   } else {
@@ -572,18 +579,19 @@ const applyWideLayout = (wide: boolean, persist = true) => {
   }
   if (persist) {
     try {
-      localStorage.setItem(LAYOUT_KEY, wide ? 'wide' : 'standard');
+      localStorage.setItem(MTG_LAYOUT_KEY, wide ? 'wide' : 'standard');
+      localStorage.removeItem(MTG_LEGACY_LAYOUT_KEY);
     } catch {
       /* ignore */
     }
   }
-  syncWideLayoutButton();
-  requestAnimationFrame(() => chartsManager?.drawAll());
+  mtgSyncWideLayoutButton();
+  requestAnimationFrame(() => mtgChartsManager?.drawAll());
 };
 
-const initLayout = () => {
+const mtgInitLayout = () => {
   try {
-    const saved = localStorage.getItem(LAYOUT_KEY);
+    const saved = localStorage.getItem(MTG_LAYOUT_KEY) || localStorage.getItem(MTG_LEGACY_LAYOUT_KEY);
     if (saved === 'wide') {
       document.documentElement.setAttribute('data-layout', 'wide');
     } else if (saved === 'standard') {
@@ -592,93 +600,93 @@ const initLayout = () => {
   } catch {
     /* ignore */
   }
-  syncWideLayoutButton();
+  mtgSyncWideLayoutButton();
 };
 
-const bindThemePopover = () => {
-  const control = $('theme-control');
-  const trigger = $('btn-theme');
-  const popover = $('theme-popover');
-  const scale = $('theme-scale');
+const mtgBindThemePopover = () => {
+  const control = mtgEl('theme-control');
+  const trigger = mtgEl('btn-theme');
+  const popover = mtgEl('theme-popover');
+  const scale = mtgEl('theme-scale');
   if (!control || !trigger || !popover || !scale) return;
 
   trigger.addEventListener('click', (e) => {
     e.stopPropagation();
-    toggleThemePopover();
+    mtgToggleThemePopover();
   });
 
   trigger.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
       if (popover.hidden) {
         e.preventDefault();
-        setThemePopoverOpen(true, { focusActive: true });
+        mtgSetThemePopoverOpen(true, { focusActive: true });
       }
     }
   });
 
   const dots = Array.from(scale.querySelectorAll<HTMLButtonElement>('.theme-dot[data-theme-opt]'));
   dots.forEach((dot) => {
-    const lvl = Number(dot.dataset.themeOpt) as ThemeLevel;
+    const lvl = Number(dot.dataset.themeOpt) as MtgThemeLevel;
     dot.addEventListener('click', () => {
-      applyThemeLevel(lvl, true);
+      mtgApplyThemeLevel(lvl, true);
     });
-    dot.addEventListener('mouseenter', () => setThemePopoverLabel(lvl));
-    dot.addEventListener('focus', () => setThemePopoverLabel(lvl));
+    dot.addEventListener('mouseenter', () => mtgSetThemePopoverLabel(lvl));
+    dot.addEventListener('focus', () => mtgSetThemePopoverLabel(lvl));
   });
 
-  scale.addEventListener('mouseleave', () => setThemePopoverLabel(getActiveThemeLevel()));
+  scale.addEventListener('mouseleave', () => mtgSetThemePopoverLabel(mtgGetActiveThemeLevel()));
 
   scale.addEventListener('keydown', (e) => {
-    const cur = getActiveThemeLevel();
-    let next: ThemeLevel | null = null;
+    const cur = mtgGetActiveThemeLevel();
+    let next: MtgThemeLevel | null = null;
     if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
-      next = (cur === 5 ? 1 : cur + 1) as ThemeLevel;
+      next = (cur === 5 ? 1 : cur + 1) as MtgThemeLevel;
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
-      next = (cur === 1 ? 5 : cur - 1) as ThemeLevel;
+      next = (cur === 1 ? 5 : cur - 1) as MtgThemeLevel;
     } else if (e.key === 'Home') {
       next = 1;
     } else if (e.key === 'End') {
       next = 5;
     } else if (e.key >= '1' && e.key <= '5') {
-      next = Number(e.key) as ThemeLevel;
+      next = Number(e.key) as MtgThemeLevel;
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      setThemePopoverOpen(false, { returnFocus: true });
+      mtgSetThemePopoverOpen(false, { returnFocus: true });
       return;
     }
     if (next !== null) {
       e.preventDefault();
-      applyThemeLevel(next, true);
+      mtgApplyThemeLevel(next, true);
       scale.querySelector<HTMLButtonElement>(`.theme-dot[data-theme-opt="${next}"]`)?.focus();
     }
   });
 
   document.addEventListener('click', (e) => {
     if (!popover.hidden && e.target instanceof Node && !control.contains(e.target)) {
-      setThemePopoverOpen(false);
+      mtgSetThemePopoverOpen(false);
     }
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !popover.hidden) {
-      setThemePopoverOpen(false, { returnFocus: true });
+      mtgSetThemePopoverOpen(false, { returnFocus: true });
     }
   });
 };
 
 // ---------- toast notifications ----------
 
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
-const showToast = (
+let mtgToastTimer: ReturnType<typeof setTimeout> | undefined;
+const mtgShowToast = (
   message: string,
   options?: { actionLabel?: string; onAction?: () => void }
 ) => {
-  const toast = $('toast');
+  const toast = mtgEl('toast');
   if (!toast) return;
 
-  clearTimeout(toastTimer);
+  clearTimeout(mtgToastTimer);
   const hasAction = Boolean(options?.actionLabel && options?.onAction);
-  toast.innerHTML = `<span class="toast-msg">${escapeHtml(message)}</span>`;
+  toast.innerHTML = `<span class="toast-msg">${mtgEscapeHtml(message)}</span>`;
   toast.classList.toggle('has-action', hasAction);
 
   if (hasAction && options?.actionLabel && options?.onAction) {
@@ -687,7 +695,7 @@ const showToast = (
     btn.className = 'toast-action';
     btn.textContent = options.actionLabel;
     btn.addEventListener('click', () => {
-      clearTimeout(toastTimer);
+      clearTimeout(mtgToastTimer);
       toast.hidden = true;
       toast.classList.remove('has-action');
       options.onAction?.();
@@ -697,7 +705,7 @@ const showToast = (
 
   toast.hidden = false;
 
-  toastTimer = setTimeout(() => {
+  mtgToastTimer = setTimeout(() => {
     toast.hidden = true;
     toast.classList.remove('has-action');
   }, hasAction ? 5200 : 2800);
@@ -705,21 +713,21 @@ const showToast = (
 
 // ---------- form & slider sync ----------
 
-const currencySymbolCache = new Map<Country, string>();
+const mtgCurrencySymbolCache = new Map<Country, string>();
 
 const currencySymbol = (country: Country) => {
-  const cached = currencySymbolCache.get(country);
+  const cached = mtgCurrencySymbolCache.get(country);
   if (cached !== undefined) return cached;
-  const r = REGIONS[country];
+  const r = MTG_REGIONS[country];
   const part = new Intl.NumberFormat(r.locale, { style: 'currency', currency: r.currency })
     .formatToParts(0)
     .find((p) => p.type === 'currency');
   const sym = part?.value.replace(/[A-Z]/g, '') || '$';
-  currencySymbolCache.set(country, sym);
+  mtgCurrencySymbolCache.set(country, sym);
   return sym;
 };
 
-const setField = (el: HTMLInputElement | HTMLSelectElement, value: string, force = false) => {
+const mtgSetField = (el: HTMLInputElement | HTMLSelectElement, value: string, force = false) => {
   if ((force || document.activeElement !== el) && el.value !== value) el.value = value;
 };
 
@@ -730,26 +738,26 @@ const isCurrencyInput = (el: HTMLElement): boolean => el.dataset.format === 'cur
 const formatForControl = (el: HTMLInputElement | HTMLSelectElement, v: unknown): string => {
   if (typeof v !== 'number') return String(v ?? '');
   if (v === 0 && el.getAttribute('placeholder') === '0') return '';
-  return isCurrencyInput(el) ? formatCurrencyInput(v) : fmtNum(v);
+  return isCurrencyInput(el) ? mtgFormatCurrencyInput(v) : fmtNum(v);
 };
 
 const syncSlider = (el: HTMLInputElement | null, val: number, min: number, max: number, lockValue = false) => {
   if (!el) return;
   if (Number(el.min) !== min) el.min = String(min);
   if (Number(el.max) !== max) el.max = String(max);
-  const clamped = clamp(Number.isFinite(val) ? val : min, min, max);
+  const clamped = mtgClamp(Number.isFinite(val) ? val : min, min, max);
   if (!lockValue && document.activeElement !== el) {
     el.value = String(clamped);
   }
   const pct = max > min ? ((clamped - min) / (max - min)) * 100 : 0;
-  el.style.setProperty('--slider-pct', `${pct.toFixed(1)}%`);
+  el.style.setProperty('--mtg-slider-pct', `${pct.toFixed(1)}%`);
 };
 
 const syncDownPct = (force = false) => {
-  const pct = state.homePrice > 0 ? (state.downPayment / state.homePrice) * 100 : 0;
+  const pct = mtgState.homePrice > 0 ? (mtgState.downPayment / mtgState.homePrice) * 100 : 0;
   const rounded = Math.round(pct * 100) / 100;
-  setField($<HTMLInputElement>('in-down-pct'), fmtNum(rounded), force);
-  syncSlider($<HTMLInputElement>('slider-down-pct'), rounded, 5, 50);
+  mtgSetField(mtgEl<HTMLInputElement>('in-down-pct'), fmtNum(rounded), force);
+  syncSlider(mtgEl<HTMLInputElement>('slider-down-pct'), rounded, 5, 50);
 
   for (const pill of getDownPctPills()) {
     const pVal = parseFloat(pill.dataset.downPct || '0');
@@ -760,14 +768,14 @@ const syncDownPct = (force = false) => {
 const syncAmortPills = () => {
   for (const pill of getAmortPills()) {
     const yVal = parseInt(pill.dataset.amort || '0', 10);
-    pill.classList.toggle('active', state.amortizationYears === yVal);
+    pill.classList.toggle('active', mtgState.amortizationYears === yVal);
   }
 };
 
 const syncTermPills = () => {
   for (const pill of getTermPills()) {
     const tVal = parseInt(pill.dataset.term || '0', 10);
-    pill.classList.toggle('active', state.termYears === tVal);
+    pill.classList.toggle('active', mtgState.termYears === tVal);
   }
 };
 
@@ -783,7 +791,7 @@ const createAdditionalLumpRow = (extraIdx: number, symbol: string): HTMLDivEleme
       <label for="${amtId}">Lump sum</label>
     </div>
     <div class="input-wrap">
-      <span class="prefix" data-currency>${escapeHtml(symbol)}</span>
+      <span class="prefix" data-currency>${mtgEscapeHtml(symbol)}</span>
       <input id="${amtId}" data-lump-extra-amount="${extraIdx}" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
     </div>
   </div>
@@ -801,29 +809,29 @@ const createAdditionalLumpRow = (extraIdx: number, symbol: string): HTMLDivEleme
 
 /** Reconciles additional lump sum rows, adaptive One-time/Lump sum wording, and total summary. */
 const syncLumpSumUI = (force = false) => {
-  const container = $('lump-sums-container');
-  const listEl = $('lump-additional-list');
+  const container = mtgEl('lump-sums-container');
+  const listEl = mtgEl('lump-additional-list');
   if (!container || !listEl) return;
 
-  const extras = state.additionalLumpSums ?? [];
+  const extras = mtgState.additionalLumpSums ?? [];
   const isMulti = extras.length > 0;
-  const symbol = currencySymbol(state.country);
+  const symbol = currencySymbol(mtgState.country);
 
   container.classList.toggle('is-multi', isMulti);
 
-  const primaryAmtLabel = $('label-onetime-lump');
+  const primaryAmtLabel = mtgEl('label-onetime-lump');
   if (primaryAmtLabel) {
     const nextLabel = isMulti ? 'Lump sum' : 'One-time lump sum';
     if (primaryAmtLabel.textContent !== nextLabel) primaryAmtLabel.textContent = nextLabel;
   }
 
-  const primaryDateLabel = $('label-onetime-date');
+  const primaryDateLabel = mtgEl('label-onetime-date');
   if (primaryDateLabel) {
     const nextDateLabel = isMulti ? 'Date' : 'Lump sum date';
     if (primaryDateLabel.textContent !== nextDateLabel) primaryDateLabel.textContent = nextDateLabel;
   }
 
-  const primaryDateInput = $<HTMLInputElement>('in-onetime-date');
+  const primaryDateInput = mtgEl<HTMLInputElement>('in-onetime-date');
   if (primaryDateInput) {
     const nextAria = isMulti ? 'Lump sum 1 date' : 'One-time lump sum date';
     if (primaryDateInput.getAttribute('aria-label') !== nextAria) {
@@ -831,15 +839,15 @@ const syncLumpSumUI = (force = false) => {
     }
   }
 
-  const remove0Btn = $<HTMLButtonElement>('btn-lump-remove-0');
+  const remove0Btn = mtgEl<HTMLButtonElement>('btn-lump-remove-0');
   if (remove0Btn) remove0Btn.hidden = !isMulti;
 
-  const addBtn = $<HTMLButtonElement>('btn-lump-add');
+  const addBtn = mtgEl<HTMLButtonElement>('btn-lump-add');
   if (addBtn) {
-    const atMax = extras.length >= MAX_ADDITIONAL_LUMP_SUMS;
+    const atMax = extras.length >= MTG_MAX_ADDITIONAL_LUMP_SUMS;
     addBtn.disabled = atMax;
     addBtn.title = atMax
-      ? `Maximum of ${MAX_ADDITIONAL_LUMP_SUMS + 1} lump sums reached`
+      ? `Maximum of ${MTG_MAX_ADDITIONAL_LUMP_SUMS + 1} lump sums reached`
       : 'Add another lump sum';
   }
 
@@ -857,19 +865,19 @@ const syncLumpSumUI = (force = false) => {
     const symEl = row.querySelector<HTMLElement>('[data-currency]');
     if (symEl && symEl.textContent !== symbol) symEl.textContent = symbol;
     const amtEl = row.querySelector<HTMLInputElement>('[data-lump-extra-amount]');
-    if (amtEl) setField(amtEl, formatForControl(amtEl, entry.amount), force);
+    if (amtEl) mtgSetField(amtEl, formatForControl(amtEl, entry.amount), force);
     const dateEl = row.querySelector<HTMLInputElement>('[data-lump-extra-date]');
-    if (dateEl) setField(dateEl, entry.date, force);
+    if (dateEl) mtgSetField(dateEl, entry.date, force);
   }
 
-  const summaryEl = $('lump-sums-summary');
+  const summaryEl = mtgEl('lump-sums-summary');
   if (summaryEl) {
-    const activeLumps = collectOneTimeLumpSums(state);
+    const activeLumps = collectOneTimeLumpSums(mtgState);
     if (isMulti && activeLumps.length >= 2) {
-      const total = round2(activeLumps.reduce((s, e) => s + e.amount, 0));
+      const total = mtgRound2(activeLumps.reduce((s, e) => s + e.amount, 0));
       summaryEl.hidden = false;
-      summaryEl.innerHTML = `<span>${activeLumps.length} scheduled lump sums</span><strong>${escapeHtml(
-        formatMoney(total, state.country)
+      summaryEl.innerHTML = `<span>${activeLumps.length} scheduled lump sums</span><strong>${mtgEscapeHtml(
+        mtgFormatMoney(total, mtgState.country)
       )} total</strong>`;
     } else {
       summaryEl.hidden = true;
@@ -882,69 +890,69 @@ const syncLumpSumUI = (force = false) => {
 const syncForm = (force = false) => {
   for (const el of getFormKeyControls()) {
     const key = el.dataset.key as keyof MortgageInputs;
-    const v = state[key];
-    setField(el, formatForControl(el, v), force);
+    const v = mtgState[key];
+    mtgSetField(el, formatForControl(el, v), force);
   }
   syncLumpSumUI(force);
   syncDownPct(force);
   syncAmortPills();
   syncTermPills();
-  syncSlider($<HTMLInputElement>('slider-rate'), state.annualRate, 1, 12);
+  syncSlider(mtgEl<HTMLInputElement>('slider-rate'), mtgState.annualRate, 1, 12);
 };
 
 /** Automatically opens the Optional Housing Costs section when non-zero housing costs are present in state. */
 const syncCostsSectionOpen = () => {
   const hasCustomCosts =
-    state.propertyTaxYearly > 0 ||
-    state.homeInsuranceYearly > 0 ||
-    state.feesMonthly > 0 ||
-    (state.country === 'US' && state.mode === 'purchase' && state.pmiRate !== DEFAULT_INPUTS.pmiRate);
+    mtgState.propertyTaxYearly > 0 ||
+    mtgState.homeInsuranceYearly > 0 ||
+    mtgState.feesMonthly > 0 ||
+    (mtgState.country === 'US' && mtgState.mode === 'purchase' && mtgState.pmiRate !== MTG_DEFAULT_INPUTS.pmiRate);
   if (hasCustomCosts) {
-    const costsSection = $<HTMLDetailsElement>('costs-section');
+    const costsSection = mtgEl<HTMLDetailsElement>('costs-section');
     if (costsSection) costsSection.open = true;
   }
 };
 
 /** Shows/hides mode- and country-specific fields and localises labels. */
 const syncVisibility = () => {
-  const visKey = `${state.country}|${state.mode}|${state.frequency}|${state.extraMonthlyTiming}|${state.lumpSumTiming}`;
-  if (visKey === lastVisibilityKey) return;
-  lastVisibilityKey = visKey;
+  const visKey = `${mtgState.country}|${mtgState.mode}|${mtgState.frequency}|${mtgState.extraMonthlyTiming}|${mtgState.lumpSumTiming}`;
+  if (visKey === mtgLastVisibilityKey) return;
+  mtgLastVisibilityKey = visKey;
 
-  const region = REGIONS[state.country];
+  const region = MTG_REGIONS[mtgState.country];
   for (const el of getVisibilityEls()) {
-    const modeOk = !el.dataset.show || el.dataset.show === state.mode;
-    const countryOk = !el.dataset.showCountry || el.dataset.showCountry.split(',').includes(state.country);
+    const modeOk = !el.dataset.show || el.dataset.show === mtgState.mode;
+    const countryOk = !el.dataset.showCountry || el.dataset.showCountry.split(',').includes(mtgState.country);
     el.hidden = !(modeOk && countryOk);
   }
   for (const b of getSegButtons()) {
-    const active = b.dataset.mode === state.mode;
+    const active = b.dataset.mode === mtgState.mode;
     b.classList.toggle('active', active);
     b.setAttribute('aria-checked', String(active));
   }
   for (const b of getExtraTimingButtons()) {
-    const active = b.dataset.extraTiming === state.extraMonthlyTiming;
+    const active = b.dataset.extraTiming === mtgState.extraMonthlyTiming;
     b.classList.toggle('active', active);
     b.setAttribute('aria-checked', String(active));
   }
   for (const b of getLumpTimingButtons()) {
-    const active = b.dataset.lumpTiming === state.lumpSumTiming;
+    const active = b.dataset.lumpTiming === mtgState.lumpSumTiming;
     b.classList.toggle('active', active);
     b.setAttribute('aria-checked', String(active));
   }
-  const lumpHintEl = $('lump-sum-hint');
+  const lumpHintEl = mtgEl('lump-sum-hint');
   if (lumpHintEl) {
     const extraTimingCopy =
-      state.extraMonthlyTiming === 'start'
+      mtgState.extraMonthlyTiming === 'start'
         ? 'Extra monthly payments are applied at the beginning of each month (before interest accrues).'
         : 'Extra monthly payments are applied at the end of each month (with each payment).';
     const lumpTimingCopy =
-      state.lumpSumTiming === 'start'
+      mtgState.lumpSumTiming === 'start'
         ? 'The yearly lump sum is applied at the beginning of each loan year (starting on your first payment).'
         : 'The yearly lump sum is applied at the end of each loan year (on each loan anniversary).';
     lumpHintEl.textContent = `Extra payments go straight to principal. ${extraTimingCopy} ${lumpTimingCopy}`;
   }
-  const symbol = currencySymbol(state.country);
+  const symbol = currencySymbol(mtgState.country);
   for (const el of getCurrencyEls()) el.textContent = symbol;
   for (const el of getTaxLabelEls()) el.textContent = region.propertyTaxLabel;
   for (const el of getFeesLabelEls()) el.textContent = region.feesLabel;
@@ -953,24 +961,24 @@ const syncVisibility = () => {
   if (region.compounding === 'semi-annual') {
     hints.push('Canadian fixed rates compound semi-annually — applied automatically.');
   }
-  if (state.frequency.startsWith('accelerated')) {
+  if (mtgState.frequency.startsWith('accelerated')) {
     hints.push(
       'Accelerated = your monthly payment split in ' +
-        (state.frequency === 'accelerated-weekly' ? '4' : '2') +
+        (mtgState.frequency === 'accelerated-weekly' ? '4' : '2') +
         ', which adds roughly one extra monthly payment per year.'
     );
   }
-  $('compounding-hint').textContent = hints.join(' ');
+  mtgEl('compounding-hint').textContent = hints.join(' ');
 };
 
-const escapeHtml = (s: string) =>
+const mtgEscapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
 
-let milestoneHighlightTimer: ReturnType<typeof setTimeout> | undefined;
-let highlightedRow: HTMLElement | null = null;
+let mtgMilestoneHighlightTimer: ReturnType<typeof setTimeout> | undefined;
+let mtgHighlightedRow: HTMLElement | null = null;
 
 const setScheduleRovingRow = (targetRow: HTMLElement) => {
-  const tbody = $('schedule-body');
+  const tbody = mtgEl('schedule-body');
   if (!tbody) return;
   const prev = tbody.querySelector<HTMLElement>('tr[tabindex="0"]');
   if (prev && prev !== targetRow) prev.setAttribute('tabindex', '-1');
@@ -980,15 +988,15 @@ const setScheduleRovingRow = (targetRow: HTMLElement) => {
 const jumpToBalanceChart = (
   period: number,
   options: {
-    milestoneKey?: MilestoneData['key'];
+    milestoneKey?: MtgMilestoneData['key'];
     label?: string;
     announcement?: string;
   } = {}
 ) => {
-  if (!chartsManager || !lastAnalysis || !lastAnalysis.plan.rows.length || !Number.isFinite(period) || period < 1) {
+  if (!mtgChartsManager || !mtgLastAnalysis || !mtgLastAnalysis.plan.rows.length || !Number.isFinite(period) || period < 1) {
     return;
   }
-  const ok = chartsManager.highlightBalancePoint({
+  const ok = mtgChartsManager.highlightBalancePoint({
     period,
     milestoneKey: options.milestoneKey,
     label: options.label
@@ -1000,14 +1008,14 @@ const jumpToBalanceChart = (
 };
 
 const activateScheduleRow = (row: HTMLTableRowElement, explicitChip: HTMLElement | null) => {
-  if (!lastAnalysis || !lastAnalysis.plan.rows.length) return;
-  const c = lastAnalysis.inputs.country;
+  if (!mtgLastAnalysis || !mtgLastAnalysis.plan.rows.length) return;
+  const c = mtgLastAnalysis.inputs.country;
 
   if (explicitChip) {
     const chipPeriod = parseInt(explicitChip.dataset.period || '0', 10);
-    const chipKey = explicitChip.dataset.milestone as MilestoneData['key'] | undefined;
+    const chipKey = explicitChip.dataset.milestone as MtgMilestoneData['key'] | undefined;
     if (chipPeriod > 0) {
-      const ms = chipKey ? lastMilestones.find((m) => m.key === chipKey) : undefined;
+      const ms = chipKey ? mtgLastMilestones.find((m) => m.key === chipKey) : undefined;
       jumpToBalanceChart(chipPeriod, {
         milestoneKey: chipKey,
         announcement: ms
@@ -1021,9 +1029,9 @@ const activateScheduleRow = (row: HTMLTableRowElement, explicitChip: HTMLElement
   const period = parseInt(row.dataset.period || '0', 10);
   if (period < 1) return;
 
-  const milestoneKey = row.dataset.milestone as MilestoneData['key'] | undefined;
+  const milestoneKey = row.dataset.milestone as MtgMilestoneData['key'] | undefined;
   if (milestoneKey) {
-    const ms = lastMilestones.find((m) => m.key === milestoneKey);
+    const ms = mtgLastMilestones.find((m) => m.key === milestoneKey);
     jumpToBalanceChart(period, {
       milestoneKey,
       announcement: ms
@@ -1035,11 +1043,11 @@ const activateScheduleRow = (row: HTMLTableRowElement, explicitChip: HTMLElement
 
   const yearNum = parseInt(row.dataset.year || '0', 10);
   if (yearNum > 0) {
-    const yrObj = lastAnalysis.years.find((y) => y.year === yearNum);
+    const yrObj = mtgLastAnalysis.years.find((y) => y.year === yearNum);
     if (yrObj) {
       jumpToBalanceChart(period, {
         label: `Yr ${yrObj.year} (${yrObj.endDate.getFullYear()}) · ${formatCompactMoney(yrObj.endBalance, c)}`,
-        announcement: `Highlighted Year ${yrObj.year} (${yrObj.endDate.getFullYear()}, balance ${formatMoney(
+        announcement: `Highlighted Year ${yrObj.year} (${yrObj.endDate.getFullYear()}, balance ${mtgFormatMoney(
           yrObj.endBalance,
           c
         )}) on Balance over time chart.`
@@ -1048,12 +1056,12 @@ const activateScheduleRow = (row: HTMLTableRowElement, explicitChip: HTMLElement
     }
   }
 
-  const planRow = lastAnalysis.plan.rows[Math.min(lastAnalysis.plan.rows.length - 1, period - 1)];
+  const planRow = mtgLastAnalysis.plan.rows[Math.min(mtgLastAnalysis.plan.rows.length - 1, period - 1)];
   if (planRow) {
-    const dateStr = formatMonthYear(planRow.date, c);
+    const dateStr = mtgFormatMonthYear(planRow.date, c);
     jumpToBalanceChart(period, {
       label: `${dateStr} (#${planRow.n}) · ${formatCompactMoney(planRow.balance, c)}`,
-      announcement: `Highlighted payment #${planRow.n} (${dateStr}, balance ${formatMoney(
+      announcement: `Highlighted payment #${planRow.n} (${dateStr}, balance ${mtgFormatMoney(
         planRow.balance,
         c
       )}) on Balance over time chart.`
@@ -1066,41 +1074,41 @@ const scrollToMilestone = (targetYear: number, targetMonth: number) => {
   if (details && !details.open) {
     details.open = true;
   }
-  if (scheduleDirty && lastAnalysis) {
-    renderScheduleRows(lastAnalysis, lastMilestones);
-    scheduleDirty = false;
+  if (mtgScheduleDirty && mtgLastAnalysis) {
+    renderScheduleRows(mtgLastAnalysis, mtgLastMilestones);
+    mtgScheduleDirty = false;
   }
 
-  const isMonthly = scheduleView === 'monthly';
+  const isMonthly = mtgScheduleView === 'monthly';
   const targetRow = isMonthly
     ? document.getElementById(`schedule-row-month-${targetMonth}`)
     : document.getElementById(`schedule-row-year-${targetYear}`);
 
   if (targetRow) {
     setScheduleRovingRow(targetRow);
-    clearTimeout(milestoneHighlightTimer);
-    if (highlightedRow && highlightedRow !== targetRow) {
-      highlightedRow.classList.remove('milestone-row-highlight');
+    clearTimeout(mtgMilestoneHighlightTimer);
+    if (mtgHighlightedRow && mtgHighlightedRow !== targetRow) {
+      mtgHighlightedRow.classList.remove('milestone-row-highlight');
     }
     targetRow.scrollIntoView({
-      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      behavior: mtgPrefersReducedMotion() ? 'auto' : 'smooth',
       block: 'center'
     });
     targetRow.classList.remove('milestone-row-highlight');
     void targetRow.offsetWidth; // Force DOM reflow to re-trigger CSS pulse
     targetRow.classList.add('milestone-row-highlight');
-    highlightedRow = targetRow;
-    milestoneHighlightTimer = setTimeout(() => {
+    mtgHighlightedRow = targetRow;
+    mtgMilestoneHighlightTimer = setTimeout(() => {
       targetRow.classList.remove('milestone-row-highlight');
-      if (highlightedRow === targetRow) highlightedRow = null;
+      if (mtgHighlightedRow === targetRow) mtgHighlightedRow = null;
     }, 2400);
   }
 };
 
-const renderMilestonesShowcase = (milestones: MilestoneData[]) => {
-  const container = $('milestones-showcase');
-  const wrap = $('milestones-showcase-wrap');
-  const countEl = $('milestones-count');
+const renderMilestonesShowcase = (milestones: MtgMilestoneData[]) => {
+  const container = mtgEl('milestones-showcase');
+  const wrap = mtgEl('milestones-showcase-wrap');
+  const countEl = mtgEl('milestones-count');
   if (!container || !wrap) return;
 
   if (milestones.length === 0) {
@@ -1111,9 +1119,9 @@ const renderMilestonesShowcase = (milestones: MilestoneData[]) => {
   if (countEl) {
     countEl.textContent = `${milestones.length} Landmark${milestones.length === 1 ? '' : 's'}`;
   }
-  container.style.setProperty('--milestone-cols', String(Math.max(1, milestones.length)));
+  container.style.setProperty('--mtg-milestone-cols', String(Math.max(1, milestones.length)));
   container.dataset.cols = String(milestones.length);
-  const isMonthly = scheduleView === 'monthly';
+  const isMonthly = mtgScheduleView === 'monthly';
 
   container.innerHTML = milestones
     .map(
@@ -1122,22 +1130,22 @@ const renderMilestonesShowcase = (milestones: MilestoneData[]) => {
       <div class="milestone-card-top">
         <span class="milestone-tag ${m.pillClass}">
           <span class="milestone-tag-glyph" aria-hidden="true">${m.icon}</span>
-          <span class="milestone-tag-label">${escapeHtml(m.title)}</span>
+          <span class="milestone-tag-label">${mtgEscapeHtml(m.title)}</span>
         </span>
         <span class="milestone-card-target">${isMonthly ? `#${m.monthIndex}` : `Yr ${m.year}`}</span>
       </div>
-      <div class="milestone-card-date">${escapeHtml(m.dateStr)}</div>
+      <div class="milestone-card-date">${mtgEscapeHtml(m.dateStr)}</div>
       <div class="milestone-card-metric">
-        <span class="metric-main">${escapeHtml(m.mainMetric)}</span>
-        <span class="metric-sub">${escapeHtml(m.subMetric)}</span>
+        <span class="metric-main">${mtgEscapeHtml(m.mainMetric)}</span>
+        <span class="metric-sub">${mtgEscapeHtml(m.subMetric)}</span>
       </div>
-      <div class="milestone-card-desc" title="${escapeHtml(m.descText)}">${escapeHtml(m.descText)}</div>
+      <div class="milestone-card-desc" title="${mtgEscapeHtml(m.descText)}">${mtgEscapeHtml(m.descText)}</div>
       <div class="milestone-card-foot">
-        <button type="button" class="milestone-foot-btn milestone-foot-schedule" data-milestone-action="schedule" aria-label="View ${escapeHtml(m.title)} (Year ${m.year}) in schedule">
+        <button type="button" class="milestone-foot-btn milestone-foot-schedule" data-milestone-action="schedule" aria-label="View ${mtgEscapeHtml(m.title)} (Year ${m.year}) in schedule">
           <span>Schedule</span>
           <span class="milestone-card-arrow" aria-hidden="true">↓</span>
         </button>
-        <button type="button" class="milestone-foot-btn milestone-foot-chart" data-milestone-action="chart" aria-label="Highlight ${escapeHtml(m.title)} (${escapeHtml(m.dateStr)}) on Balance over time chart">
+        <button type="button" class="milestone-foot-btn milestone-foot-chart" data-milestone-action="chart" aria-label="Highlight ${mtgEscapeHtml(m.title)} (${mtgEscapeHtml(m.dateStr)}) on Balance over time chart">
           <span>Chart</span>
           <span class="milestone-card-arrow milestone-card-arrow-up" aria-hidden="true">↑</span>
         </button>
@@ -1150,12 +1158,12 @@ const renderMilestonesShowcase = (milestones: MilestoneData[]) => {
 const syncHeroChips = (currentVal: number, baseVal: number, maxVal: number) => {
   const chips: Array<[string, number]> = [
     ['chip-base', baseVal],
-    ['chip-plus-10', Math.min(maxVal, round2(baseVal * 1.1))],
-    ['chip-plus-25', Math.min(maxVal, round2(baseVal * 1.25))],
+    ['chip-plus-10', Math.min(maxVal, mtgRound2(baseVal * 1.1))],
+    ['chip-plus-25', Math.min(maxVal, mtgRound2(baseVal * 1.25))],
     ['chip-double', maxVal]
   ];
   for (const [id, target] of chips) {
-    const el = $<HTMLButtonElement>(id);
+    const el = mtgEl<HTMLButtonElement>(id);
     if (el) {
       const active = baseVal > 0 && Math.abs(currentVal - target) < 0.05;
       el.classList.toggle('active', active);
@@ -1166,7 +1174,7 @@ const syncHeroChips = (currentVal: number, baseVal: number, maxVal: number) => {
 
 // ---------- Pin & Compare rendering ----------
 
-const setDeltaBadge = (
+const mtgSetDeltaBadge = (
   el: HTMLElement | null,
   text: string | null,
   tone: 'better' | 'worse' | 'neutral'
@@ -1185,11 +1193,11 @@ const setDeltaBadge = (
 };
 
 const renderPinnedComparison = (a: Analysis, hasLoan: boolean) => {
-  const pinBtn = $('btn-pin');
-  const pinText = $('btn-pin-text');
-  const pinnedBar = $('pinned-bar');
-  const heroDeltaRow = $('hero-delta-row');
-  const isPinned = Boolean(pinnedAnalysis && pinnedAnalysis.loanAmount > 0);
+  const pinBtn = mtgEl('btn-pin');
+  const pinText = mtgEl('btn-pin-text');
+  const pinnedBar = mtgEl('pinned-bar');
+  const heroDeltaRow = mtgEl('hero-delta-row');
+  const isPinned = Boolean(mtgPinnedAnalysis && mtgPinnedAnalysis.loanAmount > 0);
 
   if (pinBtn) {
     pinBtn.classList.toggle('is-pinned', isPinned);
@@ -1200,24 +1208,24 @@ const renderPinnedComparison = (a: Analysis, hasLoan: boolean) => {
     pinText.textContent = isPinned ? 'Pinned · Clear' : 'Pin to compare';
   }
 
-  if (!isPinned || !pinnedAnalysis || !hasLoan) {
+  if (!isPinned || !mtgPinnedAnalysis || !hasLoan) {
     if (pinnedBar) pinnedBar.hidden = true;
     if (heroDeltaRow) heroDeltaRow.hidden = true;
-    setDeltaBadge($('delta-payment'), null, 'neutral');
-    setDeltaBadge($('delta-housing'), null, 'neutral');
-    setDeltaBadge($('delta-loan'), null, 'neutral');
-    setDeltaBadge($('delta-interest'), null, 'neutral');
-    setDeltaBadge($('delta-payoff'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-payment'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-housing'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-loan'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-interest'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-payoff'), null, 'neutral');
     return;
   }
 
-  const p = pinnedAnalysis;
+  const p = mtgPinnedAnalysis;
   const c = a.inputs.country;
   const delta = compareAnalyses(a, p);
 
   if (pinnedBar) {
     pinnedBar.hidden = false;
-    const metaEl = $('pinned-bar-meta');
+    const metaEl = mtgEl('pinned-bar-meta');
     if (metaEl) {
       const countryPrefix = p.inputs.country !== c ? `${p.inputs.country} · ` : '';
       metaEl.textContent = `(${countryPrefix}${formatCompactMoney(p.loanAmount, p.inputs.country)} · ${p.inputs.annualRate}% · ${p.inputs.amortizationYears}y)`;
@@ -1225,6 +1233,7 @@ const renderPinnedComparison = (a: Analysis, hasLoan: boolean) => {
   }
 
   const samePlan =
+    delta.sameCurrency &&
     Math.abs(delta.monthlyPaymentDelta) < 0.5 &&
     Math.abs(delta.monthlyHousingDelta) < 0.5 &&
     Math.abs(delta.loanDelta) < 1 &&
@@ -1232,82 +1241,102 @@ const renderPinnedComparison = (a: Analysis, hasLoan: boolean) => {
     delta.monthsDelta === 0;
 
   if (heroDeltaRow) heroDeltaRow.hidden = false;
+  if (!delta.sameCurrency) {
+    mtgSetDeltaBadge(
+      mtgEl('delta-payment'),
+      `Different currency (${MTG_REGIONS[p.inputs.country].currency} vs ${MTG_REGIONS[c].currency})`,
+      'neutral'
+    );
+    mtgSetDeltaBadge(mtgEl('delta-housing'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-loan'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-interest'), null, 'neutral');
+    if (delta.monthsDelta !== 0) {
+      mtgSetDeltaBadge(
+        mtgEl('delta-payoff'),
+        `${mtgFormatDuration(Math.abs(delta.monthsDelta))} ${delta.monthsDelta < 0 ? 'sooner' : 'later'}`,
+        delta.monthsDelta < 0 ? 'better' : 'worse'
+      );
+    } else {
+      mtgSetDeltaBadge(mtgEl('delta-payoff'), null, 'neutral');
+    }
+    return;
+  }
   if (samePlan) {
-    setDeltaBadge($('delta-payment'), 'Matches Plan A — adjust any input to compare', 'neutral');
-    setDeltaBadge($('delta-housing'), null, 'neutral');
-    setDeltaBadge($('delta-loan'), null, 'neutral');
-    setDeltaBadge($('delta-interest'), null, 'neutral');
-    setDeltaBadge($('delta-payoff'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-payment'), 'Matches Plan A — adjust any input to compare', 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-housing'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-loan'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-interest'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-payoff'), null, 'neutral');
     return;
   }
 
   if (Math.abs(delta.monthlyPaymentDelta) >= 0.5) {
-    setDeltaBadge(
-      $('delta-payment'),
-      formatSignedMoney(delta.monthlyPaymentDelta, c, false, '/mo'),
+    mtgSetDeltaBadge(
+      mtgEl('delta-payment'),
+      mtgFormatSignedMoney(delta.monthlyPaymentDelta, c, false, '/mo'),
       delta.monthlyPaymentDelta < 0 ? 'better' : 'worse'
     );
   } else {
-    setDeltaBadge($('delta-payment'), 'Same payment/mo', 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-payment'), 'Same payment/mo', 'neutral');
   }
 
   if (delta.hasHousingCostDiff && Math.abs(delta.monthlyHousingDelta) >= 1) {
-    setDeltaBadge(
-      $('delta-housing'),
-      `${formatSignedMoney(delta.monthlyHousingDelta, c, false, '/mo')} all-in`,
+    mtgSetDeltaBadge(
+      mtgEl('delta-housing'),
+      `${mtgFormatSignedMoney(delta.monthlyHousingDelta, c, false, '/mo')} all-in`,
       delta.monthlyHousingDelta < 0 ? 'better' : 'worse'
     );
   } else {
-    setDeltaBadge($('delta-housing'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-housing'), null, 'neutral');
   }
 
   if (Math.abs(delta.loanDelta) >= 1) {
-    setDeltaBadge(
-      $('delta-loan'),
-      `${formatSignedMoney(delta.loanDelta, c)} vs. Plan A`,
+    mtgSetDeltaBadge(
+      mtgEl('delta-loan'),
+      `${mtgFormatSignedMoney(delta.loanDelta, c)} vs. Plan A`,
       delta.loanDelta < 0 ? 'better' : 'worse'
     );
   } else {
-    setDeltaBadge($('delta-loan'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-loan'), null, 'neutral');
   }
 
   if (Math.abs(delta.interestDelta) >= 1) {
-    setDeltaBadge(
-      $('delta-interest'),
-      `${formatSignedMoney(delta.interestDelta, c)} interest`,
+    mtgSetDeltaBadge(
+      mtgEl('delta-interest'),
+      `${mtgFormatSignedMoney(delta.interestDelta, c)} interest`,
       delta.interestDelta < 0 ? 'better' : 'worse'
     );
   } else {
-    setDeltaBadge($('delta-interest'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-interest'), null, 'neutral');
   }
 
   if (delta.monthsDelta !== 0) {
-    setDeltaBadge(
-      $('delta-payoff'),
-      `${formatDuration(Math.abs(delta.monthsDelta))} ${delta.monthsDelta < 0 ? 'sooner' : 'later'}`,
+    mtgSetDeltaBadge(
+      mtgEl('delta-payoff'),
+      `${mtgFormatDuration(Math.abs(delta.monthsDelta))} ${delta.monthsDelta < 0 ? 'sooner' : 'later'}`,
       delta.monthsDelta < 0 ? 'better' : 'worse'
     );
   } else {
-    setDeltaBadge($('delta-payoff'), null, 'neutral');
+    mtgSetDeltaBadge(mtgEl('delta-payoff'), null, 'neutral');
   }
 };
 
 // ---------- Renewal Rate Stress-Test rendering ----------
 
 const activeRenewalRate = (a: Analysis): number => {
-  if (renewalShockOffset !== null) {
-    return clamp(round2(a.inputs.annualRate + renewalShockOffset), 0, 30);
+  if (mtgRenewalShockOffset !== null) {
+    return mtgClamp(mtgRound2(a.inputs.annualRate + mtgRenewalShockOffset), 0, 30);
   }
-  return clamp(customRenewalRate ?? a.inputs.annualRate + 1, 0, 30);
+  return mtgClamp(mtgCustomRenewalRate ?? a.inputs.annualRate + 1, 0, 30);
 };
 
 const renderRenewalCard = (a: Analysis, hasLoan: boolean) => {
-  const card = $('renewal-card');
+  const card = mtgEl('renewal-card');
   if (!card) return;
 
   const rate = activeRenewalRate(a);
   const res = hasLoan ? computeRenewalStressTest(a, rate, 250) : null;
-  lastRenewalResult = res;
+  mtgLastRenewalResult = res;
 
   if (!res) {
     card.hidden = true;
@@ -1316,48 +1345,48 @@ const renderRenewalCard = (a: Analysis, hasLoan: boolean) => {
 
   card.hidden = false;
   const c = a.inputs.country;
-  const money = (x: number, cents = false) => formatMoney(x, c, cents);
-  const freqNoun = FREQUENCIES[a.inputs.frequency].noun;
+  const money = (x: number, cents = false) => mtgFormatMoney(x, c, cents);
+  const freqNoun = MTG_FREQUENCIES[a.inputs.frequency].noun;
 
-  $('renewal-title').textContent = `Year-${res.termYears} Renewal Stress-Test`;
-  $('renewal-meta').textContent = res.paidOffBeforeRenewal
+  mtgEl('renewal-title').textContent = `Year-${res.termYears} Renewal Stress-Test`;
+  mtgEl('renewal-meta').textContent = res.paidOffBeforeRenewal
     ? `Retired before Year ${res.termYears}`
-    : `${formatMonthYear(res.renewalDate, c)} · ${res.remainingAmortYears} yrs remaining`;
+    : `${mtgFormatMonthYear(res.renewalDate, c)} · ${res.remainingAmortYears} yrs remaining`;
 
   for (const pill of getRenewalShockPills()) {
     const shockVal = parseFloat(pill.dataset.shock || '0');
-    pill.classList.toggle('active', renewalShockOffset !== null && Math.abs(renewalShockOffset - shockVal) < 1e-6);
+    pill.classList.toggle('active', mtgRenewalShockOffset !== null && Math.abs(mtgRenewalShockOffset - shockVal) < 1e-6);
   }
 
-  const rateInput = $<HTMLInputElement>('in-renewal-rate');
+  const rateInput = mtgEl<HTMLInputElement>('in-renewal-rate');
   if (rateInput) {
-    setField(rateInput, fmtNum(res.renewalRate), false);
+    mtgSetField(rateInput, fmtNum(res.renewalRate), false);
   }
 
-  $('out-renewal-balance').textContent = money(res.planBalanceAtTerm);
-  $('out-renewal-rate-label').textContent = `At ${res.renewalRate.toFixed(2)}%`;
+  mtgEl('out-renewal-balance').textContent = money(res.planBalanceAtTerm);
+  mtgEl('out-renewal-rate-label').textContent = `At ${res.renewalRate.toFixed(2)}%`;
 
-  const deltaEl = $('out-renewal-delta');
+  const deltaEl = mtgEl('out-renewal-delta');
   deltaEl.classList.remove('delta-up', 'delta-down');
 
   if (res.paidOffBeforeRenewal) {
-    $('out-renewal-payment').textContent = money(0);
+    mtgEl('out-renewal-payment').textContent = money(0);
     deltaEl.textContent = 'Paid off!';
     deltaEl.classList.add('delta-down');
   } else {
-    $('out-renewal-payment').textContent =
+    mtgEl('out-renewal-payment').textContent =
       a.inputs.frequency === 'monthly'
         ? `${money(res.renewalPayment)}/mo`
         : `${money(res.renewalPayment)} ${freqNoun}`;
     if (Math.abs(res.monthlyDelta) < 1) {
       deltaEl.textContent = 'No change';
     } else {
-      deltaEl.textContent = formatSignedMoney(res.monthlyDelta, c, false, '/mo');
+      deltaEl.textContent = mtgFormatSignedMoney(res.monthlyDelta, c, false, '/mo');
       deltaEl.classList.add(res.monthlyDelta > 0 ? 'delta-up' : 'delta-down');
     }
   }
 
-  const cushionEl = $('out-renewal-cushion');
+  const cushionEl = mtgEl('out-renewal-cushion');
   if (cushionEl) {
     if (res.paidOffBeforeRenewal) {
       cushionEl.hidden = false;
@@ -1387,62 +1416,62 @@ const renderRenewalCard = (a: Analysis, hasLoan: boolean) => {
 // ---------- Reverse Goal-Seeker rendering ----------
 
 const syncGoalInputs = (a: Analysis) => {
-  const start = parseDate(a.inputs.startDate);
-  const targetDate = addMonthsClamped(start, Math.max(0, goalTargetMonths - 1));
-  const yearsVal = Math.round((goalTargetMonths / 12) * 10) / 10;
+  const start = mtgParseDate(a.inputs.startDate);
+  const targetDate = mtgAddMonthsClamped(start, Math.max(0, mtgGoalTargetMonths - 1));
+  const yearsVal = Math.round((mtgGoalTargetMonths / 12) * 10) / 10;
 
-  setField($<HTMLInputElement>('in-goal-years'), fmtNum(yearsVal), false);
-  const monthSel = $<HTMLSelectElement>('in-goal-month');
-  const yearIn = $<HTMLInputElement>('in-goal-year');
+  mtgSetField(mtgEl<HTMLInputElement>('in-goal-years'), fmtNum(yearsVal), false);
+  const monthSel = mtgEl<HTMLSelectElement>('in-goal-month');
+  const yearIn = mtgEl<HTMLInputElement>('in-goal-year');
   if (monthSel && document.activeElement !== monthSel) {
     monthSel.value = String(targetDate.getMonth());
   }
   if (yearIn) {
-    setField(yearIn, String(targetDate.getFullYear()), false);
+    mtgSetField(yearIn, String(targetDate.getFullYear()), false);
   }
 
   for (const pill of getGoalPresetPills()) {
     const py = parseInt(pill.dataset.goalYears || '0', 10);
-    pill.classList.toggle('active', Math.abs(goalTargetMonths - py * 12) <= 1);
+    pill.classList.toggle('active', Math.abs(mtgGoalTargetMonths - py * 12) <= 1);
   }
 };
 
-const renderGoalSeeker = (a: Analysis, hasLoan: boolean) => {
-  const card = $('goal-seeker-card');
-  const statCard = $('stat-payoff-card');
+const mtgRenderGoalSeeker = (a: Analysis, hasLoan: boolean) => {
+  const card = mtgEl('goal-seeker-card');
+  const statCard = mtgEl('stat-payoff-card');
   if (!card) return;
 
-  const visible = goalSeekerOpen && hasLoan;
+  const visible = mtgGoalSeekerOpen && hasLoan;
   card.hidden = !visible;
   if (statCard) {
     statCard.classList.toggle('is-open', visible);
     statCard.setAttribute('aria-expanded', String(visible));
   }
   if (!visible) {
-    lastGoalResult = null;
+    mtgLastGoalResult = null;
     return;
   }
 
   syncGoalInputs(a);
-  const res = solveExtraForTarget(a, goalTargetMonths);
-  lastGoalResult = res;
+  const res = solveExtraForTarget(a, mtgGoalTargetMonths);
+  mtgLastGoalResult = res;
 
-  const textEl = $('goal-result-text');
-  const applyBtn = $<HTMLButtonElement>('btn-goal-apply');
+  const textEl = mtgEl('goal-result-text');
+  const applyBtn = mtgEl<HTMLButtonElement>('btn-goal-apply');
   if (!res || !textEl || !applyBtn) return;
 
   const c = a.inputs.country;
-  const money = (x: number) => formatMoney(x, c);
-  const targetStr = formatMonthYear(res.projectedPayoffDate, c);
+  const money = (x: number) => mtgFormatMoney(x, c);
+  const targetStr = mtgFormatMonthYear(res.projectedPayoffDate, c);
   const capWarn = res.exceedsCap
     ? `<span class="goal-warn">⚠ Exceeds typical regional penalty-free annual prepayment limit — verify with your lender.</span>`
     : '';
 
   if (res.alreadyOnTrack && Math.abs(res.requiredExtraMonthly - a.inputs.extraMonthly) < 1) {
-    textEl.innerHTML = `You're already on track to be mortgage-free by <strong>${formatMonthYear(
+    textEl.innerHTML = `You're already on track to be mortgage-free by <strong>${mtgFormatMonthYear(
       a.plan.payoffDate,
       c
-    )}</strong> (${formatDuration(scheduleMonths(a.plan))}).`;
+    )}</strong> (${mtgFormatDuration(scheduleMonths(a.plan))}).`;
     applyBtn.disabled = true;
     applyBtn.textContent = 'Target met';
   } else if (res.alreadyMetWithoutExtra) {
@@ -1452,7 +1481,7 @@ const renderGoalSeeker = (a: Analysis, hasLoan: boolean) => {
     applyBtn.disabled = a.inputs.extraMonthly <= 0;
     applyBtn.textContent = `Set extra to ${money(0)}/mo`;
   } else if (res.alreadyOnTrack) {
-    textEl.innerHTML = `Your current plan finishes earlier (${formatMonthYear(
+    textEl.innerHTML = `Your current plan finishes earlier (${mtgFormatMonthYear(
       a.plan.payoffDate,
       c
     )}). To hit <strong>${targetStr}</strong>, you'd need <strong>${money(res.requiredExtraMonthly)}/mo</strong> extra.${capWarn}`;
@@ -1461,7 +1490,7 @@ const renderGoalSeeker = (a: Analysis, hasLoan: boolean) => {
   } else {
     const deltaPart =
       a.inputs.extraMonthly > 0
-        ? ` (${formatSignedMoney(res.deltaExtraMonthly, c)}/mo vs. current)`
+        ? ` (${mtgFormatSignedMoney(res.deltaExtraMonthly, c)}/mo vs. current)`
         : '';
     const savedPart =
       res.interestSavedVsCurrent >= 1
@@ -1477,16 +1506,16 @@ const renderGoalSeeker = (a: Analysis, hasLoan: boolean) => {
 
 // ---------- Schedule Table ----------
 
-const renderScheduleRows = (a: Analysis, milestones: MilestoneData[]) => {
+const renderScheduleRows = (a: Analysis, milestones: MtgMilestoneData[]) => {
   const inp = a.inputs;
   const c = inp.country;
-  const money = (x: number, cents = false) => formatMoney(x, c, cents);
+  const money = (x: number, cents = false) => mtgFormatMoney(x, c, cents);
   const { plan } = a;
-  const isMonthly = scheduleView === 'monthly';
+  const isMonthly = mtgScheduleView === 'monthly';
   const includeDay = plan.periodsPerYear > 12;
 
   // Pre-index milestones in O(M) so row lookups are O(1) instead of O(N * M)
-  const milestoneMap = new Map<number, MilestoneData[]>();
+  const milestoneMap = new Map<number, MtgMilestoneData[]>();
   for (const ms of milestones) {
     const idx = isMonthly ? ms.monthIndex : ms.year;
     let bucket = milestoneMap.get(idx);
@@ -1497,30 +1526,30 @@ const renderScheduleRows = (a: Analysis, milestones: MilestoneData[]) => {
     bucket.push(ms);
   }
 
-  const renderBadges = (matching: MilestoneData[] | undefined) =>
+  const renderBadges = (matching: MtgMilestoneData[] | undefined) =>
     matching
       ? matching
           .map(
             (ms) =>
-              `<span class="milestone-chip-link" data-milestone="${ms.key}" data-period="${ms.monthIndex}" title="Highlight ${escapeHtml(
+              `<span class="milestone-chip-link" data-milestone="${ms.key}" data-period="${ms.monthIndex}" title="Highlight ${mtgEscapeHtml(
                 ms.title
               )} on Balance chart">${ms.badgeDesktop}</span>`
           )
           .join('')
       : '';
-  const renderPips = (matching: MilestoneData[] | undefined) =>
+  const renderPips = (matching: MtgMilestoneData[] | undefined) =>
     matching
       ? matching
           .map(
             (ms) =>
-              `<span class="milestone-chip-link" data-milestone="${ms.key}" data-period="${ms.monthIndex}" title="Highlight ${escapeHtml(
+              `<span class="milestone-chip-link" data-milestone="${ms.key}" data-period="${ms.monthIndex}" title="Highlight ${mtgEscapeHtml(
                 ms.title
               )} on Balance chart">${ms.pipMobile}</span>`
           )
           .join('')
       : '';
 
-  $('schedule-body').innerHTML = isMonthly
+  mtgEl('schedule-body').innerHTML = isMonthly
     ? plan.rows
         .map((r, idx) => {
           const m = formatShortDate(r.date, c, includeDay);
@@ -1537,7 +1566,7 @@ const renderScheduleRows = (a: Analysis, milestones: MilestoneData[]) => {
             ? `Highlight ${primaryMilestone.title} on Balance chart`
             : `Highlight payment #${r.n} (${m} ${y}) on Balance chart`;
           const milestoneAttr = primaryMilestone ? ` data-milestone="${primaryMilestone.key}"` : '';
-          return `<tr class="${rowClass}" id="schedule-row-month-${r.n}" data-period="${r.n}"${milestoneAttr} tabindex="${idx === 0 ? '0' : '-1'}" title="${escapeHtml(rowTitle)}" aria-label="${escapeHtml(`${rowTitle}, balance ${money(r.balance, false)}`)}">
+          return `<tr class="${rowClass}" id="schedule-row-month-${r.n}" data-period="${r.n}"${milestoneAttr} tabindex="${idx === 0 ? '0' : '-1'}" title="${mtgEscapeHtml(rowTitle)}" aria-label="${mtgEscapeHtml(`${rowTitle}, balance ${money(r.balance, false)}`)}">
             <td class="col-num">${r.n}</td>
             <td class="col-date">${m} <span class="date-yr-full">${y}</span><span class="date-yr-short">'${y2}</span>${badges ? `<span class="milestone-badge-desktop">${badges}</span>` : ''}${pips ? `<span class="milestone-pip-mobile">${pips}</span>` : ''}</td>
             <td class="col-payment">${money(r.scheduled + r.extra, false)}</td>
@@ -1565,7 +1594,7 @@ const renderScheduleRows = (a: Analysis, milestones: MilestoneData[]) => {
             : `Highlight Year ${y.year} (${y.endDate.getFullYear()}) on Balance chart`;
           const milestoneAttr = primaryMilestone ? ` data-milestone="${primaryMilestone.key}"` : '';
 
-          return `<tr class="${rowClass}" id="schedule-row-year-${y.year}" data-period="${targetPeriod}" data-year="${y.year}"${milestoneAttr} tabindex="${idx === 0 ? '0' : '-1'}" title="${escapeHtml(rowTitle)}" aria-label="${escapeHtml(`${rowTitle}, balance ${money(y.endBalance)}`)}">
+          return `<tr class="${rowClass}" id="schedule-row-year-${y.year}" data-period="${targetPeriod}" data-year="${y.year}"${milestoneAttr} tabindex="${idx === 0 ? '0' : '-1'}" title="${mtgEscapeHtml(rowTitle)}" aria-label="${mtgEscapeHtml(`${rowTitle}, balance ${money(y.endBalance)}`)}">
             <td class="col-year">
               <span class="year-num">${y.year}</span>
               <span class="year-date muted"><span class="date-yr-full">${y.endDate.getFullYear()}</span><span class="date-yr-short">'${y2}</span></span>
@@ -1583,9 +1612,9 @@ const renderScheduleRows = (a: Analysis, milestones: MilestoneData[]) => {
 
 // ---------- Beginner-Friendly Interactive Guide ("Ideas to Play With") ----------
 
-const IDEA_EXTRA_STEP = 150;
-const IDEA_LUMP_AMOUNT = 10_000;
-const IDEA_RATE_CUT = 0.5;
+const MTG_IDEA_EXTRA_STEP = 150;
+const MTG_IDEA_LUMP_AMOUNT = 10_000;
+const MTG_IDEA_RATE_CUT = 0.5;
 
 type StarterIdeaId = 'extra' | 'biweekly' | 'lump' | 'rate';
 
@@ -1596,7 +1625,7 @@ type LumpUndoEntry =
   | { kind: 'additional'; amount: number; date: string; expectedAdditionalLen: number };
 type RateUndoEntry = { cut: number; resultRate: number };
 
-const ideaUndo: {
+const mtgIdeaUndo: {
   extra: ExtraUndoEntry[];
   biweekly: BiweeklyUndoEntry[];
   lump: LumpUndoEntry[];
@@ -1609,17 +1638,17 @@ const ideaUndo: {
 };
 
 const saveIdeaUndoStacks = () => {
-  if (hydratedFromUrl) return;
+  if (mtgHydratedFromUrl) return;
   try {
     const hasAny =
-      ideaUndo.extra.length > 0 ||
-      ideaUndo.biweekly.length > 0 ||
-      ideaUndo.lump.length > 0 ||
-      ideaUndo.rate.length > 0;
+      mtgIdeaUndo.extra.length > 0 ||
+      mtgIdeaUndo.biweekly.length > 0 ||
+      mtgIdeaUndo.lump.length > 0 ||
+      mtgIdeaUndo.rate.length > 0;
     if (hasAny) {
-      localStorage.setItem(IDEA_UNDO_KEY, JSON.stringify(ideaUndo));
+      localStorage.setItem(MTG_IDEA_UNDO_KEY, JSON.stringify(mtgIdeaUndo));
     } else {
-      localStorage.removeItem(IDEA_UNDO_KEY);
+      localStorage.removeItem(MTG_IDEA_UNDO_KEY);
     }
   } catch {
     /* storage unavailable */
@@ -1627,25 +1656,25 @@ const saveIdeaUndoStacks = () => {
 };
 
 const loadIdeaUndoStacks = () => {
-  if (hydratedFromUrl) return;
+  if (mtgHydratedFromUrl) return;
   try {
-    const raw = localStorage.getItem(IDEA_UNDO_KEY);
+    const raw = localStorage.getItem(MTG_IDEA_UNDO_KEY);
     if (!raw) return;
-    const parsed = JSON.parse(raw) as Partial<typeof ideaUndo> | null;
+    const parsed = JSON.parse(raw) as Partial<typeof mtgIdeaUndo> | null;
     if (!parsed || typeof parsed !== 'object') return;
     if (Array.isArray(parsed.extra)) {
-      ideaUndo.extra = parsed.extra.filter(
+      mtgIdeaUndo.extra = parsed.extra.filter(
         (e): e is ExtraUndoEntry =>
           Boolean(e) && typeof e.delta === 'number' && typeof e.resultExtra === 'number'
       );
     }
     if (Array.isArray(parsed.biweekly)) {
-      ideaUndo.biweekly = parsed.biweekly.filter(
-        (e): e is BiweeklyUndoEntry => Boolean(e) && typeof e.prevFrequency === 'string' && e.prevFrequency in FREQUENCIES
+      mtgIdeaUndo.biweekly = parsed.biweekly.filter(
+        (e): e is BiweeklyUndoEntry => Boolean(e) && typeof e.prevFrequency === 'string' && e.prevFrequency in MTG_FREQUENCIES
       );
     }
     if (Array.isArray(parsed.lump)) {
-      ideaUndo.lump = parsed.lump.filter((e): e is LumpUndoEntry => {
+      mtgIdeaUndo.lump = parsed.lump.filter((e): e is LumpUndoEntry => {
         if (!e || typeof e !== 'object') return false;
         if (e.kind === 'primary') {
           return (
@@ -1666,7 +1695,7 @@ const loadIdeaUndoStacks = () => {
       });
     }
     if (Array.isArray(parsed.rate)) {
-      ideaUndo.rate = parsed.rate.filter(
+      mtgIdeaUndo.rate = parsed.rate.filter(
         (e): e is RateUndoEntry => Boolean(e) && typeof e.cut === 'number' && typeof e.resultRate === 'number'
       );
     }
@@ -1676,28 +1705,28 @@ const loadIdeaUndoStacks = () => {
 };
 
 const clearIdeaUndoStacks = () => {
-  ideaUndo.extra.length = 0;
-  ideaUndo.biweekly.length = 0;
-  ideaUndo.lump.length = 0;
-  ideaUndo.rate.length = 0;
+  mtgIdeaUndo.extra.length = 0;
+  mtgIdeaUndo.biweekly.length = 0;
+  mtgIdeaUndo.lump.length = 0;
+  mtgIdeaUndo.rate.length = 0;
   saveIdeaUndoStacks();
 };
 
 const pruneIdeaUndoStacks = (inp: MortgageInputs) => {
   let changed = false;
-  const extraTop = ideaUndo.extra[ideaUndo.extra.length - 1];
+  const extraTop = mtgIdeaUndo.extra[mtgIdeaUndo.extra.length - 1];
   if (extraTop && (inp.extraMonthly <= 0 || Math.abs(inp.extraMonthly - extraTop.resultExtra) > 0.01)) {
-    ideaUndo.extra.length = 0;
+    mtgIdeaUndo.extra.length = 0;
     changed = true;
   }
 
-  if (ideaUndo.biweekly.length > 0 && inp.frequency !== 'accelerated-bi-weekly') {
-    ideaUndo.biweekly.length = 0;
+  if (mtgIdeaUndo.biweekly.length > 0 && inp.frequency !== 'accelerated-bi-weekly') {
+    mtgIdeaUndo.biweekly.length = 0;
     changed = true;
   }
 
-  while (ideaUndo.lump.length > 0) {
-    const top = ideaUndo.lump[ideaUndo.lump.length - 1]!;
+  while (mtgIdeaUndo.lump.length > 0) {
+    const top = mtgIdeaUndo.lump[mtgIdeaUndo.lump.length - 1]!;
     if (top.kind === 'additional') {
       const hasMatch =
         inp.additionalLumpSums.length === top.expectedAdditionalLen &&
@@ -1705,20 +1734,20 @@ const pruneIdeaUndoStacks = (inp: MortgageInputs) => {
           (entry) => Math.abs(entry.amount - top.amount) < 0.01 && entry.date === top.date
         );
       if (hasMatch) break;
-      ideaUndo.lump.pop();
+      mtgIdeaUndo.lump.pop();
       changed = true;
     } else {
       const primaryMatches =
         Math.abs(inp.oneTimeLumpSum - top.appliedAmount) < 0.01 && inp.oneTimeLumpSumDate === top.appliedDate;
       if (primaryMatches) break;
-      ideaUndo.lump.pop();
+      mtgIdeaUndo.lump.pop();
       changed = true;
     }
   }
 
-  const rateTop = ideaUndo.rate[ideaUndo.rate.length - 1];
+  const rateTop = mtgIdeaUndo.rate[mtgIdeaUndo.rate.length - 1];
   if (rateTop && Math.abs(inp.annualRate - rateTop.resultRate) > 0.001) {
-    ideaUndo.rate.length = 0;
+    mtgIdeaUndo.rate.length = 0;
     changed = true;
   }
 
@@ -1727,7 +1756,7 @@ const pruneIdeaUndoStacks = (inp: MortgageInputs) => {
 
 const syncStarterCardUndoState = (guide: HTMLElement, id: StarterIdeaId, count: number, isComplete: boolean) => {
   const card = guide.querySelector<HTMLElement>(`.starter-card[data-idea="${id}"]`);
-  const undoBtn = $<HTMLButtonElement>(`btn-idea-undo-${id}`);
+  const undoBtn = mtgEl<HTMLButtonElement>(`btn-idea-undo-${id}`);
   if (card) {
     card.classList.toggle('is-activated', count > 0);
     card.classList.toggle('is-complete', isComplete);
@@ -1749,28 +1778,28 @@ const syncStarterCardUndoState = (guide: HTMLElement, id: StarterIdeaId, count: 
 
 const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
   pruneIdeaUndoStacks(a.inputs);
-  const guide = $<HTMLDetailsElement>('starter-guide');
+  const guide = mtgEl<HTMLDetailsElement>('starter-guide');
   if (!guide || !guide.open) return;
 
   const inp = a.inputs;
   const c = inp.country;
   const sym = currencySymbol(c);
-  const money = (x: number) => formatMoney(x, c);
+  const money = (x: number) => mtgFormatMoney(x, c);
 
   const extraCardTitle = guide.querySelector<HTMLElement>('[data-idea="extra"] .starter-card-title');
   if (extraCardTitle) extraCardTitle.textContent = `The ${sym}5-a-day effect`;
 
-  const btnExtra = $<HTMLButtonElement>('btn-idea-extra');
-  const btnBiweekly = $<HTMLButtonElement>('btn-idea-biweekly');
-  const btnLump = $<HTMLButtonElement>('btn-idea-lump');
-  const btnRate = $<HTMLButtonElement>('btn-idea-rate');
-  const impExtra = $('idea-impact-extra');
-  const impBiweekly = $('idea-impact-biweekly');
-  const impLump = $('idea-impact-lump');
-  const impRate = $('idea-impact-rate');
-  const btnPinIdea = $<HTMLButtonElement>('btn-idea-pin');
+  const btnExtra = mtgEl<HTMLButtonElement>('btn-idea-extra');
+  const btnBiweekly = mtgEl<HTMLButtonElement>('btn-idea-biweekly');
+  const btnLump = mtgEl<HTMLButtonElement>('btn-idea-lump');
+  const btnRate = mtgEl<HTMLButtonElement>('btn-idea-rate');
+  const impExtra = mtgEl('idea-impact-extra');
+  const impBiweekly = mtgEl('idea-impact-biweekly');
+  const impLump = mtgEl('idea-impact-lump');
+  const impRate = mtgEl('idea-impact-rate');
+  const btnPinIdea = mtgEl<HTMLButtonElement>('btn-idea-pin');
   if (btnPinIdea) {
-    btnPinIdea.textContent = pinnedState ? 'Clear pinned Plan A' : 'Pin Plan A to compare side-by-side';
+    btnPinIdea.textContent = mtgPinnedState ? 'Clear pinned Plan A' : 'Pin Plan A to compare side-by-side';
   }
 
   if (!hasLoan) {
@@ -1792,7 +1821,7 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
   const baseSim = {
     principal: a.loanAmount,
     annualRate: inp.annualRate,
-    compounding: REGIONS[c].compounding,
+    compounding: MTG_REGIONS[c].compounding,
     years: inp.amortizationYears,
     frequency: inp.frequency,
     startDate: inp.startDate,
@@ -1803,29 +1832,39 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
     oneTimeLumpSum: inp.oneTimeLumpSum,
     oneTimeLumpSumDate: inp.oneTimeLumpSumDate,
     additionalLumpSums: inp.additionalLumpSums,
-    offsetBalance: REGIONS[c].supportsOffset ? inp.offsetBalance : 0,
+    offsetBalance: MTG_REGIONS[c].supportsOffset ? inp.offsetBalance : 0,
     paymentIncrease: a.paymentIncrease
   };
 
   const curMonths = scheduleMonths(a.plan);
   const formatImpact = (sim: ReturnType<typeof simulateScheduleSummary>): string => {
-    const savedInt = round2(Math.max(0, a.plan.totalInterest - sim.totalInterest));
+    const savedInt = mtgRound2(Math.max(0, a.plan.totalInterest - sim.totalInterest));
     const savedMos = Math.max(0, Math.round(curMonths - scheduleMonths(sim)));
-    if (savedInt >= 1 && savedMos > 0) return `Saves ${money(savedInt)} · ${formatDuration(savedMos)}`;
+    if (savedInt >= 1 && savedMos > 0) return `Saves ${money(savedInt)} · ${mtgFormatDuration(savedMos)}`;
     if (savedInt >= 1) return `Saves ${money(savedInt)}`;
-    if (savedMos > 0) return `${formatDuration(savedMos)} sooner`;
+    if (savedMos > 0) return `${mtgFormatDuration(savedMos)} sooner`;
     return '';
   };
 
   // 1. +$150/mo extra
   if (btnExtra && impExtra) {
-    const sim = simulateScheduleSummary({ ...baseSim, extraMonthly: inp.extraMonthly + IDEA_EXTRA_STEP });
+    const sim = simulateScheduleSummary({ ...baseSim, extraMonthly: inp.extraMonthly + MTG_IDEA_EXTRA_STEP });
     impExtra.textContent = formatImpact(sim);
-    btnExtra.textContent = `Try +${money(IDEA_EXTRA_STEP)}/mo`;
+    btnExtra.textContent = `Try +${money(MTG_IDEA_EXTRA_STEP)}/mo`;
     btnExtra.disabled = false;
     btnExtra.classList.remove('is-active');
-    syncStarterCardUndoState(guide, 'extra', ideaUndo.extra.length, false);
+    syncStarterCardUndoState(guide, 'extra', mtgIdeaUndo.extra.length, false);
   }
+
+  const scaledPaymentIncreaseFor = (patch: Partial<MortgageInputs>): number => {
+    if (!inp.paymentIncreaseEnabled || a.paymentIncrease <= 0) return 0;
+    const prelim = computeBasePayment({ ...inp, ...patch });
+    if (prelim.basePayment <= 0) return 0;
+    const scaledCustom = mtgRound2(
+      mtgClamp(prelim.basePayment * mtgPaymentIncreaseRatio, prelim.basePayment, prelim.maxPayment)
+    );
+    return mtgRound2(Math.max(0, scaledCustom - prelim.basePayment));
+  };
 
   // 2. Accelerated bi-weekly
   if (btnBiweekly && impBiweekly) {
@@ -1834,64 +1873,72 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
       btnBiweekly.textContent = '✓ Active';
       btnBiweekly.disabled = true;
       btnBiweekly.classList.add('is-active');
-      syncStarterCardUndoState(guide, 'biweekly', Math.max(1, ideaUndo.biweekly.length), true);
+      syncStarterCardUndoState(guide, 'biweekly', Math.max(1, mtgIdeaUndo.biweekly.length), true);
     } else {
-      const sim = simulateScheduleSummary({ ...baseSim, frequency: 'accelerated-bi-weekly' });
+      const sim = simulateScheduleSummary({
+        ...baseSim,
+        frequency: 'accelerated-bi-weekly',
+        paymentIncrease: scaledPaymentIncreaseFor({ frequency: 'accelerated-bi-weekly' })
+      });
       impBiweekly.textContent = formatImpact(sim);
       btnBiweekly.textContent = 'Try accel. bi-weekly';
       btnBiweekly.disabled = false;
       btnBiweekly.classList.remove('is-active');
-      syncStarterCardUndoState(guide, 'biweekly', ideaUndo.biweekly.length, false);
+      syncStarterCardUndoState(guide, 'biweekly', mtgIdeaUndo.biweekly.length, false);
     }
   }
 
   // 3. $10,000 lump sum (primary if empty, else appended via additionalLumpSums)
   if (btnLump && impLump) {
-    const canAddExtraLump = inp.oneTimeLumpSum <= 0 || inp.additionalLumpSums.length < MAX_ADDITIONAL_LUMP_SUMS;
+    const canAddExtraLump = inp.oneTimeLumpSum <= 0 || inp.additionalLumpSums.length < MTG_MAX_ADDITIONAL_LUMP_SUMS;
     if (!canAddExtraLump) {
       impLump.textContent = '';
       btnLump.textContent = 'Lump sum list full';
       btnLump.disabled = true;
       btnLump.classList.remove('is-active');
-      syncStarterCardUndoState(guide, 'lump', ideaUndo.lump.length, true);
+      syncStarterCardUndoState(guide, 'lump', mtgIdeaUndo.lump.length, true);
     } else {
       const sim =
         inp.oneTimeLumpSum <= 0
-          ? simulateScheduleSummary({ ...baseSim, oneTimeLumpSum: IDEA_LUMP_AMOUNT, oneTimeLumpSumDate: inp.startDate })
+          ? simulateScheduleSummary({ ...baseSim, oneTimeLumpSum: MTG_IDEA_LUMP_AMOUNT, oneTimeLumpSumDate: inp.startDate })
           : simulateScheduleSummary({
               ...baseSim,
-              additionalLumpSums: [...inp.additionalLumpSums, { amount: IDEA_LUMP_AMOUNT, date: inp.startDate }]
+              additionalLumpSums: [...inp.additionalLumpSums, { amount: MTG_IDEA_LUMP_AMOUNT, date: inp.startDate }]
             });
       impLump.textContent = formatImpact(sim);
       btnLump.textContent =
         inp.oneTimeLumpSum <= 0
-          ? `Try ${money(IDEA_LUMP_AMOUNT)} lump sum`
-          : ideaUndo.lump.length > 0
-            ? `+${money(IDEA_LUMP_AMOUNT)} more`
-            : `Add ${money(IDEA_LUMP_AMOUNT)} lump sum`;
+          ? `Try ${money(MTG_IDEA_LUMP_AMOUNT)} lump sum`
+          : mtgIdeaUndo.lump.length > 0
+            ? `+${money(MTG_IDEA_LUMP_AMOUNT)} more`
+            : `Add ${money(MTG_IDEA_LUMP_AMOUNT)} lump sum`;
       btnLump.disabled = false;
       btnLump.classList.remove('is-active');
-      syncStarterCardUndoState(guide, 'lump', ideaUndo.lump.length, false);
+      syncStarterCardUndoState(guide, 'lump', mtgIdeaUndo.lump.length, false);
     }
   }
 
   // 4. -0.50% rate
   if (btnRate && impRate) {
-    if (inp.annualRate <= 0.05) {
+    if (inp.annualRate <= 0.0001) {
       impRate.textContent = 'Already at 0%';
       btnRate.textContent = 'Rate at minimum';
       btnRate.disabled = true;
       btnRate.classList.remove('is-active');
-      syncStarterCardUndoState(guide, 'rate', ideaUndo.rate.length, true);
+      syncStarterCardUndoState(guide, 'rate', mtgIdeaUndo.rate.length, true);
     } else {
-      const cut = Math.min(IDEA_RATE_CUT, round2(inp.annualRate));
-      const nextRate = round2(Math.max(0, inp.annualRate - cut));
-      const sim = simulateScheduleSummary({ ...baseSim, annualRate: nextRate });
+      const cut = Math.min(MTG_IDEA_RATE_CUT, mtgRound2(inp.annualRate));
+      const nextRate = mtgRound2(Math.max(0, inp.annualRate - cut));
+      const sim = simulateScheduleSummary({
+        ...baseSim,
+        annualRate: nextRate,
+        paymentIncrease: scaledPaymentIncreaseFor({ annualRate: nextRate })
+      });
       impRate.textContent = formatImpact(sim);
       btnRate.textContent = `Try −${cut.toFixed(2)}% rate`;
       btnRate.disabled = false;
       btnRate.classList.remove('is-active');
-      syncStarterCardUndoState(guide, 'rate', ideaUndo.rate.length, false);
+      syncStarterCardUndoState(guide, 'rate', mtgIdeaUndo.rate.length, false);
     }
   }
 };
@@ -1899,8 +1946,8 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
 // ---------- Screen-reader summary announcer ----------
 
 const scheduleSrAnnouncement = (a: Analysis, hasLoan: boolean) => {
-  clearTimeout(srAnnounceTimer);
-  srAnnounceTimer = setTimeout(() => {
+  clearTimeout(mtgSrAnnounceTimer);
+  mtgSrAnnounceTimer = setTimeout(() => {
     const el = document.getElementById('sr-summary');
     if (!el) return;
     const c = a.inputs.country;
@@ -1908,24 +1955,24 @@ const scheduleSrAnnouncement = (a: Analysis, hasLoan: boolean) => {
       el.textContent = 'Enter a loan amount to calculate your mortgage.';
       return;
     }
-    const freqNoun = FREQUENCIES[a.inputs.frequency].noun;
-    el.textContent = `Mortgage payment ${formatMoney(a.plan.regularPayment, c, true)} ${freqNoun}. Total interest ${formatMoney(
+    const freqNoun = MTG_FREQUENCIES[a.inputs.frequency].noun;
+    el.textContent = `Mortgage payment ${mtgFormatMoney(a.plan.regularPayment, c, true)} ${freqNoun}. Total interest ${mtgFormatMoney(
       a.plan.totalInterest,
       c
-    )}. Mortgage-free ${formatMonthYear(a.plan.payoffDate, c)}.`;
+    )}. Mortgage-free ${mtgFormatMonthYear(a.plan.payoffDate, c)}.`;
   }, 400);
 };
 
 // ---------- rendering ----------
 
-const render = (forceInputs = false) => {
+const mtgRender = (forceInputs = false) => {
   syncVisibility();
   syncLumpSumUI(forceInputs);
-  const a = analyzeMortgage(state);
-  lastAnalysis = a;
+  const a = analyzeMortgage(mtgState);
+  mtgLastAnalysis = a;
   const inp = a.inputs;
   const c = inp.country;
-  const money = (x: number, cents = false) => formatMoney(x, c, cents);
+  const money = (x: number, cents = false) => mtgFormatMoney(x, c, cents);
   const { plan } = a;
 
   const hasLoan = a.loanAmount > 0 && plan.numPayments > 0;
@@ -1935,13 +1982,13 @@ const render = (forceInputs = false) => {
     2000,
     Math.ceil(Math.max(a.monthlyEquivalent * 1.25, inp.extraMonthly * 1.5) / 500) * 500
   );
-  const extraSliderMax = isDraggingExtraSlider ? frozenExtraSliderMax : computedExtraMax;
-  syncSlider($<HTMLInputElement>('slider-extra'), inp.extraMonthly, 0, extraSliderMax, isDraggingExtraSlider);
-  syncSlider($<HTMLInputElement>('slider-rate'), inp.annualRate, 1, 12);
+  const extraSliderMax = mtgIsDraggingExtraSlider ? mtgFrozenExtraSliderMax : computedExtraMax;
+  syncSlider(mtgEl<HTMLInputElement>('slider-extra'), inp.extraMonthly, 0, extraSliderMax, mtgIsDraggingExtraSlider);
+  syncSlider(mtgEl<HTMLInputElement>('slider-rate'), inp.annualRate, 1, 12);
   syncTermPills();
 
   // LTV / LVR Badge
-  const ltvBadge = $('ltv-badge');
+  const ltvBadge = mtgEl('ltv-badge');
   if (ltvBadge) {
     if (inp.mode === 'purchase' && inp.homePrice > 0) {
       const ltv = ((inp.homePrice - inp.downPayment) / inp.homePrice) * 100;
@@ -1962,20 +2009,20 @@ const render = (forceInputs = false) => {
 
   // Hero
   const enabled = Boolean(inp.paymentIncreaseEnabled);
-  const toggleEl = $<HTMLInputElement>('toggle-payment-increase');
+  const toggleEl = mtgEl<HTMLInputElement>('toggle-payment-increase');
   if (toggleEl) {
     if (toggleEl.checked !== enabled) toggleEl.checked = enabled;
     toggleEl.disabled = !hasLoan;
     toggleEl.setAttribute('aria-checked', String(enabled));
   }
 
-  const staticDisplay = $('hero-display-static');
-  const inputWrap = $('hero-input-wrap');
-  const increaseBar = $('hero-increase-bar');
-  const outFreq = $('out-frequency');
-  const outFreqEditable = $('out-frequency-editable');
+  const staticDisplay = mtgEl('hero-display-static');
+  const inputWrap = mtgEl('hero-input-wrap');
+  const increaseBar = mtgEl('hero-increase-bar');
+  const outFreq = mtgEl('out-frequency');
+  const outFreqEditable = mtgEl('out-frequency-editable');
 
-  const freqNoun = FREQUENCIES[inp.frequency].noun;
+  const freqNoun = MTG_FREQUENCIES[inp.frequency].noun;
   if (outFreq) outFreq.textContent = freqNoun;
   if (outFreqEditable) outFreqEditable.textContent = freqNoun;
 
@@ -1985,22 +2032,22 @@ const render = (forceInputs = false) => {
   if (increaseBar) increaseBar.hidden = !showEditable;
 
   if (hasLoan) {
-    $('out-payment').textContent = money(plan.regularPayment, true);
+    mtgEl('out-payment').textContent = money(plan.regularPayment, true);
     if (showEditable) {
-      const customInput = $<HTMLInputElement>('in-payment-increase');
+      const customInput = mtgEl<HTMLInputElement>('in-payment-increase');
       const currentVal =
         inp.customPayment && inp.customPayment >= a.basePayment
-          ? round2(clamp(inp.customPayment, a.basePayment, a.maxPayment))
+          ? mtgRound2(mtgClamp(inp.customPayment, a.basePayment, a.maxPayment))
           : a.basePayment;
       if (customInput) {
-        setField(customInput, formatCurrencyInput(currentVal, 2), forceInputs);
+        mtgSetField(customInput, mtgFormatCurrencyInput(currentVal, 2), forceInputs);
       }
-      $('hero-min-payment').textContent = money(a.basePayment, true);
-      $('hero-max-payment').textContent = money(a.maxPayment, true);
+      mtgEl('hero-min-payment').textContent = money(a.basePayment, true);
+      mtgEl('hero-max-payment').textContent = money(a.maxPayment, true);
       syncHeroChips(currentVal, a.basePayment, a.maxPayment);
     }
   } else {
-    $('out-payment').textContent = money(0);
+    mtgEl('out-payment').textContent = money(0);
   }
 
   const sub: string[] = [];
@@ -2023,14 +2070,14 @@ const render = (forceInputs = false) => {
     const lumpSuffix = inp.additionalLumpSums.length > 0 ? 'lump sum' : 'one-time';
     sub.push(`plus ${money(activeLumps[0]!.amount)} ${lumpSuffix}`);
   } else if (hasLoan && activeLumps.length > 1) {
-    const totalLump = round2(activeLumps.reduce((s, e) => s + e.amount, 0));
+    const totalLump = mtgRound2(activeLumps.reduce((s, e) => s + e.amount, 0));
     sub.push(`plus ${money(totalLump)} in ${activeLumps.length} lump sums`);
   }
-  if (hasLoan && REGIONS[c].supportsOffset && inp.offsetBalance > 0) {
+  if (hasLoan && MTG_REGIONS[c].supportsOffset && inp.offsetBalance > 0) {
     sub.push(`${money(inp.offsetBalance)} offset`);
   }
   if (!hasLoan) sub.push('Enter a loan amount to see your payment.');
-  const heroSubEl = $('out-hero-sub');
+  const heroSubEl = mtgEl('out-hero-sub');
   heroSubEl.textContent = sub.join(' · ');
 
   // Print statement parameters summary (visible in @media print)
@@ -2050,10 +2097,10 @@ const render = (forceInputs = false) => {
       metaParts.push(`Balance: ${money(inp.currentBalance)}`);
     }
     metaParts.push(
-      `Rate: ${inp.annualRate}% (${REGIONS[c].compounding})`,
+      `Rate: ${inp.annualRate}% (${MTG_REGIONS[c].compounding})`,
       `Amortization: ${inp.amortizationYears} yrs`,
       ...(inp.termYears > 0 ? [`Term: ${inp.termYears} yrs`] : []),
-      `Frequency: ${FREQUENCIES[inp.frequency].label}`,
+      `Frequency: ${MTG_FREQUENCIES[inp.frequency].label}`,
       `Start: ${inp.startDate}`
     );
     if (inp.extraMonthly > 0) {
@@ -2075,15 +2122,15 @@ const render = (forceInputs = false) => {
         `Lump sums: ${activeLumps.map((e) => `${money(e.amount)}${e.date ? ` (${e.date})` : ''}`).join(', ')}`
       );
     }
-    if (REGIONS[c].supportsOffset && inp.offsetBalance > 0) {
+    if (MTG_REGIONS[c].supportsOffset && inp.offsetBalance > 0) {
       metaParts.push(`Offset balance: ${money(inp.offsetBalance)}`);
     }
     printMetaEl.textContent = metaParts.join(' · ');
   }
 
   // Stats
-  $('out-loan').textContent = money(a.loanAmount);
-  const loanSub = $('out-loan-sub');
+  mtgEl('out-loan').textContent = money(a.loanAmount);
+  const loanSub = mtgEl('out-loan-sub');
   if (loanSub) {
     if (inp.mode === 'purchase') {
       const baseLtv = inp.homePrice > 0 ? (((inp.homePrice - inp.downPayment) / inp.homePrice) * 100).toFixed(0) : '0';
@@ -2096,37 +2143,37 @@ const render = (forceInputs = false) => {
     }
   }
 
-  $('out-interest').textContent = money(plan.totalInterest);
-  const intSub = $('out-interest-sub');
+  mtgEl('out-interest').textContent = money(plan.totalInterest);
+  const intSub = mtgEl('out-interest-sub');
   if (intSub) {
     const intPct = a.loanAmount > 0 ? Math.round((plan.totalInterest / a.loanAmount) * 100) : 0;
     intSub.textContent = `${intPct}% of loan balance`;
   }
 
-  $('out-payoff').textContent = formatMonthYear(plan.payoffDate, c);
-  $('out-payoff-time').textContent = hasLoan ? `in ${formatDuration((plan.numPayments * 12) / plan.periodsPerYear)}` : '';
+  mtgEl('out-payoff').textContent = mtgFormatMonthYear(plan.payoffDate, c);
+  mtgEl('out-payoff-time').textContent = hasLoan ? `in ${mtgFormatDuration((plan.numPayments * 12) / plan.periodsPerYear)}` : '';
 
   // Pin & Compare inline deltas
   renderPinnedComparison(a, hasLoan);
 
   // Reverse Goal-Seeker
-  renderGoalSeeker(a, hasLoan);
+  mtgRenderGoalSeeker(a, hasLoan);
 
   // Beginner-Friendly Interactive Guide ("Ideas to Play With")
   renderStarterGuide(a, hasLoan);
 
   // Savings + Guaranteed Equivalent Return
-  const savingsCard = $('savings-card');
+  const savingsCard = mtgEl('savings-card');
   const showSavings = hasLoan && a.hasStrategy && (a.interestSaved >= 1 || a.monthsSaved > 0);
   savingsCard.hidden = !showSavings;
   if (showSavings) {
-    $('out-savings-title').textContent =
+    mtgEl('out-savings-title').textContent =
       a.interestSaved >= 1
         ? `You'll save ${money(a.interestSaved)} in interest` +
-          (a.monthsSaved > 0 ? ` and be mortgage-free ${formatDuration(a.monthsSaved)} sooner.` : '.')
-        : `You'll be mortgage-free ${formatDuration(a.monthsSaved)} sooner.`;
+          (a.monthsSaved > 0 ? ` and be mortgage-free ${mtgFormatDuration(a.monthsSaved)} sooner.` : '.')
+        : `You'll be mortgage-free ${mtgFormatDuration(a.monthsSaved)} sooner.`;
 
-    const returnEl = $('out-savings-return');
+    const returnEl = mtgEl('out-savings-return');
     if (returnEl) {
       if (a.effectiveAnnualRate > 0) {
         const preTax = equivalentPreTaxRange(a.effectiveAnnualRate);
@@ -2143,13 +2190,13 @@ const render = (forceInputs = false) => {
   }
 
   // Notes (including actionable LTV cliff nudges)
-  lastNoteActions = a.notes.map((n) => n.action);
-  $('notes').innerHTML = a.notes
+  mtgLastNoteActions = a.notes.map((n) => n.action);
+  mtgEl('notes').innerHTML = a.notes
     .map(
       (n, idx) =>
-        `<li class="note ${n.level}"><span class="note-text">${escapeHtml(n.text)}</span>${
+        `<li class="note ${n.level}"><span class="note-text">${mtgEscapeHtml(n.text)}</span>${
           n.action
-            ? `<button type="button" class="note-action-btn" data-note-action="${idx}">${escapeHtml(
+            ? `<button type="button" class="note-action-btn" data-note-action="${idx}">${mtgEscapeHtml(
                 n.action.label
               )}</button>`
             : ''
@@ -2161,31 +2208,31 @@ const render = (forceInputs = false) => {
   renderRenewalCard(a, hasLoan);
 
   // Calculate milestones before charts so Balance chart gets jewel markers!
-  const milestones = buildMilestones(a);
-  lastMilestones = milestones;
+  const milestones = mtgBuildMilestones(a);
+  mtgLastMilestones = milestones;
 
   // Multi-graph carousel
-  if (!chartsManager) {
-    chartsManager = new MortgageChartsManager({
+  if (!mtgChartsManager) {
+    mtgChartsManager = new MortgageChartsManager({
       onApply: (action, chartId) => {
-        const previousState = cloneState(state);
-        const previousEntry = { ...entryStrategy };
-        const previousEntryRatio = entryPaymentIncreaseRatio;
-        const previousRatio = paymentIncreaseRatio;
+        const previousState = cloneState(mtgState);
+        const previousEntry = { ...mtgEntryStrategy };
+        const previousEntryRatio = mtgEntryPaymentIncreaseRatio;
+        const previousRatio = mtgPaymentIncreaseRatio;
         const fromStrategies = chartId === 'strategies';
         clearIdeaUndoStacks();
-        update(action.patch, fromStrategies, undefined, true);
+        mtgUpdate(action.patch, fromStrategies, undefined, true);
         syncForm(true);
-        triggerKineticPulse();
-        showToast(action.message, {
+        mtgTriggerKineticPulse();
+        mtgShowToast(action.message, {
           actionLabel: 'Undo',
           onAction: () => {
-            entryStrategy = previousEntry;
-            entryPaymentIncreaseRatio = previousEntryRatio;
-            update(previousState, true, previousRatio, true);
+            mtgEntryStrategy = previousEntry;
+            mtgEntryPaymentIncreaseRatio = previousEntryRatio;
+            mtgUpdate(previousState, true, previousRatio, true);
             syncForm(true);
-            triggerKineticPulse();
-            showToast('Reverted strategy change');
+            mtgTriggerKineticPulse();
+            mtgShowToast('Reverted strategy change');
           }
         });
       },
@@ -2194,7 +2241,7 @@ const render = (forceInputs = false) => {
       }
     });
   }
-  chartsManager.render(a, hasLoan, entryStrategy, pinnedAnalysis, milestones);
+  mtgChartsManager.render(a, hasLoan, mtgEntryStrategy, mtgPinnedAnalysis, milestones);
 
   // Elevated "Where Your Money Goes" Breakdown Card
   const totalExtra = a.years.reduce((sum, y) => sum + y.extra, 0);
@@ -2204,20 +2251,20 @@ const render = (forceInputs = false) => {
   const ePct = totalCost > 0 ? (totalExtra / totalCost) * 100 : 0;
   const iPct = totalCost > 0 ? Math.max(0, 100 - pPct - ePct) : 0;
 
-  $('bar-principal').style.width = `${pPct}%`;
-  const barExtra = $('bar-extra');
+  mtgEl('bar-principal').style.width = `${pPct}%`;
+  const barExtra = mtgEl('bar-extra');
   if (barExtra) barExtra.style.width = `${ePct}%`;
-  $('bar-interest').style.width = `${iPct}%`;
+  mtgEl('bar-interest').style.width = `${iPct}%`;
 
-  $('out-total-principal').textContent = money(totalExtra > 0 ? regularPrincipal : a.loanAmount);
-  const legendExtra = $('legend-bar-extra');
+  mtgEl('out-total-principal').textContent = money(totalExtra > 0 ? regularPrincipal : a.loanAmount);
+  const legendExtra = mtgEl('legend-bar-extra');
   if (legendExtra) {
     legendExtra.hidden = totalExtra < 1;
-    $('out-total-extra').textContent = money(totalExtra);
+    mtgEl('out-total-extra').textContent = money(totalExtra);
   }
-  $('out-total-interest').textContent = money(plan.totalInterest);
+  mtgEl('out-total-interest').textContent = money(plan.totalInterest);
 
-  const ratioEl = $('out-repay-ratio');
+  const ratioEl = mtgEl('out-repay-ratio');
   if (ratioEl) {
     if (hasLoan && a.loanAmount > 0) {
       const perDollar = (a.loanAmount + plan.totalInterest) / a.loanAmount;
@@ -2231,13 +2278,13 @@ const render = (forceInputs = false) => {
   const costRows: Array<[string, number]> = [
     ['Mortgage payment', a.monthlyEquivalent],
     ['Extra monthly payment', inp.extraMonthly],
-    [REGIONS[c].propertyTaxLabel, inp.propertyTaxYearly / 12],
+    [MTG_REGIONS[c].propertyTaxLabel, inp.propertyTaxYearly / 12],
     ['Home insurance', inp.homeInsuranceYearly / 12],
-    [REGIONS[c].feesLabel, inp.feesMonthly],
+    [MTG_REGIONS[c].feesLabel, inp.feesMonthly],
     ['PMI (until it cancels)', a.insurance.pmiMonthly]
   ];
   const hasCosts = hasLoan && costRows.slice(2).some(([, v]) => v > 0);
-  $('monthly-cost').hidden = !hasCosts;
+  mtgEl('monthly-cost').hidden = !hasCosts;
   if (hasCosts) {
     // Year-1 monthly averages for equity vs interest vs non-recoverable carrying costs
     const firstYear = a.years[0];
@@ -2253,25 +2300,25 @@ const render = (forceInputs = false) => {
     const inPct = (monthlyInterest / flowTotal) * 100;
     const caPct = Math.max(0, 100 - eqPct - inPct);
 
-    $('flow-seg-equity').style.width = `${eqPct}%`;
-    $('flow-seg-interest').style.width = `${inPct}%`;
-    $('flow-seg-carrying').style.width = `${caPct}%`;
-    $('out-flow-equity').textContent = `${Math.round(eqPct)}%`;
-    $('out-flow-interest').textContent = `${Math.round(inPct)}%`;
-    $('out-flow-carrying').textContent = `${Math.round(caPct)}%`;
-    $('out-monthly-equity-share').textContent = `Yr-1 split: ${Math.round(eqPct)}% builds equity`;
+    mtgEl('flow-seg-equity').style.width = `${eqPct}%`;
+    mtgEl('flow-seg-interest').style.width = `${inPct}%`;
+    mtgEl('flow-seg-carrying').style.width = `${caPct}%`;
+    mtgEl('out-flow-equity').textContent = `${Math.round(eqPct)}%`;
+    mtgEl('out-flow-interest').textContent = `${Math.round(inPct)}%`;
+    mtgEl('out-flow-carrying').textContent = `${Math.round(caPct)}%`;
+    mtgEl('out-monthly-equity-share').textContent = `Yr-1 split: ${Math.round(eqPct)}% builds equity`;
 
-    $('monthly-cost-list').innerHTML =
+    mtgEl('monthly-cost-list').innerHTML =
       costRows
         .filter(([, v], i) => i === 0 || v > 0)
-        .map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${money(v)}</dd></div>`)
+        .map(([k, v]) => `<div><dt>${mtgEscapeHtml(k)}</dt><dd>${money(v)}</dd></div>`)
         .join('') + `<div class="total"><dt>Total</dt><dd>${money(a.monthlyHousingCost)}</dd></div>`;
   }
 
   // Schedule table (Yearly vs Period/Monthly)
-  const isMonthly = scheduleView === 'monthly';
+  const isMonthly = mtgScheduleView === 'monthly';
 
-  const periodBtn = $('schedule-btn-period');
+  const periodBtn = mtgEl('schedule-btn-period');
   if (periodBtn) {
     const periodLabel =
       inp.frequency === 'monthly'
@@ -2284,13 +2331,13 @@ const render = (forceInputs = false) => {
     periodBtn.textContent = periodLabel;
   }
 
-  if (lastRenderedTheadView !== scheduleView) {
-    lastRenderedTheadView = scheduleView;
-    const table = $('schedule-table');
+  if (mtgLastRenderedTheadView !== mtgScheduleView) {
+    mtgLastRenderedTheadView = mtgScheduleView;
+    const table = mtgEl('schedule-table');
     if (table) {
-      table.setAttribute('data-view', scheduleView);
+      table.setAttribute('data-view', mtgScheduleView);
     }
-    const theadRow = $('schedule-thead-row');
+    const theadRow = mtgEl('schedule-thead-row');
     if (theadRow) {
       theadRow.innerHTML = isMonthly
         ? `<th class="col-num">#</th>
@@ -2307,13 +2354,13 @@ const render = (forceInputs = false) => {
            <th class="col-balance"><span class="th-full">Balance</span><span class="th-short">Bal</span></th>`;
     }
     for (const btn of getScheduleSwitchBtns()) {
-      const active = btn.dataset.scheduleView === scheduleView;
+      const active = btn.dataset.scheduleView === mtgScheduleView;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-checked', String(active));
     }
   }
 
-  const scheduleTitle = $('schedule-title');
+  const scheduleTitle = mtgEl('schedule-title');
   if (scheduleTitle) {
     scheduleTitle.textContent = isMonthly
       ? inp.frequency === 'monthly'
@@ -2324,15 +2371,15 @@ const render = (forceInputs = false) => {
 
   renderMilestonesShowcase(milestones);
 
-  const scheduleHint = $('schedule-table-hint');
+  const scheduleHint = mtgEl('schedule-table-hint');
   if (scheduleHint) scheduleHint.hidden = !hasLoan;
 
-  const scheduleDetails = $<HTMLDetailsElement>('schedule-details');
+  const scheduleDetails = mtgEl<HTMLDetailsElement>('schedule-details');
   if (!scheduleDetails || scheduleDetails.open) {
     renderScheduleRows(a, milestones);
-    scheduleDirty = false;
+    mtgScheduleDirty = false;
   } else {
-    scheduleDirty = true;
+    mtgScheduleDirty = true;
   }
 
   scheduleSrAnnouncement(a, hasLoan);
@@ -2374,10 +2421,10 @@ const copyTextWithFallback = (text: string, onSuccess: () => void, onFailure: ()
 };
 
 const downloadCsv = () => {
-  const a = lastAnalysis;
+  const a = mtgLastAnalysis;
   if (!a || !a.plan.rows.length) return;
-  const csv = buildScheduleCsv(a);
-  const filename = buildCsvFilename(a);
+  const csv = mtgBuildScheduleCsv(a);
+  const filename = mtgBuildCsvFilename(a);
   // Prepend UTF-8 BOM so Excel on Windows and macOS parses Unicode currency/punctuation cleanly
   const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -2389,45 +2436,45 @@ const downloadCsv = () => {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  showToast(`Downloaded ${filename}`);
+  mtgShowToast(`Downloaded ${filename}`);
 };
 
 const copyExecutiveSummary = () => {
-  const a = lastAnalysis;
+  const a = mtgLastAnalysis;
   if (!a || a.loanAmount <= 0) return;
   const renewalBrief =
-    lastRenewalResult && !lastRenewalResult.paidOffBeforeRenewal
+    mtgLastRenewalResult && !mtgLastRenewalResult.paidOffBeforeRenewal
       ? {
-          termYears: lastRenewalResult.termYears,
-          balanceAtTerm: lastRenewalResult.planBalanceAtTerm,
-          shockRate: lastRenewalResult.renewalRate,
-          renewalMonthly: lastRenewalResult.renewalMonthly
+          termYears: mtgLastRenewalResult.termYears,
+          balanceAtTerm: mtgLastRenewalResult.planBalanceAtTerm,
+          shockRate: mtgLastRenewalResult.renewalRate,
+          renewalMonthly: mtgLastRenewalResult.renewalMonthly
         }
       : null;
-  const text = buildExecutiveSummary(a, pinnedAnalysis, renewalBrief);
+  const text = mtgBuildExecutiveSummary(a, mtgPinnedAnalysis, renewalBrief);
   copyTextWithFallback(
     text,
-    () => showToast('Executive summary copied to clipboard'),
-    () => showToast('Could not copy summary to clipboard')
+    () => mtgShowToast('Executive summary copied to clipboard'),
+    () => mtgShowToast('Could not copy summary to clipboard')
   );
 };
 
 const sharePlan = () => {
   const url = new URL(window.location.href);
   url.hash = '';
-  url.search = serializeUrlInputs(state).toString();
+  url.search = mtgSerializeUrlInputs(mtgState).toString();
   const shareUrl = url.toString();
 
   const isCoarsePointer = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches;
   if (isCoarsePointer && typeof navigator.share === 'function') {
-    const a = lastAnalysis;
+    const a = mtgLastAnalysis;
     const summaryLine =
       a && a.loanAmount > 0
-        ? `${formatMoney(a.loanAmount, a.inputs.country)} @ ${a.inputs.annualRate}% — ${formatMoney(
+        ? `${mtgFormatMoney(a.loanAmount, a.inputs.country)} @ ${a.inputs.annualRate}% — ${mtgFormatMoney(
             a.plan.regularPayment,
             a.inputs.country,
             true
-          )} ${FREQUENCIES[a.inputs.frequency].noun}`
+          )} ${MTG_FREQUENCIES[a.inputs.frequency].noun}`
         : 'True Mortgage Math plan';
     navigator
       .share({
@@ -2450,13 +2497,13 @@ const sharePlan = () => {
 const copyUrlFallback = (shareUrl: string) => {
   copyTextWithFallback(
     shareUrl,
-    () => showToast('Mortgage plan link copied to clipboard'),
+    () => mtgShowToast('Mortgage plan link copied to clipboard'),
     () => {
       try {
         window.history.replaceState(null, '', shareUrl);
-        showToast('Plan link updated in address bar');
+        mtgShowToast('Plan link updated in address bar');
       } catch {
-        showToast('Could not copy link to clipboard');
+        mtgShowToast('Could not copy link to clipboard');
       }
     }
   );
@@ -2478,33 +2525,33 @@ const resetMobileViewportOffset = () => {
 };
 
 const applySanitizedOnBlur = () => {
-  const sanitized = sanitizeInputs(state);
+  const sanitized = mtgSanitizeInputs(mtgState);
   if (sanitized.paymentIncreaseEnabled) {
     const prelim = computeBasePayment(sanitized);
     if (prelim.basePayment > 0) {
-      sanitized.customPayment = round2(
-        clamp(prelim.basePayment * paymentIncreaseRatio, prelim.basePayment, prelim.maxPayment)
+      sanitized.customPayment = mtgRound2(
+        mtgClamp(prelim.basePayment * mtgPaymentIncreaseRatio, prelim.basePayment, prelim.maxPayment)
       );
     }
   }
-  if (entryStrategy.paymentIncreaseEnabled) {
-    const entryPrelim = computeBasePayment({ ...sanitized, ...entryStrategy });
+  if (mtgEntryStrategy.paymentIncreaseEnabled) {
+    const entryPrelim = computeBasePayment({ ...sanitized, ...mtgEntryStrategy });
     if (entryPrelim.basePayment > 0) {
-      entryStrategy.customPayment = round2(
-        clamp(entryPrelim.basePayment * entryPaymentIncreaseRatio, entryPrelim.basePayment, entryPrelim.maxPayment)
+      mtgEntryStrategy.customPayment = mtgRound2(
+        mtgClamp(entryPrelim.basePayment * mtgEntryPaymentIncreaseRatio, entryPrelim.basePayment, entryPrelim.maxPayment)
       );
     }
   }
   const changed = (Object.keys(sanitized) as Array<keyof MortgageInputs>).some((k) =>
     k === 'additionalLumpSums'
-      ? !sameLumpSumEntries(sanitized.additionalLumpSums, state.additionalLumpSums)
-      : sanitized[k] !== state[k]
+      ? !sameLumpSumEntries(sanitized.additionalLumpSums, mtgState.additionalLumpSums)
+      : sanitized[k] !== mtgState[k]
   );
-  state = sanitized;
+  mtgState = sanitized;
   syncForm(true);
   if (changed) {
-    save();
-    render();
+    mtgSave();
+    mtgRender();
   }
   resetMobileViewportOffset();
 };
@@ -2515,26 +2562,26 @@ const bind = () => {
     const key = el.dataset.key as keyof MortgageInputs;
     const isCurrency = isCurrencyInput(el);
     const handler = () => {
-      if (TEXT_KEYS.has(key)) {
+      if (MTG_TEXT_KEYS.has(key)) {
         if (key === 'startDate' && !el.value) return; // ignore half-typed dates
         if (key === 'country') {
           const nextCountry = el.value as Country;
           const patch: Partial<MortgageInputs> = { country: nextCountry };
-          if (hasOwn(REGIONS, nextCountry)) {
-            patch.termYears = REGIONS[nextCountry].defaultTermYears;
-            if (state.amortizationYears === REGIONS[state.country].defaultAmortizationYears) {
-              patch.amortizationYears = REGIONS[nextCountry].defaultAmortizationYears;
+          if (hasOwn(MTG_REGIONS, nextCountry)) {
+            patch.termYears = MTG_REGIONS[nextCountry].defaultTermYears;
+            if (mtgState.amortizationYears === MTG_REGIONS[mtgState.country].defaultAmortizationYears) {
+              patch.amortizationYears = MTG_REGIONS[nextCountry].defaultAmortizationYears;
             }
           }
-          update(patch);
+          mtgUpdate(patch);
           syncForm(true);
-          triggerKineticPulse();
+          mtgTriggerKineticPulse();
           return;
         }
-        update({ [key]: el.value } as Partial<MortgageInputs>);
+        mtgUpdate({ [key]: el.value } as Partial<MortgageInputs>);
       } else if (isCurrency && el instanceof HTMLInputElement) {
         const caret = el.selectionStart ?? el.value.length;
-        const formatted = formatLiveCurrencyInput(el.value, caret, 2);
+        const formatted = mtgFormatLiveCurrencyInput(el.value, caret, 2);
         if (el.value !== formatted.value) {
           el.value = formatted.value;
           try {
@@ -2543,11 +2590,11 @@ const bind = () => {
             /* ignore unsupported selectionRange */
           }
         }
-        const n = parseCurrencyInput(formatted.value);
-        update({ [key]: Number.isFinite(n) ? n : 0 } as Partial<MortgageInputs>);
+        const n = mtgParseCurrencyInput(formatted.value);
+        mtgUpdate({ [key]: Number.isFinite(n) ? n : 0 } as Partial<MortgageInputs>);
       } else {
         const n = parseFloat(el.value);
-        update({ [key]: Number.isFinite(n) ? n : 0 } as Partial<MortgageInputs>);
+        mtgUpdate({ [key]: Number.isFinite(n) ? n : 0 } as Partial<MortgageInputs>);
       }
       if (key === 'homePrice' || key === 'downPayment') syncDownPct();
       if (key === 'amortizationYears') syncAmortPills();
@@ -2563,13 +2610,13 @@ const bind = () => {
   }
 
   // Down payment percentage input
-  const downPctInput = $<HTMLInputElement>('in-down-pct');
+  const downPctInput = mtgEl<HTMLInputElement>('in-down-pct');
   downPctInput.addEventListener('input', (e) => {
     const rawPct = parseFloat((e.target as HTMLInputElement).value);
-    const pct = Number.isFinite(rawPct) ? clamp(rawPct, 0, 100) : 0;
-    const down = Math.round((state.homePrice * pct) / 100);
-    update({ downPayment: down });
-    setField($<HTMLInputElement>('in-down'), formatCurrencyInput(down));
+    const pct = Number.isFinite(rawPct) ? mtgClamp(rawPct, 0, 100) : 0;
+    const down = Math.round((mtgState.homePrice * pct) / 100);
+    mtgUpdate({ downPayment: down });
+    mtgSetField(mtgEl<HTMLInputElement>('in-down'), mtgFormatCurrencyInput(down));
     syncDownPct();
   });
   downPctInput.addEventListener('keydown', (e) => {
@@ -2581,40 +2628,40 @@ const bind = () => {
   downPctInput.addEventListener('blur', applySanitizedOnBlur);
 
   // Tactile Hairline Sliders (60fps live curve scrubbing)
-  const sliderDownPct = $<HTMLInputElement>('slider-down-pct');
+  const sliderDownPct = mtgEl<HTMLInputElement>('slider-down-pct');
   sliderDownPct?.addEventListener('input', () => {
-    const pct = clamp(parseFloat(sliderDownPct.value) || 0, 0, 100);
-    const down = Math.round((state.homePrice * pct) / 100);
+    const pct = mtgClamp(parseFloat(sliderDownPct.value) || 0, 0, 100);
+    const down = Math.round((mtgState.homePrice * pct) / 100);
     syncSlider(sliderDownPct, pct, Number(sliderDownPct.min), Number(sliderDownPct.max));
-    update({ downPayment: down });
-    setField($<HTMLInputElement>('in-down'), formatCurrencyInput(down), true);
-    setField($<HTMLInputElement>('in-down-pct'), fmtNum(pct), true);
+    mtgUpdate({ downPayment: down });
+    mtgSetField(mtgEl<HTMLInputElement>('in-down'), mtgFormatCurrencyInput(down), true);
+    mtgSetField(mtgEl<HTMLInputElement>('in-down-pct'), fmtNum(pct), true);
     syncDownPct();
   });
 
-  const sliderRate = $<HTMLInputElement>('slider-rate');
+  const sliderRate = mtgEl<HTMLInputElement>('slider-rate');
   sliderRate?.addEventListener('input', () => {
-    const rate = clamp(parseFloat(sliderRate.value) || 0, 0, 30);
+    const rate = mtgClamp(parseFloat(sliderRate.value) || 0, 0, 30);
     syncSlider(sliderRate, rate, Number(sliderRate.min), Number(sliderRate.max));
-    update({ annualRate: rate });
-    setField($<HTMLInputElement>('in-rate'), fmtNum(rate), true);
+    mtgUpdate({ annualRate: rate });
+    mtgSetField(mtgEl<HTMLInputElement>('in-rate'), fmtNum(rate), true);
   });
 
-  const sliderExtra = $<HTMLInputElement>('slider-extra');
+  const sliderExtra = mtgEl<HTMLInputElement>('slider-extra');
   if (sliderExtra) {
     const startExtraDrag = () => {
-      isDraggingExtraSlider = true;
-      frozenExtraSliderMax = Math.max(2000, Number(sliderExtra.max) || 2000);
+      mtgIsDraggingExtraSlider = true;
+      mtgFrozenExtraSliderMax = Math.max(2000, Number(sliderExtra.max) || 2000);
     };
     const endExtraDrag = () => {
-      if (!isDraggingExtraSlider) return;
-      isDraggingExtraSlider = false;
-      if (lastAnalysis) {
+      if (!mtgIsDraggingExtraSlider) return;
+      mtgIsDraggingExtraSlider = false;
+      if (mtgLastAnalysis) {
         const nextMax = Math.max(
           2000,
-          Math.ceil(Math.max(lastAnalysis.monthlyEquivalent * 1.25, state.extraMonthly * 1.5) / 500) * 500
+          Math.ceil(Math.max(mtgLastAnalysis.monthlyEquivalent * 1.25, mtgState.extraMonthly * 1.5) / 500) * 500
         );
-        syncSlider(sliderExtra, state.extraMonthly, 0, nextMax);
+        syncSlider(sliderExtra, mtgState.extraMonthly, 0, nextMax);
       }
     };
     sliderExtra.addEventListener('pointerdown', startExtraDrag);
@@ -2629,9 +2676,9 @@ const bind = () => {
     window.addEventListener('pointerup', endExtraDrag);
     sliderExtra.addEventListener('input', () => {
       const extra = Math.max(0, Math.round(parseFloat(sliderExtra.value) || 0));
-      syncSlider(sliderExtra, extra, Number(sliderExtra.min), Number(sliderExtra.max), isDraggingExtraSlider);
-      update({ extraMonthly: extra });
-      setField($<HTMLInputElement>('in-extra'), extra > 0 ? formatCurrencyInput(extra) : '', true);
+      syncSlider(sliderExtra, extra, Number(sliderExtra.min), Number(sliderExtra.max), mtgIsDraggingExtraSlider);
+      mtgUpdate({ extraMonthly: extra });
+      mtgSetField(mtgEl<HTMLInputElement>('in-extra'), extra > 0 ? mtgFormatCurrencyInput(extra) : '', true);
     });
   }
 
@@ -2639,12 +2686,12 @@ const bind = () => {
   getDownPctPills().forEach((pill) => {
     pill.addEventListener('click', () => {
       const pct = parseFloat(pill.dataset.downPct || '0');
-      if (Number.isFinite(pct) && state.homePrice > 0) {
-        const down = Math.round((state.homePrice * pct) / 100);
-        update({ downPayment: down });
-        setField($<HTMLInputElement>('in-down'), formatCurrencyInput(down), true);
+      if (Number.isFinite(pct) && mtgState.homePrice > 0) {
+        const down = Math.round((mtgState.homePrice * pct) / 100);
+        mtgUpdate({ downPayment: down });
+        mtgSetField(mtgEl<HTMLInputElement>('in-down'), mtgFormatCurrencyInput(down), true);
         syncDownPct(true);
-        triggerKineticPulse();
+        mtgTriggerKineticPulse();
       }
     });
   });
@@ -2654,10 +2701,10 @@ const bind = () => {
     pill.addEventListener('click', () => {
       const years = parseInt(pill.dataset.amort || '0', 10);
       if (years >= 1 && years <= 40) {
-        update({ amortizationYears: years });
-        setField($<HTMLInputElement>('in-amort'), String(years), true);
+        mtgUpdate({ amortizationYears: years });
+        mtgSetField(mtgEl<HTMLInputElement>('in-amort'), String(years), true);
         syncAmortPills();
-        triggerKineticPulse();
+        mtgTriggerKineticPulse();
       }
     });
   });
@@ -2667,34 +2714,34 @@ const bind = () => {
     pill.addEventListener('click', () => {
       const term = parseInt(pill.dataset.term || '0', 10);
       if (term >= 0 && term <= 40) {
-        update({ termYears: term });
+        mtgUpdate({ termYears: term });
         syncTermPills();
-        triggerKineticPulse();
+        mtgTriggerKineticPulse();
       }
     });
   });
 
   // Rate micro-steppers
-  $('btn-rate-minus')?.addEventListener('click', () => {
-    const nextRate = clamp(Math.round((clamp(state.annualRate, 0, 30) - 0.25) * 1e4) / 1e4, 0, 30);
-    update({ annualRate: nextRate });
-    setField($<HTMLInputElement>('in-rate'), fmtNum(nextRate), true);
-    triggerKineticPulse();
+  mtgEl('btn-rate-minus')?.addEventListener('click', () => {
+    const nextRate = mtgClamp(Math.round((mtgClamp(mtgState.annualRate, 0, 30) - 0.25) * 1e4) / 1e4, 0, 30);
+    mtgUpdate({ annualRate: nextRate });
+    mtgSetField(mtgEl<HTMLInputElement>('in-rate'), fmtNum(nextRate), true);
+    mtgTriggerKineticPulse();
   });
 
-  $('btn-rate-plus')?.addEventListener('click', () => {
-    const nextRate = clamp(Math.round((clamp(state.annualRate, 0, 30) + 0.25) * 1e4) / 1e4, 0, 30);
-    update({ annualRate: nextRate });
-    setField($<HTMLInputElement>('in-rate'), fmtNum(nextRate), true);
-    triggerKineticPulse();
+  mtgEl('btn-rate-plus')?.addEventListener('click', () => {
+    const nextRate = mtgClamp(Math.round((mtgClamp(mtgState.annualRate, 0, 30) + 0.25) * 1e4) / 1e4, 0, 30);
+    mtgUpdate({ annualRate: nextRate });
+    mtgSetField(mtgEl<HTMLInputElement>('in-rate'), fmtNum(nextRate), true);
+    mtgTriggerKineticPulse();
   });
 
   // Mode switcher (click + WAI-ARIA radiogroup keyboard navigation)
   const modeButtons = getSegButtons();
   modeButtons.forEach((b, idx) => {
     b.addEventListener('click', () => {
-      update({ mode: b.dataset.mode as MortgageInputs['mode'] });
-      triggerKineticPulse();
+      mtgUpdate({ mode: b.dataset.mode as MortgageInputs['mode'] });
+      mtgTriggerKineticPulse();
     });
     b.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -2702,8 +2749,8 @@ const bind = () => {
         const nextBtn = modeButtons[(idx + 1) % modeButtons.length];
         if (nextBtn) {
           nextBtn.focus();
-          update({ mode: nextBtn.dataset.mode as MortgageInputs['mode'] });
-          triggerKineticPulse();
+          mtgUpdate({ mode: nextBtn.dataset.mode as MortgageInputs['mode'] });
+          mtgTriggerKineticPulse();
         }
       }
     });
@@ -2713,8 +2760,8 @@ const bind = () => {
   const extraTimingBtns = getExtraTimingButtons();
   extraTimingBtns.forEach((b, idx) => {
     const selectTiming = (timing: ExtraMonthlyTiming | undefined) => {
-      if (timing && timing !== state.extraMonthlyTiming) {
-        update({ extraMonthlyTiming: timing });
+      if (timing && timing !== mtgState.extraMonthlyTiming) {
+        mtgUpdate({ extraMonthlyTiming: timing });
       }
     };
     b.addEventListener('click', () => selectTiming(b.dataset.extraTiming as ExtraMonthlyTiming | undefined));
@@ -2734,8 +2781,8 @@ const bind = () => {
   const lumpButtons = getLumpTimingButtons();
   lumpButtons.forEach((b, idx) => {
     const selectTiming = (timing: LumpSumTiming | undefined) => {
-      if (timing && timing !== state.lumpSumTiming) {
-        update({ lumpSumTiming: timing });
+      if (timing && timing !== mtgState.lumpSumTiming) {
+        mtgUpdate({ lumpSumTiming: timing });
       }
     };
     b.addEventListener('click', () => selectTiming(b.dataset.lumpTiming as LumpSumTiming | undefined));
@@ -2752,18 +2799,18 @@ const bind = () => {
   });
 
   // Additional scheduled lump sums (+ / − controls & dynamic row delegation)
-  const lumpContainer = $('lump-sums-container');
-  const lumpAdditionalList = $('lump-additional-list');
+  const lumpContainer = mtgEl('lump-sums-container');
+  const lumpAdditionalList = mtgEl('lump-additional-list');
   if (lumpContainer) {
     lumpContainer.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
       const addBtn = target.closest<HTMLButtonElement>('[data-lump-add]');
       if (addBtn) {
-        const curExtras = state.additionalLumpSums ?? [];
-        if (curExtras.length >= MAX_ADDITIONAL_LUMP_SUMS) return;
+        const curExtras = mtgState.additionalLumpSums ?? [];
+        if (curExtras.length >= MTG_MAX_ADDITIONAL_LUMP_SUMS) return;
         const nextExtras = [...curExtras.map((entry) => ({ ...entry })), { amount: 0, date: '' }];
-        update({ additionalLumpSums: nextExtras });
-        const newAmtInput = $<HTMLInputElement>(`in-onetime-lump-${nextExtras.length + 1}`);
+        mtgUpdate({ additionalLumpSums: nextExtras });
+        const newAmtInput = mtgEl<HTMLInputElement>(`in-onetime-lump-${nextExtras.length + 1}`);
         newAmtInput?.focus();
         return;
       }
@@ -2771,19 +2818,19 @@ const bind = () => {
       const removeBtn = target.closest<HTMLButtonElement>('[data-lump-remove]');
       if (!removeBtn) return;
       const idx = parseInt(removeBtn.dataset.lumpRemove || '-1', 10);
-      const curExtras = state.additionalLumpSums ?? [];
+      const curExtras = mtgState.additionalLumpSums ?? [];
       if (idx < 0 || curExtras.length === 0) return;
 
-      const previousState = cloneState(state);
-      const previousEntry = { ...entryStrategy };
-      const previousEntryRatio = entryPaymentIncreaseRatio;
-      const previousRatio = paymentIncreaseRatio;
+      const previousState = cloneState(mtgState);
+      const previousEntry = { ...mtgEntryStrategy };
+      const previousEntryRatio = mtgEntryPaymentIncreaseRatio;
+      const previousRatio = mtgPaymentIncreaseRatio;
       let removedAmount = 0;
 
       if (idx === 0) {
-        removedAmount = state.oneTimeLumpSum;
+        removedAmount = mtgState.oneTimeLumpSum;
         const [promoted, ...rest] = curExtras.map((entry) => ({ ...entry }));
-        update(
+        mtgUpdate(
           {
             oneTimeLumpSum: promoted!.amount,
             oneTimeLumpSumDate: promoted!.date,
@@ -2795,37 +2842,37 @@ const bind = () => {
         );
         syncForm(true);
         if (rest.length === 0) {
-          $<HTMLButtonElement>('btn-lump-add')?.focus();
+          mtgEl<HTMLButtonElement>('btn-lump-add')?.focus();
         } else {
-          $<HTMLButtonElement>('btn-lump-remove-0')?.focus();
+          mtgEl<HTMLButtonElement>('btn-lump-remove-0')?.focus();
         }
       } else {
         const extraIdx = idx - 1;
         if (extraIdx < 0 || extraIdx >= curExtras.length) return;
         removedAmount = curExtras[extraIdx]!.amount;
         const nextExtras = curExtras.filter((_, i) => i !== extraIdx).map((entry) => ({ ...entry }));
-        update({ additionalLumpSums: nextExtras }, false, undefined, true);
+        mtgUpdate({ additionalLumpSums: nextExtras }, false, undefined, true);
         syncForm(true);
         if (nextExtras.length === 0) {
-          $<HTMLButtonElement>('btn-lump-add')?.focus();
+          mtgEl<HTMLButtonElement>('btn-lump-add')?.focus();
         } else {
           const fallbackIdx = Math.min(idx, nextExtras.length);
           const nextRemove = lumpContainer.querySelector<HTMLButtonElement>(`[data-lump-remove="${fallbackIdx}"]`);
-          (nextRemove ?? $<HTMLButtonElement>('btn-lump-add'))?.focus();
+          (nextRemove ?? mtgEl<HTMLButtonElement>('btn-lump-add'))?.focus();
         }
       }
 
       if (removedAmount > 0) {
-        triggerKineticPulse();
-        showToast(`Removed ${formatMoney(removedAmount, state.country)} lump sum`, {
+        mtgTriggerKineticPulse();
+        mtgShowToast(`Removed ${mtgFormatMoney(removedAmount, mtgState.country)} lump sum`, {
           actionLabel: 'Undo',
           onAction: () => {
-            entryStrategy = previousEntry;
-            entryPaymentIncreaseRatio = previousEntryRatio;
-            update(previousState, true, previousRatio, true);
+            mtgEntryStrategy = previousEntry;
+            mtgEntryPaymentIncreaseRatio = previousEntryRatio;
+            mtgUpdate(previousState, true, previousRatio, true);
             syncForm(true);
-            triggerKineticPulse();
-            showToast('Restored lump sum');
+            mtgTriggerKineticPulse();
+            mtgShowToast('Restored lump sum');
           }
         });
       }
@@ -2837,11 +2884,11 @@ const bind = () => {
       const el = e.target;
       if (!(el instanceof HTMLInputElement) || el.dataset.lumpExtraAmount === undefined) return;
       const extraIdx = parseInt(el.dataset.lumpExtraAmount, 10);
-      const curExtras = state.additionalLumpSums ?? [];
+      const curExtras = mtgState.additionalLumpSums ?? [];
       if (!Number.isFinite(extraIdx) || extraIdx < 0 || extraIdx >= curExtras.length) return;
 
       const caret = el.selectionStart ?? el.value.length;
-      const formatted = formatLiveCurrencyInput(el.value, caret, 2);
+      const formatted = mtgFormatLiveCurrencyInput(el.value, caret, 2);
       if (el.value !== formatted.value) {
         el.value = formatted.value;
         try {
@@ -2850,24 +2897,24 @@ const bind = () => {
           /* ignore unsupported selectionRange */
         }
       }
-      const n = parseCurrencyInput(formatted.value);
+      const n = mtgParseCurrencyInput(formatted.value);
       const nextExtras = curExtras.map((entry, i) =>
         i === extraIdx ? { ...entry, amount: Number.isFinite(n) ? n : 0 } : { ...entry }
       );
-      update({ additionalLumpSums: nextExtras });
+      mtgUpdate({ additionalLumpSums: nextExtras });
     });
 
     lumpAdditionalList.addEventListener('change', (e) => {
       const el = e.target;
       if (!(el instanceof HTMLInputElement) || el.dataset.lumpExtraDate === undefined) return;
       const extraIdx = parseInt(el.dataset.lumpExtraDate, 10);
-      const curExtras = state.additionalLumpSums ?? [];
+      const curExtras = mtgState.additionalLumpSums ?? [];
       if (!Number.isFinite(extraIdx) || extraIdx < 0 || extraIdx >= curExtras.length) return;
 
       const nextExtras = curExtras.map((entry, i) =>
         i === extraIdx ? { ...entry, date: el.value } : { ...entry }
       );
-      update({ additionalLumpSums: nextExtras });
+      mtgUpdate({ additionalLumpSums: nextExtras });
     });
 
     lumpAdditionalList.addEventListener('keydown', (e) => {
@@ -2885,78 +2932,78 @@ const bind = () => {
   }
 
   // Pin & Compare actions
-  $('btn-pin')?.addEventListener('click', () => {
-    if (pinnedState) {
-      pinnedState = null;
-      pinnedAnalysis = null;
-      savePinnedState();
-      render();
-      showToast('Pinned comparison cleared');
+  mtgEl('btn-pin')?.addEventListener('click', () => {
+    if (mtgPinnedState) {
+      mtgPinnedState = null;
+      mtgPinnedAnalysis = null;
+      mtgSavePinnedState();
+      mtgRender();
+      mtgShowToast('Pinned comparison cleared');
     } else {
-      const candidate = sanitizeInputs(state);
+      const candidate = mtgSanitizeInputs(mtgState);
       const candidateAnalysis = analyzeMortgage(candidate);
       if (candidateAnalysis.loanAmount <= 0 || candidateAnalysis.plan.numPayments <= 0) {
-        showToast('Enter a loan amount to pin a plan');
+        mtgShowToast('Enter a loan amount to pin a plan');
         return;
       }
-      pinnedState = candidate;
-      pinnedAnalysis = candidateAnalysis;
-      savePinnedState();
-      render();
-      showToast('Plan A pinned — adjust any input to compare');
+      mtgPinnedState = candidate;
+      mtgPinnedAnalysis = candidateAnalysis;
+      mtgSavePinnedState();
+      mtgRender();
+      mtgShowToast('Plan A pinned — adjust any input to compare');
     }
   });
 
-  $('btn-pin-clear')?.addEventListener('click', () => {
-    pinnedState = null;
-    pinnedAnalysis = null;
-    savePinnedState();
-    render();
-    showToast('Pinned comparison cleared');
+  mtgEl('btn-pin-clear')?.addEventListener('click', () => {
+    mtgPinnedState = null;
+    mtgPinnedAnalysis = null;
+    mtgSavePinnedState();
+    mtgRender();
+    mtgShowToast('Pinned comparison cleared');
   });
 
-  $('btn-pin-swap')?.addEventListener('click', () => {
-    if (!pinnedState) return;
-    const prevCurrent = sanitizeInputs(state);
-    const nextCurrent = cloneState(pinnedState);
-    pinnedState = prevCurrent;
-    pinnedAnalysis = analyzeMortgage(pinnedState);
-    savePinnedState();
-    paymentIncreaseRatio = computeRatioFromState(nextCurrent);
-    entryStrategy = extractStrategyInputs(nextCurrent);
-    entryPaymentIncreaseRatio = paymentIncreaseRatio;
+  mtgEl('btn-pin-swap')?.addEventListener('click', () => {
+    if (!mtgPinnedState) return;
+    const prevCurrent = mtgSanitizeInputs(mtgState);
+    const nextCurrent = cloneState(mtgPinnedState);
+    mtgPinnedState = prevCurrent;
+    mtgPinnedAnalysis = analyzeMortgage(mtgPinnedState);
+    mtgSavePinnedState();
+    mtgPaymentIncreaseRatio = computeRatioFromState(nextCurrent);
+    mtgEntryStrategy = extractStrategyInputs(nextCurrent);
+    mtgEntryPaymentIncreaseRatio = mtgPaymentIncreaseRatio;
     clearIdeaUndoStacks();
-    update(nextCurrent, true, paymentIncreaseRatio, true);
+    mtgUpdate(nextCurrent, true, mtgPaymentIncreaseRatio, true);
     syncForm(true);
     syncCostsSectionOpen();
-    triggerKineticPulse();
-    showToast('Swapped Plan A and current Plan B');
+    mtgTriggerKineticPulse();
+    mtgShowToast('Swapped Plan A and current Plan B');
   });
 
-  $('btn-pin-restore')?.addEventListener('click', () => {
-    if (!pinnedState) return;
-    const prevState = cloneState(state);
-    const prevEntry = { ...entryStrategy };
-    const prevEntryRatio = entryPaymentIncreaseRatio;
-    const prevRatio = paymentIncreaseRatio;
-    const nextCurrent = cloneState(pinnedState);
-    paymentIncreaseRatio = computeRatioFromState(nextCurrent);
-    entryStrategy = extractStrategyInputs(nextCurrent);
-    entryPaymentIncreaseRatio = paymentIncreaseRatio;
+  mtgEl('btn-pin-restore')?.addEventListener('click', () => {
+    if (!mtgPinnedState) return;
+    const prevState = cloneState(mtgState);
+    const prevEntry = { ...mtgEntryStrategy };
+    const prevEntryRatio = mtgEntryPaymentIncreaseRatio;
+    const prevRatio = mtgPaymentIncreaseRatio;
+    const nextCurrent = cloneState(mtgPinnedState);
+    mtgPaymentIncreaseRatio = computeRatioFromState(nextCurrent);
+    mtgEntryStrategy = extractStrategyInputs(nextCurrent);
+    mtgEntryPaymentIncreaseRatio = mtgPaymentIncreaseRatio;
     clearIdeaUndoStacks();
-    update(nextCurrent, true, paymentIncreaseRatio, true);
+    mtgUpdate(nextCurrent, true, mtgPaymentIncreaseRatio, true);
     syncForm(true);
     syncCostsSectionOpen();
-    triggerKineticPulse();
-    showToast('Restored pinned Plan A', {
+    mtgTriggerKineticPulse();
+    mtgShowToast('Restored pinned Plan A', {
       actionLabel: 'Undo',
       onAction: () => {
-        entryStrategy = prevEntry;
-        entryPaymentIncreaseRatio = prevEntryRatio;
-        update(prevState, true, prevRatio, true);
+        mtgEntryStrategy = prevEntry;
+        mtgEntryPaymentIncreaseRatio = prevEntryRatio;
+        mtgUpdate(prevState, true, prevRatio, true);
         syncForm(true);
         syncCostsSectionOpen();
-        triggerKineticPulse();
+        mtgTriggerKineticPulse();
       }
     });
   });
@@ -2966,24 +3013,24 @@ const bind = () => {
     pill.addEventListener('click', () => {
       const shock = parseFloat(pill.dataset.shock || '0');
       if (Number.isFinite(shock)) {
-        renewalShockOffset = shock;
-        customRenewalRate = null;
-        if (lastAnalysis) {
-          setField($<HTMLInputElement>('in-renewal-rate'), fmtNum(activeRenewalRate(lastAnalysis)), true);
-          renderRenewalCard(lastAnalysis, lastAnalysis.loanAmount > 0 && lastAnalysis.plan.numPayments > 0);
+        mtgRenewalShockOffset = shock;
+        mtgCustomRenewalRate = null;
+        if (mtgLastAnalysis) {
+          mtgSetField(mtgEl<HTMLInputElement>('in-renewal-rate'), fmtNum(activeRenewalRate(mtgLastAnalysis)), true);
+          renderRenewalCard(mtgLastAnalysis, mtgLastAnalysis.loanAmount > 0 && mtgLastAnalysis.plan.numPayments > 0);
         }
       }
     });
   });
 
-  const renewalRateInput = $<HTMLInputElement>('in-renewal-rate');
+  const renewalRateInput = mtgEl<HTMLInputElement>('in-renewal-rate');
   renewalRateInput?.addEventListener('input', () => {
     const val = parseFloat(renewalRateInput.value);
     if (Number.isFinite(val)) {
-      renewalShockOffset = null;
-      customRenewalRate = clamp(val, 0, 30);
-      if (lastAnalysis) {
-        renderRenewalCard(lastAnalysis, lastAnalysis.loanAmount > 0 && lastAnalysis.plan.numPayments > 0);
+      mtgRenewalShockOffset = null;
+      mtgCustomRenewalRate = mtgClamp(val, 0, 30);
+      if (mtgLastAnalysis) {
+        renderRenewalCard(mtgLastAnalysis, mtgLastAnalysis.loanAmount > 0 && mtgLastAnalysis.plan.numPayments > 0);
       }
     }
   });
@@ -2994,38 +3041,38 @@ const bind = () => {
     }
   });
   renewalRateInput?.addEventListener('blur', () => {
-    if (lastAnalysis) {
+    if (mtgLastAnalysis) {
       const val = parseFloat(renewalRateInput.value);
       if (Number.isFinite(val)) {
-        customRenewalRate = clamp(val, 0, 30);
+        mtgCustomRenewalRate = mtgClamp(val, 0, 30);
       }
-      setField(renewalRateInput, fmtNum(activeRenewalRate(lastAnalysis)), true);
-      renderRenewalCard(lastAnalysis, lastAnalysis.loanAmount > 0 && lastAnalysis.plan.numPayments > 0);
+      mtgSetField(renewalRateInput, fmtNum(activeRenewalRate(mtgLastAnalysis)), true);
+      renderRenewalCard(mtgLastAnalysis, mtgLastAnalysis.loanAmount > 0 && mtgLastAnalysis.plan.numPayments > 0);
     }
     resetMobileViewportOffset();
   });
 
   // Reverse Goal-Seeker controls
   const toggleGoalSeeker = (forceOpen?: boolean, scrollToCard = false) => {
-    const nextOpen = forceOpen !== undefined ? forceOpen : !goalSeekerOpen;
-    if (nextOpen && !goalSeekerOpen && lastAnalysis) {
+    const nextOpen = forceOpen !== undefined ? forceOpen : !mtgGoalSeekerOpen;
+    if (nextOpen && !mtgGoalSeekerOpen && mtgLastAnalysis) {
       // Pick a sensible default target shorter than current payoff
-      const curMonths = Math.round(scheduleMonths(lastAnalysis.plan));
+      const curMonths = Math.round(scheduleMonths(mtgLastAnalysis.plan));
       const suggested = curMonths > 180 ? 180 : Math.max(12, Math.round(curMonths * 0.75));
-      goalTargetMonths = suggested;
+      mtgGoalTargetMonths = suggested;
     }
-    goalSeekerOpen = nextOpen;
-    if (lastAnalysis) {
-      renderGoalSeeker(lastAnalysis, lastAnalysis.loanAmount > 0 && lastAnalysis.plan.numPayments > 0);
+    mtgGoalSeekerOpen = nextOpen;
+    if (mtgLastAnalysis) {
+      mtgRenderGoalSeeker(mtgLastAnalysis, mtgLastAnalysis.loanAmount > 0 && mtgLastAnalysis.plan.numPayments > 0);
     }
     if (nextOpen && scrollToCard) {
-      const card = $('goal-seeker-card');
-      card?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
-      $<HTMLInputElement>('in-goal-years')?.focus();
+      const card = mtgEl('goal-seeker-card');
+      card?.scrollIntoView({ behavior: mtgPrefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+      mtgEl<HTMLInputElement>('in-goal-years')?.focus();
     }
   };
 
-  const statPayoffCard = $('stat-payoff-card');
+  const statPayoffCard = mtgEl('stat-payoff-card');
   statPayoffCard?.addEventListener('click', () => toggleGoalSeeker());
   statPayoffCard?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -3033,44 +3080,44 @@ const bind = () => {
       toggleGoalSeeker();
     }
   });
-  $('btn-open-goal-form')?.addEventListener('click', () => toggleGoalSeeker(true, true));
-  $('btn-goal-close')?.addEventListener('click', () => toggleGoalSeeker(false));
+  mtgEl('btn-open-goal-form')?.addEventListener('click', () => toggleGoalSeeker(true, true));
+  mtgEl('btn-goal-close')?.addEventListener('click', () => toggleGoalSeeker(false));
 
   // Beginner-Friendly Interactive Guide ("Ideas to Play With")
-  const starterGuideEl = $<HTMLDetailsElement>('starter-guide');
+  const starterGuideEl = mtgEl<HTMLDetailsElement>('starter-guide');
   starterGuideEl?.addEventListener('toggle', () => {
-    if (starterGuideEl.open && lastAnalysis) {
-      renderStarterGuide(lastAnalysis, lastAnalysis.loanAmount > 0 && lastAnalysis.plan.numPayments > 0);
+    if (starterGuideEl.open && mtgLastAnalysis) {
+      renderStarterGuide(mtgLastAnalysis, mtgLastAnalysis.loanAmount > 0 && mtgLastAnalysis.plan.numPayments > 0);
     }
   });
 
   const undoStarterIdea = (idea: StarterIdeaId, restoreFocus = false) => {
-    if (!lastAnalysis) return;
-    const c = lastAnalysis.inputs.country;
-    const money = (x: number) => formatMoney(x, c);
+    if (!mtgLastAnalysis) return;
+    const c = mtgLastAnalysis.inputs.country;
+    const money = (x: number) => mtgFormatMoney(x, c);
     let patch: Partial<MortgageInputs> | null = null;
     let toastMsg = 'Reverted experiment';
 
     if (idea === 'extra') {
-      const entry = ideaUndo.extra.pop();
+      const entry = mtgIdeaUndo.extra.pop();
       if (!entry) return;
-      const nextExtra = round2(Math.max(0, state.extraMonthly - entry.delta));
+      const nextExtra = mtgRound2(Math.max(0, mtgState.extraMonthly - entry.delta));
       patch = { extraMonthly: nextExtra };
       toastMsg =
         nextExtra > 0
           ? `Removed +${money(entry.delta)}/mo extra (${money(nextExtra)}/mo left)`
           : 'Reverted extra monthly experiment';
     } else if (idea === 'biweekly') {
-      const entry = ideaUndo.biweekly.pop();
+      const entry = mtgIdeaUndo.biweekly.pop();
       const prevFreq: Frequency = entry?.prevFrequency ?? 'monthly';
-      if (!entry && state.frequency !== 'accelerated-bi-weekly') return;
+      if (!entry && mtgState.frequency !== 'accelerated-bi-weekly') return;
       patch = { frequency: prevFreq };
-      toastMsg = `Restored ${FREQUENCIES[prevFreq].label.toLowerCase()} payments`;
+      toastMsg = `Restored ${MTG_FREQUENCIES[prevFreq].label.toLowerCase()} payments`;
     } else if (idea === 'lump') {
-      const entry = ideaUndo.lump.pop();
+      const entry = mtgIdeaUndo.lump.pop();
       if (!entry) return;
       if (entry.kind === 'additional') {
-        const curExtras = state.additionalLumpSums ?? [];
+        const curExtras = mtgState.additionalLumpSums ?? [];
         let matchIdx = -1;
         for (let i = curExtras.length - 1; i >= 0; i--) {
           if (Math.abs(curExtras[i]!.amount - entry.amount) < 0.01 && curExtras[i]!.date === entry.date) {
@@ -3089,92 +3136,92 @@ const bind = () => {
         toastMsg = 'Reverted lump sum experiment';
       }
     } else if (idea === 'rate') {
-      const entry = ideaUndo.rate.pop();
+      const entry = mtgIdeaUndo.rate.pop();
       if (!entry) return;
-      const nextRate = round2(clamp(state.annualRate + entry.cut, 0, 30));
+      const nextRate = mtgRound2(mtgClamp(mtgState.annualRate + entry.cut, 0, 30));
       patch = { annualRate: nextRate };
       toastMsg = `Restored rate to ${nextRate.toFixed(2)}%`;
     }
 
     if (!patch) return;
     saveIdeaUndoStacks();
-    update(patch, false, undefined, true);
+    mtgUpdate(patch, false, undefined, true);
     syncForm(true);
-    triggerKineticPulse();
-    if (restoreFocus && ideaUndo[idea].length === 0) {
-      const applyBtn = $<HTMLButtonElement>(`btn-idea-${idea}`);
+    mtgTriggerKineticPulse();
+    if (restoreFocus && mtgIdeaUndo[idea].length === 0) {
+      const applyBtn = mtgEl<HTMLButtonElement>(`btn-idea-${idea}`);
       if (applyBtn && !applyBtn.disabled) applyBtn.focus();
     }
-    showToast(toastMsg);
+    mtgShowToast(toastMsg);
   };
 
   const applyStarterIdea = (idea: StarterIdeaId) => {
-    if (!lastAnalysis) return;
-    const applyBtn = $<HTMLButtonElement>(`btn-idea-${idea}`);
+    if (!mtgLastAnalysis) return;
+    const applyBtn = mtgEl<HTMLButtonElement>(`btn-idea-${idea}`);
     if (applyBtn?.disabled) return;
-    const c = lastAnalysis.inputs.country;
-    const money = (x: number) => formatMoney(x, c);
+    const c = mtgLastAnalysis.inputs.country;
+    const money = (x: number) => mtgFormatMoney(x, c);
 
     let patch: Partial<MortgageInputs> | null = null;
     let toastMsg = '';
 
     if (idea === 'extra') {
-      const nextExtra = round2(state.extraMonthly + IDEA_EXTRA_STEP);
-      ideaUndo.extra.push({ delta: IDEA_EXTRA_STEP, resultExtra: nextExtra });
+      const nextExtra = mtgRound2(mtgState.extraMonthly + MTG_IDEA_EXTRA_STEP);
+      mtgIdeaUndo.extra.push({ delta: MTG_IDEA_EXTRA_STEP, resultExtra: nextExtra });
       patch = { extraMonthly: nextExtra };
-      toastMsg = `Added +${money(IDEA_EXTRA_STEP)}/mo extra (${money(nextExtra)}/mo total)`;
+      toastMsg = `Added +${money(MTG_IDEA_EXTRA_STEP)}/mo extra (${money(nextExtra)}/mo total)`;
     } else if (idea === 'biweekly') {
-      if (state.frequency === 'accelerated-bi-weekly') return;
-      ideaUndo.biweekly.push({ prevFrequency: state.frequency });
+      if (mtgState.frequency === 'accelerated-bi-weekly') return;
+      mtgIdeaUndo.biweekly.push({ prevFrequency: mtgState.frequency });
       patch = { frequency: 'accelerated-bi-weekly' };
       toastMsg = 'Switched to accelerated bi-weekly payments';
     } else if (idea === 'lump') {
-      if (state.oneTimeLumpSum <= 0) {
-        ideaUndo.lump.push({
+      if (mtgState.oneTimeLumpSum <= 0) {
+        mtgIdeaUndo.lump.push({
           kind: 'primary',
-          prevAmount: state.oneTimeLumpSum,
-          prevDate: state.oneTimeLumpSumDate,
-          appliedAmount: IDEA_LUMP_AMOUNT,
-          appliedDate: state.startDate
+          prevAmount: mtgState.oneTimeLumpSum,
+          prevDate: mtgState.oneTimeLumpSumDate,
+          appliedAmount: MTG_IDEA_LUMP_AMOUNT,
+          appliedDate: mtgState.startDate
         });
-        patch = { oneTimeLumpSum: IDEA_LUMP_AMOUNT, oneTimeLumpSumDate: state.startDate };
-      } else if (state.additionalLumpSums.length < MAX_ADDITIONAL_LUMP_SUMS) {
+        patch = { oneTimeLumpSum: MTG_IDEA_LUMP_AMOUNT, oneTimeLumpSumDate: mtgState.startDate };
+      } else if (mtgState.additionalLumpSums.length < MTG_MAX_ADDITIONAL_LUMP_SUMS) {
         const nextExtras = [
-          ...state.additionalLumpSums.map((entry) => ({ ...entry })),
-          { amount: IDEA_LUMP_AMOUNT, date: state.startDate }
+          ...mtgState.additionalLumpSums.map((entry) => ({ ...entry })),
+          { amount: MTG_IDEA_LUMP_AMOUNT, date: mtgState.startDate }
         ];
-        ideaUndo.lump.push({
+        mtgIdeaUndo.lump.push({
           kind: 'additional',
-          amount: IDEA_LUMP_AMOUNT,
-          date: state.startDate,
+          amount: MTG_IDEA_LUMP_AMOUNT,
+          date: mtgState.startDate,
           expectedAdditionalLen: nextExtras.length
         });
         patch = { additionalLumpSums: nextExtras };
       } else {
         return;
       }
-      toastMsg = `Applied ${money(IDEA_LUMP_AMOUNT)} lump sum`;
+      toastMsg = `Applied ${money(MTG_IDEA_LUMP_AMOUNT)} lump sum`;
     } else if (idea === 'rate') {
-      if (state.annualRate <= 0.05) return;
-      const cut = Math.min(IDEA_RATE_CUT, round2(state.annualRate));
-      const nextRate = round2(Math.max(0, state.annualRate - cut));
-      ideaUndo.rate.push({ cut, resultRate: nextRate });
+      if (mtgState.annualRate <= 0.0001) return;
+      const cut = Math.min(MTG_IDEA_RATE_CUT, mtgRound2(mtgState.annualRate));
+      const nextRate = mtgRound2(Math.max(0, mtgState.annualRate - cut));
+      mtgIdeaUndo.rate.push({ cut, resultRate: nextRate });
       patch = { annualRate: nextRate };
       toastMsg = `Lowered rate to ${nextRate.toFixed(2)}% (−${cut.toFixed(2)}%)`;
     }
 
     if (!patch) return;
     saveIdeaUndoStacks();
-    update(patch, false, undefined, true);
+    mtgUpdate(patch, false, undefined, true);
     syncForm(true);
-    triggerKineticPulse();
-    showToast(toastMsg, {
+    mtgTriggerKineticPulse();
+    mtgShowToast(toastMsg, {
       actionLabel: 'Undo',
       onAction: () => undoStarterIdea(idea)
     });
   };
 
-  $('starter-grid')?.addEventListener('click', (e) => {
+  mtgEl('starter-grid')?.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     const undoBtn = target.closest<HTMLButtonElement>('[data-idea-undo]');
     if (undoBtn) {
@@ -3197,27 +3244,27 @@ const bind = () => {
     const cardIdea = card?.dataset.idea as StarterIdeaId | undefined;
     if (cardIdea) applyStarterIdea(cardIdea);
   });
-  $('btn-idea-goal')?.addEventListener('click', () => toggleGoalSeeker(true, true));
-  $('btn-idea-pin')?.addEventListener('click', () => $('btn-pin')?.click());
+  mtgEl('btn-idea-goal')?.addEventListener('click', () => toggleGoalSeeker(true, true));
+  mtgEl('btn-idea-pin')?.addEventListener('click', () => mtgEl('btn-pin')?.click());
 
   getGoalPresetPills().forEach((pill) => {
     pill.addEventListener('click', () => {
       const yrs = parseInt(pill.dataset.goalYears || '15', 10);
       if (yrs >= 1 && yrs <= 40) {
-        goalTargetMonths = yrs * 12;
-        if (lastAnalysis) {
-          renderGoalSeeker(lastAnalysis, true);
+        mtgGoalTargetMonths = yrs * 12;
+        if (mtgLastAnalysis) {
+          mtgRenderGoalSeeker(mtgLastAnalysis, true);
         }
       }
     });
   });
 
-  const goalYearsInput = $<HTMLInputElement>('in-goal-years');
+  const goalYearsInput = mtgEl<HTMLInputElement>('in-goal-years');
   goalYearsInput?.addEventListener('input', () => {
     const yrs = parseFloat(goalYearsInput.value);
     if (Number.isFinite(yrs) && yrs >= 0.5 && yrs <= 40) {
-      goalTargetMonths = Math.max(1, Math.round(yrs * 12));
-      if (lastAnalysis) renderGoalSeeker(lastAnalysis, true);
+      mtgGoalTargetMonths = Math.max(1, Math.round(yrs * 12));
+      if (mtgLastAnalysis) mtgRenderGoalSeeker(mtgLastAnalysis, true);
     }
   });
   goalYearsInput?.addEventListener('keydown', (e) => {
@@ -3227,30 +3274,30 @@ const bind = () => {
     }
   });
   goalYearsInput?.addEventListener('blur', () => {
-    if (lastAnalysis) {
+    if (mtgLastAnalysis) {
       const yrs = parseFloat(goalYearsInput.value);
       if (Number.isFinite(yrs)) {
-        goalTargetMonths = clamp(Math.round(clamp(yrs, 0.5, 40) * 12), 1, 480);
+        mtgGoalTargetMonths = mtgClamp(Math.round(mtgClamp(yrs, 0.5, 40) * 12), 1, 480);
       }
-      renderGoalSeeker(lastAnalysis, lastAnalysis.loanAmount > 0 && lastAnalysis.plan.numPayments > 0);
-      setField(goalYearsInput, String(Math.round((goalTargetMonths / 12) * 10) / 10), true);
+      mtgRenderGoalSeeker(mtgLastAnalysis, mtgLastAnalysis.loanAmount > 0 && mtgLastAnalysis.plan.numPayments > 0);
+      mtgSetField(goalYearsInput, String(Math.round((mtgGoalTargetMonths / 12) * 10) / 10), true);
     }
     resetMobileViewportOffset();
   });
 
   const syncGoalFromDate = () => {
-    if (!lastAnalysis) return;
-    const start = parseDate(lastAnalysis.inputs.startDate);
-    const m = parseInt($<HTMLSelectElement>('in-goal-month').value || '0', 10);
-    const y = parseInt($<HTMLInputElement>('in-goal-year').value || String(start.getFullYear()), 10);
+    if (!mtgLastAnalysis) return;
+    const start = mtgParseDate(mtgLastAnalysis.inputs.startDate);
+    const m = parseInt(mtgEl<HTMLSelectElement>('in-goal-month').value || '0', 10);
+    const y = parseInt(mtgEl<HTMLInputElement>('in-goal-year').value || String(start.getFullYear()), 10);
     if (Number.isFinite(m) && Number.isFinite(y) && y >= 1990 && y <= 2150) {
       const months = (y - start.getFullYear()) * 12 + (m - start.getMonth()) + 1;
-      goalTargetMonths = clamp(months, 1, 480);
-      renderGoalSeeker(lastAnalysis, true);
+      mtgGoalTargetMonths = mtgClamp(months, 1, 480);
+      mtgRenderGoalSeeker(mtgLastAnalysis, true);
     }
   };
-  $('in-goal-month')?.addEventListener('change', syncGoalFromDate);
-  const goalYearInput = $<HTMLInputElement>('in-goal-year');
+  mtgEl('in-goal-month')?.addEventListener('change', syncGoalFromDate);
+  const goalYearInput = mtgEl<HTMLInputElement>('in-goal-year');
   goalYearInput?.addEventListener('input', syncGoalFromDate);
   goalYearInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -3259,70 +3306,70 @@ const bind = () => {
     }
   });
   goalYearInput?.addEventListener('blur', () => {
-    if (lastAnalysis) {
-      const start = parseDate(lastAnalysis.inputs.startDate);
-      const targetDate = addMonthsClamped(start, Math.max(0, goalTargetMonths - 1));
-      setField(goalYearInput, String(targetDate.getFullYear()), true);
+    if (mtgLastAnalysis) {
+      const start = mtgParseDate(mtgLastAnalysis.inputs.startDate);
+      const targetDate = mtgAddMonthsClamped(start, Math.max(0, mtgGoalTargetMonths - 1));
+      mtgSetField(goalYearInput, String(targetDate.getFullYear()), true);
     }
     resetMobileViewportOffset();
   });
 
-  $('btn-goal-apply')?.addEventListener('click', () => {
-    if (!lastGoalResult || !lastAnalysis) return;
-    const previousState = cloneState(state);
-    const previousEntry = { ...entryStrategy };
-    const previousEntryRatio = entryPaymentIncreaseRatio;
-    const previousRatio = paymentIncreaseRatio;
-    const req = lastGoalResult.requiredExtraMonthly;
-    const c = lastAnalysis.inputs.country;
-    const targetStr = formatMonthYear(lastGoalResult.projectedPayoffDate, c);
+  mtgEl('btn-goal-apply')?.addEventListener('click', () => {
+    if (!mtgLastGoalResult || !mtgLastAnalysis) return;
+    const previousState = cloneState(mtgState);
+    const previousEntry = { ...mtgEntryStrategy };
+    const previousEntryRatio = mtgEntryPaymentIncreaseRatio;
+    const previousRatio = mtgPaymentIncreaseRatio;
+    const req = mtgLastGoalResult.requiredExtraMonthly;
+    const c = mtgLastAnalysis.inputs.country;
+    const targetStr = mtgFormatMonthYear(mtgLastGoalResult.projectedPayoffDate, c);
 
-    update({ extraMonthly: req }, false, undefined, true);
+    mtgUpdate({ extraMonthly: req }, false, undefined, true);
     syncForm(true);
-    triggerKineticPulse();
-    showToast(`Extra set to ${formatMoney(req, c)}/mo (target: ${targetStr})`, {
+    mtgTriggerKineticPulse();
+    mtgShowToast(`Extra set to ${mtgFormatMoney(req, c)}/mo (target: ${targetStr})`, {
       actionLabel: 'Undo',
       onAction: () => {
-        entryStrategy = previousEntry;
-        entryPaymentIncreaseRatio = previousEntryRatio;
-        update(previousState, true, previousRatio, true);
+        mtgEntryStrategy = previousEntry;
+        mtgEntryPaymentIncreaseRatio = previousEntryRatio;
+        mtgUpdate(previousState, true, previousRatio, true);
         syncForm(true);
-        triggerKineticPulse();
-        showToast('Reverted target payoff change');
+        mtgTriggerKineticPulse();
+        mtgShowToast('Reverted target payoff change');
       }
     });
   });
 
   // Actionable Notes delegation (e.g. LTV Cliff 20% Nudge)
-  $('notes')?.addEventListener('click', (e) => {
+  mtgEl('notes')?.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-note-action]');
     if (!btn) return;
     const idx = parseInt(btn.dataset.noteAction || '-1', 10);
-    const action = lastNoteActions[idx];
+    const action = mtgLastNoteActions[idx];
     if (!action) return;
 
-    const previousState = cloneState(state);
-    const previousEntry = { ...entryStrategy };
-    const previousEntryRatio = entryPaymentIncreaseRatio;
-    const previousRatio = paymentIncreaseRatio;
-    update(action.patch, false, undefined, true);
+    const previousState = cloneState(mtgState);
+    const previousEntry = { ...mtgEntryStrategy };
+    const previousEntryRatio = mtgEntryPaymentIncreaseRatio;
+    const previousRatio = mtgPaymentIncreaseRatio;
+    mtgUpdate(action.patch, false, undefined, true);
     syncForm(true);
-    triggerKineticPulse();
-    showToast(action.toastMessage || 'Applied recommendation', {
+    mtgTriggerKineticPulse();
+    mtgShowToast(action.toastMessage || 'Applied recommendation', {
       actionLabel: 'Undo',
       onAction: () => {
-        entryStrategy = previousEntry;
-        entryPaymentIncreaseRatio = previousEntryRatio;
-        update(previousState, true, previousRatio, true);
+        mtgEntryStrategy = previousEntry;
+        mtgEntryPaymentIncreaseRatio = previousEntryRatio;
+        mtgUpdate(previousState, true, previousRatio, true);
         syncForm(true);
-        triggerKineticPulse();
-        showToast('Reverted change');
+        mtgTriggerKineticPulse();
+        mtgShowToast('Reverted change');
       }
     });
   });
 
   // Schedule view switch & lazy-open rendering
-  const scheduleDetailsEl = $<HTMLDetailsElement>('schedule-details');
+  const scheduleDetailsEl = mtgEl<HTMLDetailsElement>('schedule-details');
   document.querySelector<HTMLElement>('.schedule-switch')?.addEventListener('click', (e) => {
     e.stopPropagation();
   });
@@ -3332,9 +3379,9 @@ const bind = () => {
       if (scheduleDetailsEl && !scheduleDetailsEl.open) {
         scheduleDetailsEl.open = true;
       }
-      if (view !== scheduleView) {
-        scheduleView = view;
-        render();
+      if (view !== mtgScheduleView) {
+        mtgScheduleView = view;
+        mtgRender();
       }
     };
     btn.addEventListener('click', (e) => {
@@ -3369,32 +3416,32 @@ const bind = () => {
   });
   if (scheduleDetailsEl) {
     scheduleDetailsEl.addEventListener('toggle', () => {
-      if (scheduleDetailsEl.open && scheduleDirty && lastAnalysis) {
-        renderScheduleRows(lastAnalysis, lastMilestones);
-        scheduleDirty = false;
+      if (scheduleDetailsEl.open && mtgScheduleDirty && mtgLastAnalysis) {
+        renderScheduleRows(mtgLastAnalysis, mtgLastMilestones);
+        mtgScheduleDirty = false;
       }
     });
   }
 
   // Payment Increase Privilege (comma-formatted Hero input)
-  const toggleEl = $<HTMLInputElement>('toggle-payment-increase');
+  const toggleEl = mtgEl<HTMLInputElement>('toggle-payment-increase');
   if (toggleEl) {
     toggleEl.addEventListener('change', () => {
       const enabled = toggleEl.checked;
       if (!enabled) {
-        update({ paymentIncreaseEnabled: false, customPayment: 0 }, false, 1);
+        mtgUpdate({ paymentIncreaseEnabled: false, customPayment: 0 }, false, 1);
         return;
       }
       const patch: Partial<MortgageInputs> = { paymentIncreaseEnabled: true };
-      if (lastAnalysis) {
-        const baseVal = lastAnalysis.basePayment;
-        const maxVal = lastAnalysis.maxPayment;
-        if (!state.customPayment || state.customPayment < baseVal || state.customPayment > maxVal) {
-          patch.customPayment = round2(clamp(baseVal * paymentIncreaseRatio, baseVal, maxVal));
+      if (mtgLastAnalysis) {
+        const baseVal = mtgLastAnalysis.basePayment;
+        const maxVal = mtgLastAnalysis.maxPayment;
+        if (!mtgState.customPayment || mtgState.customPayment < baseVal || mtgState.customPayment > maxVal) {
+          patch.customPayment = mtgRound2(mtgClamp(baseVal * mtgPaymentIncreaseRatio, baseVal, maxVal));
         }
       }
-      update(patch, false, undefined, true);
-      const input = $<HTMLInputElement>('in-payment-increase');
+      mtgUpdate(patch, false, undefined, true);
+      const input = mtgEl<HTMLInputElement>('in-payment-increase');
       if (input) {
         input.focus();
         input.select();
@@ -3402,11 +3449,11 @@ const bind = () => {
     });
   }
 
-  const customInput = $<HTMLInputElement>('in-payment-increase');
+  const customInput = mtgEl<HTMLInputElement>('in-payment-increase');
   if (customInput) {
     customInput.addEventListener('input', () => {
       const caret = customInput.selectionStart ?? customInput.value.length;
-      const formatted = formatLiveCurrencyInput(customInput.value, caret, 2);
+      const formatted = mtgFormatLiveCurrencyInput(customInput.value, caret, 2);
       if (customInput.value !== formatted.value) {
         customInput.value = formatted.value;
         try {
@@ -3416,18 +3463,18 @@ const bind = () => {
         }
       }
       if (formatted.value.trim() === '') {
-        if (lastAnalysis) {
-          update({ customPayment: lastAnalysis.basePayment }, false, 1);
+        if (mtgLastAnalysis) {
+          mtgUpdate({ customPayment: mtgLastAnalysis.basePayment }, false, 1);
         }
         return;
       }
-      const val = parseCurrencyInput(formatted.value);
+      const val = mtgParseCurrencyInput(formatted.value);
       if (Number.isFinite(val)) {
-        if (lastAnalysis && val > lastAnalysis.maxPayment) {
-          customInput.value = formatCurrencyInput(lastAnalysis.maxPayment, 2);
-          update({ customPayment: lastAnalysis.maxPayment }, false, 2);
+        if (mtgLastAnalysis && val > mtgLastAnalysis.maxPayment) {
+          customInput.value = mtgFormatCurrencyInput(mtgLastAnalysis.maxPayment, 2);
+          mtgUpdate({ customPayment: mtgLastAnalysis.maxPayment }, false, 2);
         } else {
-          update({ customPayment: val });
+          mtgUpdate({ customPayment: val });
         }
       }
     });
@@ -3440,18 +3487,18 @@ const bind = () => {
     });
 
     customInput.addEventListener('blur', () => {
-      if (lastAnalysis) {
-        const val = parseCurrencyInput(customInput.value);
-        const clamped = round2(
-          clamp(
-            Number.isFinite(val) ? val : lastAnalysis.basePayment,
-            lastAnalysis.basePayment,
-            lastAnalysis.maxPayment
+      if (mtgLastAnalysis) {
+        const val = mtgParseCurrencyInput(customInput.value);
+        const clamped = mtgRound2(
+          mtgClamp(
+            Number.isFinite(val) ? val : mtgLastAnalysis.basePayment,
+            mtgLastAnalysis.basePayment,
+            mtgLastAnalysis.maxPayment
           )
         );
-        customInput.value = formatCurrencyInput(clamped, 2);
-        if (clamped !== state.customPayment) {
-          update({ customPayment: clamped });
+        customInput.value = mtgFormatCurrencyInput(clamped, 2);
+        if (clamped !== mtgState.customPayment) {
+          mtgUpdate({ customPayment: clamped });
         }
       }
       resetMobileViewportOffset();
@@ -3459,63 +3506,63 @@ const bind = () => {
   }
 
   const applyChip = (ratio: number, calc: (base: number, max: number) => number) => {
-    if (lastAnalysis) {
-      const val = calc(lastAnalysis.basePayment, lastAnalysis.maxPayment);
-      const input = $<HTMLInputElement>('in-payment-increase');
-      if (input) setField(input, formatCurrencyInput(val, 2), true);
-      update({ customPayment: val }, false, ratio, true);
-      triggerKineticPulse();
+    if (mtgLastAnalysis) {
+      const val = calc(mtgLastAnalysis.basePayment, mtgLastAnalysis.maxPayment);
+      const input = mtgEl<HTMLInputElement>('in-payment-increase');
+      if (input) mtgSetField(input, mtgFormatCurrencyInput(val, 2), true);
+      mtgUpdate({ customPayment: val }, false, ratio, true);
+      mtgTriggerKineticPulse();
     }
   };
 
-  $('chip-base')?.addEventListener('click', () => applyChip(1, (base) => base));
-  $('chip-plus-10')?.addEventListener('click', () =>
-    applyChip(1.1, (base, max) => Math.min(max, round2(base * 1.1)))
+  mtgEl('chip-base')?.addEventListener('click', () => applyChip(1, (base) => base));
+  mtgEl('chip-plus-10')?.addEventListener('click', () =>
+    applyChip(1.1, (base, max) => Math.min(max, mtgRound2(base * 1.1)))
   );
-  $('chip-plus-25')?.addEventListener('click', () =>
-    applyChip(1.25, (base, max) => Math.min(max, round2(base * 1.25)))
+  mtgEl('chip-plus-25')?.addEventListener('click', () =>
+    applyChip(1.25, (base, max) => Math.min(max, mtgRound2(base * 1.25)))
   );
-  $('chip-double')?.addEventListener('click', () => applyChip(2, (_, max) => max));
+  mtgEl('chip-double')?.addEventListener('click', () => applyChip(2, (_, max) => max));
 
   // Reset
-  $('btn-reset').addEventListener('click', () => {
-    const previousState = cloneState(state);
-    const previousEntry = { ...entryStrategy };
-    const previousEntryRatio = entryPaymentIncreaseRatio;
-    const previousRatio = paymentIncreaseRatio;
-    const previousShock = renewalShockOffset;
-    const previousCustomRenewal = customRenewalRate;
-    state = {
-      ...DEFAULT_INPUTS,
+  mtgEl('btn-reset').addEventListener('click', () => {
+    const previousState = cloneState(mtgState);
+    const previousEntry = { ...mtgEntryStrategy };
+    const previousEntryRatio = mtgEntryPaymentIncreaseRatio;
+    const previousRatio = mtgPaymentIncreaseRatio;
+    const previousShock = mtgRenewalShockOffset;
+    const previousCustomRenewal = mtgCustomRenewalRate;
+    mtgState = {
+      ...MTG_DEFAULT_INPUTS,
       additionalLumpSums: [],
-      country: state.country,
-      amortizationYears: REGIONS[state.country].defaultAmortizationYears,
-      termYears: REGIONS[state.country].defaultTermYears,
-      startDate: defaultStartDate()
+      country: mtgState.country,
+      amortizationYears: MTG_REGIONS[mtgState.country].defaultAmortizationYears,
+      termYears: MTG_REGIONS[mtgState.country].defaultTermYears,
+      startDate: mtgDefaultStartDate()
     };
-    paymentIncreaseRatio = 1;
-    entryPaymentIncreaseRatio = 1;
-    entryStrategy = extractStrategyInputs(state);
-    renewalShockOffset = 1;
-    customRenewalRate = null;
+    mtgPaymentIncreaseRatio = 1;
+    mtgEntryPaymentIncreaseRatio = 1;
+    mtgEntryStrategy = extractStrategyInputs(mtgState);
+    mtgRenewalShockOffset = 1;
+    mtgCustomRenewalRate = null;
     clearIdeaUndoStacks();
-    clearUrlQueryIfPresent();
-    saveNow();
+    mtgClearUrlQueryIfPresent();
+    mtgSaveNow();
     syncForm(true);
-    render(true);
-    triggerKineticPulse();
-    showToast('Parameters reset to default', {
+    mtgRender(true);
+    mtgTriggerKineticPulse();
+    mtgShowToast('Parameters reset to default', {
       actionLabel: 'Undo',
       onAction: () => {
-        entryStrategy = previousEntry;
-        entryPaymentIncreaseRatio = previousEntryRatio;
-        renewalShockOffset = previousShock;
-        customRenewalRate = previousCustomRenewal;
-        update(previousState, true, previousRatio, true);
+        mtgEntryStrategy = previousEntry;
+        mtgEntryPaymentIncreaseRatio = previousEntryRatio;
+        mtgRenewalShockOffset = previousShock;
+        mtgCustomRenewalRate = previousCustomRenewal;
+        mtgUpdate(previousState, true, previousRatio, true);
         syncForm(true);
         syncCostsSectionOpen();
-        triggerKineticPulse();
-        showToast('Restored previous parameters');
+        mtgTriggerKineticPulse();
+        mtgShowToast('Restored previous parameters');
       }
     });
   });
@@ -3527,21 +3574,21 @@ const bind = () => {
   };
 
   // Header & schedule actions
-  bindSuiteSwitcher();
-  $('btn-share')?.addEventListener('click', sharePlan);
-  bindThemePopover();
-  $('btn-layout-wide')?.addEventListener('click', () => {
-    const nextWide = !isWideLayout();
-    applyWideLayout(nextWide, true);
-    showToast(nextWide ? 'Wide studio layout enabled' : 'Standard layout restored');
+  mtgBindSuiteSwitcher();
+  mtgEl('btn-share')?.addEventListener('click', sharePlan);
+  mtgBindThemePopover();
+  mtgEl('btn-layout-wide')?.addEventListener('click', () => {
+    const nextWide = !mtgIsWideLayout();
+    mtgApplyWideLayout(nextWide, true);
+    mtgShowToast(nextWide ? 'Wide studio layout enabled' : 'Standard layout restored');
   });
-  $('btn-print')?.addEventListener('click', triggerPrint);
-  $('btn-print-table')?.addEventListener('click', triggerPrint);
-  $('btn-csv')?.addEventListener('click', downloadCsv);
-  $('btn-copy-summary')?.addEventListener('click', copyExecutiveSummary);
+  mtgEl('btn-print')?.addEventListener('click', triggerPrint);
+  mtgEl('btn-print-table')?.addEventListener('click', triggerPrint);
+  mtgEl('btn-csv')?.addEventListener('click', downloadCsv);
+  mtgEl('btn-copy-summary')?.addEventListener('click', copyExecutiveSummary);
 
   // Milestone Showcase navigation (Schedule ↓ and Balance Chart ↑)
-  const showcase = $('milestones-showcase');
+  const showcase = mtgEl('milestones-showcase');
   if (showcase) {
     showcase.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
@@ -3550,9 +3597,9 @@ const bind = () => {
       const actionBtn = target.closest<HTMLButtonElement>('[data-milestone-action]');
       const yr = parseInt(card.dataset.year || '0', 10);
       const mo = parseInt(card.dataset.month || '0', 10);
-      const key = card.dataset.milestone as MilestoneData['key'] | undefined;
+      const key = card.dataset.milestone as MtgMilestoneData['key'] | undefined;
       if (actionBtn?.dataset.milestoneAction === 'chart') {
-        const ms = key ? lastMilestones.find((m) => m.key === key) : undefined;
+        const ms = key ? mtgLastMilestones.find((m) => m.key === key) : undefined;
         jumpToBalanceChart(mo, {
           milestoneKey: key,
           announcement: ms
@@ -3566,7 +3613,7 @@ const bind = () => {
   }
 
   // Amortization schedule row -> Balance over time chart spotlight
-  const scheduleBody = $('schedule-body');
+  const scheduleBody = mtgEl('schedule-body');
   if (scheduleBody) {
     scheduleBody.addEventListener('click', (e) => {
       const sel = window.getSelection();
@@ -3599,7 +3646,7 @@ const bind = () => {
     });
   }
 
-  $('mortgage-form').addEventListener('submit', (e) => {
+  mtgEl('mortgage-form').addEventListener('submit', (e) => {
     e.preventDefault();
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
@@ -3608,57 +3655,57 @@ const bind = () => {
   });
 };
 
-let printPrepared = false;
-let scheduleWasClosedBeforePrint = false;
+let mtgPrintPrepared = false;
+let mtgScheduleWasClosedBeforePrint = false;
 
 const prepareForPrint = () => {
-  if (printPrepared) return;
+  if (mtgPrintPrepared) return;
   const details = document.querySelector<HTMLDetailsElement>('details.schedule');
   if (details && !details.open) {
-    scheduleWasClosedBeforePrint = true;
+    mtgScheduleWasClosedBeforePrint = true;
     details.open = true;
   }
-  if (scheduleDirty && lastAnalysis) {
-    renderScheduleRows(lastAnalysis, lastMilestones);
-    scheduleDirty = false;
+  if (mtgScheduleDirty && mtgLastAnalysis) {
+    renderScheduleRows(mtgLastAnalysis, mtgLastMilestones);
+    mtgScheduleDirty = false;
   }
-  printPrepared = true;
+  mtgPrintPrepared = true;
   setPrintLightMode(true);
-  chartsManager?.preparePrintCharts();
+  mtgChartsManager?.preparePrintCharts();
 };
 
 const restoreAfterPrint = () => {
-  if (scheduleWasClosedBeforePrint) {
+  if (mtgScheduleWasClosedBeforePrint) {
     const details = document.querySelector<HTMLDetailsElement>('details.schedule');
     if (details) details.open = false;
-    scheduleWasClosedBeforePrint = false;
+    mtgScheduleWasClosedBeforePrint = false;
   }
-  if (printPrepared) {
-    printPrepared = false;
+  if (mtgPrintPrepared) {
+    mtgPrintPrepared = false;
     setPrintLightMode(false);
-    chartsManager?.drawAll();
+    mtgChartsManager?.drawAll();
   }
 };
 
 window.addEventListener('DOMContentLoaded', () => {
-  initTheme();
-  initLayout();
+  mtgInitTheme();
+  mtgInitLayout();
   loadIdeaUndoStacks();
   // Do not clobber the user's locally saved mortgage when opening a shared plan URL
-  if (!hydratedFromUrl) saveNow();
+  if (!mtgHydratedFromUrl) mtgSaveNow();
   syncForm();
   syncCostsSectionOpen();
   bind();
-  render();
+  mtgRender();
 });
 
 // Flush any debounced state edits before mobile/desktop tab suspension or reload
-const flushPendingSave = () => {
-  if (hasPendingSave) saveNow();
+const mtgFlushPendingSave = () => {
+  if (mtgHasPendingSave) mtgSaveNow();
 };
-window.addEventListener('pagehide', flushPendingSave);
+window.addEventListener('pagehide', mtgFlushPendingSave);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') flushPendingSave();
+  if (document.visibilityState === 'hidden') mtgFlushPendingSave();
 });
 
 // Register lightweight offline Service Worker in production builds
@@ -3673,8 +3720,8 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && /^https?:$/.test(win
 // Crisp vector print redraw in high-contrast light mode (with matchMedia fallback for Safari/iOS)
 window.addEventListener('beforeprint', prepareForPrint);
 window.addEventListener('afterprint', restoreAfterPrint);
-const printMql = typeof window !== 'undefined' ? window.matchMedia?.('print') ?? null : null;
-addMqlListener(printMql, (e) => {
+const mtgPrintMql = typeof window !== 'undefined' ? window.matchMedia?.('print') ?? null : null;
+mtgAddMqlListener(mtgPrintMql, (e) => {
   if (e.matches) prepareForPrint();
   else restoreAfterPrint();
 });

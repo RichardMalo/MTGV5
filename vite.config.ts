@@ -23,7 +23,7 @@ async function getYahooSession(forceRefresh = false): Promise<YahooSession> {
   if (sessionPromise && !forceRefresh) {
     return sessionPromise;
   }
-  sessionPromise = (async () => {
+  const currentPromise = (async () => {
     const r1 = await fetch('https://fc.yahoo.com', {
       headers: { 'User-Agent': UA, Accept: 'text/html' },
       redirect: 'manual',
@@ -45,11 +45,14 @@ async function getYahooSession(forceRefresh = false): Promise<YahooSession> {
     yahooSession = { cookie, crumb, fetchedAt: Date.now() };
     return yahooSession;
   })();
+  sessionPromise = currentPromise;
 
   try {
-    return await sessionPromise;
+    return await currentPromise;
   } finally {
-    sessionPromise = null;
+    if (sessionPromise === currentPromise) {
+      sessionPromise = null;
+    }
   }
 }
 
@@ -120,8 +123,10 @@ function createMarketMiddleware() {
           if (yRes.ok) {
             const data = (await yRes.json()) as { quoteResponse?: { result?: unknown[] } };
             const quotes = data.quoteResponse?.result ?? [];
-            sendJson(res, 200, { quotes, source: 'yahoo-v7', timestamp: Date.now() });
-            return;
+            if (quotes.length > 0) {
+              sendJson(res, 200, { quotes, source: 'yahoo-v7', timestamp: Date.now() });
+              return;
+            }
           }
         } catch {
           // Fall through to v8 chart meta fallback
@@ -135,19 +140,42 @@ function createMarketMiddleware() {
                 { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) }
               );
               if (!r.ok) return null;
-              const j = (await r.json()) as { chart?: { result?: Array<{ meta?: Record<string, unknown> }> } };
-              const m = j.chart?.result?.[0]?.meta;
+              const j = (await r.json()) as {
+                chart?: {
+                  result?: Array<{
+                    meta?: Record<string, unknown>;
+                    indicators?: { quote?: Array<{ close?: Array<number | null> }> };
+                  }>;
+                };
+              };
+              const res0 = j.chart?.result?.[0];
+              const m = res0?.meta;
               if (!m) return null;
+              const price = typeof m.regularMarketPrice === 'number' ? m.regularMarketPrice : null;
+              const validCloses = (res0?.indicators?.quote?.[0]?.close ?? []).filter(
+                (v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
+              );
+              const penultimateClose = validCloses.length >= 2 ? validCloses[validCloses.length - 2] : null;
+              const prevClose =
+                (typeof m.regularMarketPreviousClose === 'number' && m.regularMarketPreviousClose > 0
+                  ? m.regularMarketPreviousClose
+                  : null) ??
+                (typeof m.previousClose === 'number' && m.previousClose > 0 ? m.previousClose : null) ??
+                penultimateClose ??
+                (typeof m.chartPreviousClose === 'number' && m.chartPreviousClose > 0 ? m.chartPreviousClose : null);
+              const dayChange = price !== null && prevClose !== null ? price - prevClose : undefined;
+              const dayChangePct =
+                dayChange !== undefined && prevClose && prevClose > 0 ? (dayChange / prevClose) * 100 : undefined;
               return {
                 symbol: m.symbol ?? sym,
                 shortName: m.shortName ?? m.longName ?? sym,
                 longName: m.longName ?? m.shortName ?? sym,
                 fullExchangeName: m.fullExchangeName ?? m.exchangeName,
                 currency: m.currency ?? 'USD',
-                regularMarketPrice: m.regularMarketPrice,
-                regularMarketPreviousClose: m.chartPreviousClose ?? m.previousClose,
-                regularMarketChange: m.fulldayChange,
-                regularMarketChangePercent: m.regularMarketChangePercent ?? m.fulldayChangePercent,
+                regularMarketPrice: price,
+                regularMarketPreviousClose: prevClose,
+                regularMarketChange: dayChange,
+                regularMarketChangePercent: dayChangePct,
                 regularMarketDayHigh: m.regularMarketDayHigh,
                 regularMarketDayLow: m.regularMarketDayLow,
                 regularMarketVolume: m.regularMarketVolume,
@@ -227,7 +255,7 @@ function createMarketMiddleware() {
           signal: AbortSignal.timeout(7000)
         });
         if (!yRes.ok) {
-          sendJson(res, 200, { quotes: [] });
+          sendJson(res, yRes.status, { error: `Yahoo search failed (${yRes.status})`, quotes: [] });
           return;
         }
         const data = (await yRes.json()) as { quotes?: unknown[] };

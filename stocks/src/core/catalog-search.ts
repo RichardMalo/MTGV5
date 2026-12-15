@@ -5,7 +5,7 @@
  */
 
 import type { SearchSuggestion } from './types.js';
-import { STOCK_CATALOG } from '../data/stock-catalog.js';
+import { STK_STOCK_CATALOG } from '../data/stock-catalog.js';
 
 interface ScoredEntry {
   score: number;
@@ -46,7 +46,7 @@ export function searchLocalCatalog(
       'XEQT.TO',
       'VOO'
     ];
-    const bySym = new Map(STOCK_CATALOG.map((c) => [c.symbol, c]));
+    const bySym = new Map(STK_STOCK_CATALOG.map((c) => [c.symbol, c]));
     return popular
       .map((sym) => bySym.get(sym))
       .filter((c): c is NonNullable<typeof c> => Boolean(c))
@@ -60,7 +60,7 @@ export function searchLocalCatalog(
 
   const scored: ScoredEntry[] = [];
 
-  for (const item of STOCK_CATALOG) {
+  for (const item of STK_STOCK_CATALOG) {
     const sym = item.symbol;
     const symNoSuffix = sym.replace(/\.(TO|V|NE)$/, '');
     const symDot = sym.replace(/-/g, '.');

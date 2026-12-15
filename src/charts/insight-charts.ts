@@ -12,42 +12,42 @@
  */
 
 import { Analysis, MortgageInputs } from '../core/types.js';
-import { formatDuration, formatMoney, formatMonthYear } from '../core/format.js';
+import { mtgFormatDuration, mtgFormatMoney, mtgFormatMonthYear } from '../core/format.js';
 import {
-  addMonthsClamped,
+  mtgAddMonthsClamped,
   cappedPrepaymentPerYear,
   collectOneTimeLumpSums,
   equivalentPreTaxRange,
-  parseDate,
+  mtgParseDate,
   sameActiveLumpSums
 } from '../core/mortgage.js';
-import { REGIONS } from '../core/regions.js';
+import { MTG_REGIONS } from '../core/regions.js';
 import {
   CumulativeSeries,
-  DelayPoint,
+  MtgDelayPoint,
   ExtraSweep,
   Strategy,
   StrategyInputs,
   TippingPoint,
   YearSplit,
-  costOfWaiting,
+  mtgCostOfWaiting,
   cumulativeAt,
   cumulativeInterest,
   extraPaymentSweep,
-  strategyLeaderboard,
+  mtgStrategyLeaderboard,
   tippingPoint
 } from '../core/scenarios.js';
 import {
-  ChartDims,
-  ChartPadding,
-  ChartThemeColors,
-  drawEmptyState,
-  drawMoneyGrid,
-  drawPill,
+  MtgChartDims,
+  MtgChartPadding,
+  MtgChartThemeColors,
+  mtgDrawEmptyState,
+  mtgDrawMoneyGrid,
+  mtgDrawPill,
   drawYearAxis,
-  font,
-  formatCompactMoney,
-  getNiceTicks
+  mtgFont,
+  mtgFormatCompactMoney,
+  mtgGetNiceTicks
 } from './chart-utils.js';
 
 // ---------------------------------------------------------------------------
@@ -55,12 +55,12 @@ import {
 // ---------------------------------------------------------------------------
 
 /** Example used by "cost of waiting" before the user has entered any strategy. */
-export const EXAMPLE_EXTRA = 100;
+export const MTG_EXAMPLE_EXTRA = 100;
 
-export interface InsightData {
+export interface MtgInsightData {
   sweep: ExtraSweep | null;
   strategies: Strategy[];
-  waiting: DelayPoint[];
+  waiting: MtgDelayPoint[];
   /** True when `waiting` uses the +EXAMPLE_EXTRA/mo example instead of the user's plan. */
   waitingIsExample: boolean;
   planCum: CumulativeSeries;
@@ -70,19 +70,20 @@ export interface InsightData {
 }
 
 /** Lazily computes scenario series on first access and caches per render. */
-export const computeInsights = (a: Analysis, entryStrategy?: StrategyInputs): InsightData => {
+export const mtgComputeInsights = (a: Analysis, entryStrategy?: StrategyInputs): MtgInsightData => {
   const hasActivePrepay =
-    a.inputs.frequency.startsWith('accelerated') ||
-    a.inputs.extraMonthly > 0 ||
-    a.inputs.annualLumpSum > 0 ||
-    collectOneTimeLumpSums(a.inputs).length > 0 ||
-    (REGIONS[a.inputs.country].supportsOffset && a.inputs.offsetBalance > 0) ||
-    a.paymentIncrease > 0;
+    a.hasStrategy &&
+    (a.inputs.frequency.startsWith('accelerated') ||
+      a.inputs.extraMonthly > 0 ||
+      a.inputs.annualLumpSum > 0 ||
+      collectOneTimeLumpSums(a.inputs).length > 0 ||
+      (MTG_REGIONS[a.inputs.country].supportsOffset && a.inputs.offsetBalance > 0) ||
+      a.paymentIncrease > 0);
   const waitingIsExample = !hasActivePrepay;
 
   let sweepVal: ExtraSweep | null | undefined;
   let strategiesVal: Strategy[] | undefined;
-  let waitingVal: DelayPoint[] | undefined;
+  let waitingVal: MtgDelayPoint[] | undefined;
   let planCumVal: CumulativeSeries | undefined;
   let baseCumVal: CumulativeSeries | undefined;
   let planTipVal: TippingPoint | undefined;
@@ -94,20 +95,20 @@ export const computeInsights = (a: Analysis, entryStrategy?: StrategyInputs): In
       return sweepVal;
     },
     get strategies() {
-      if (strategiesVal === undefined) strategiesVal = strategyLeaderboard(a, entryStrategy);
+      if (strategiesVal === undefined) strategiesVal = mtgStrategyLeaderboard(a, entryStrategy);
       return strategiesVal;
     },
     get waiting() {
       if (waitingVal === undefined) {
         waitingVal = waitingIsExample
-          ? costOfWaiting(a, undefined, {
+          ? mtgCostOfWaiting(a, undefined, {
               frequency: 'monthly',
-              extraMonthly: EXAMPLE_EXTRA,
+              extraMonthly: MTG_EXAMPLE_EXTRA,
               extraMonthlyTiming: a.inputs.extraMonthlyTiming,
               annualLumpSum: 0,
               paymentIncrease: 0
             })
-          : costOfWaiting(a);
+          : mtgCostOfWaiting(a);
       }
       return waitingVal;
     },
@@ -131,52 +132,52 @@ export const computeInsights = (a: Analysis, entryStrategy?: StrategyInputs): In
   };
 };
 
-export interface ApplyAction {
+export interface MtgApplyAction {
   patch: Partial<MortgageInputs>;
   message: string;
 }
 
-export interface ChartContext {
+export interface MtgChartContext {
   ctx: CanvasRenderingContext2D;
-  dims: ChartDims;
+  dims: MtgChartDims;
   a: Analysis;
-  d: InsightData;
-  colors: ChartThemeColors;
+  d: MtgInsightData;
+  colors: MtgChartThemeColors;
   hover: number | null;
 }
 
-export interface InsightChart {
+export interface MtgInsightChart {
   id: string;
   height: number;
   expandedHeight: number;
-  padding: ChartPadding;
-  draw(c: ChartContext): void;
+  padding: MtgChartPadding;
+  draw(c: MtgChartContext): void;
   /** Maps a canvas-local point to a hover index (or null when outside). */
-  hit(x: number, y: number, dims: ChartDims, a: Analysis, d: InsightData): number | null;
-  tooltip(i: number, a: Analysis, d: InsightData): string;
+  hit(x: number, y: number, dims: MtgChartDims, a: Analysis, d: MtgInsightData): number | null;
+  tooltip(i: number, a: Analysis, d: MtgInsightData): string;
   /** One-sentence takeaway shown under the chart (HTML). */
-  caption(a: Analysis, d: InsightData): string;
+  caption(a: Analysis, d: MtgInsightData): string;
   /** Accessible plain-text summary for canvas aria-label. */
-  ariaLabel?(a: Analysis, d: InsightData): string;
+  ariaLabel?(a: Analysis, d: MtgInsightData): string;
   /** Whether clicking the chart changes the user's plan. */
-  isClickable(a: Analysis, d: InsightData): boolean;
+  isClickable(a: Analysis, d: MtgInsightData): boolean;
   /** Number of discrete hoverable/selectable points for keyboard navigation. */
-  itemCount?(a: Analysis, d: InsightData): number;
-  apply?(i: number, a: Analysis, d: InsightData): ApplyAction | null;
+  itemCount?(a: Analysis, d: MtgInsightData): number;
+  apply?(i: number, a: Analysis, d: MtgInsightData): MtgApplyAction | null;
 }
 
-const DEFAULT_PADDING: ChartPadding = { top: 20, right: 20, bottom: 38, left: 62 };
+const MTG_DEFAULT_PADDING: MtgChartPadding = { top: 20, right: 20, bottom: 38, left: 62 };
 
-const money = (a: Analysis, x: number) => formatMoney(x, a.inputs.country);
-const compact = (a: Analysis, x: number) => formatCompactMoney(x, a.inputs.country);
-const b = (s: string) => `<strong>${s}</strong>`;
+const money = (a: Analysis, x: number) => mtgFormatMoney(x, a.inputs.country);
+const mtgCompact = (a: Analysis, x: number) => mtgFormatCompactMoney(x, a.inputs.country);
+const mtgBold = (s: string) => `<strong>${s}</strong>`;
 
 /** Calendar date at `years` of payments (1-based: first payment is at `startDate`). */
 const dateAfter = (a: Analysis, years: number): Date =>
-  addMonthsClamped(parseDate(a.inputs.startDate), Math.max(0, Math.round(years * 12) - 1));
-const monthYear = (a: Analysis, dt: Date | null) => formatMonthYear(dt, a.inputs.country);
+  mtgAddMonthsClamped(mtgParseDate(a.inputs.startDate), Math.max(0, Math.round(years * 12) - 1));
+const monthYear = (a: Analysis, dt: Date | null) => mtgFormatMonthYear(dt, a.inputs.country);
 
-const lastOf = <T>(arr: T[]): T => arr[arr.length - 1]!;
+const mtgLastOf = <T>(arr: T[]): T => arr[arr.length - 1]!;
 
 const strokePath = (
   ctx: CanvasRenderingContext2D,
@@ -206,7 +207,7 @@ const strokePath = (
   ctx.restore();
 };
 
-const guideLine = (ctx: CanvasRenderingContext2D, x: number, dims: ChartDims, colors: ChartThemeColors) => {
+const guideLine = (ctx: CanvasRenderingContext2D, x: number, dims: MtgChartDims, colors: MtgChartThemeColors) => {
   ctx.save();
   ctx.strokeStyle = colors.isDark ? 'rgba(255, 255, 255, 0.35)' : 'rgba(15, 23, 42, 0.25)';
   ctx.lineWidth = 1;
@@ -230,34 +231,34 @@ const dot = (ctx: CanvasRenderingContext2D, x: number, y: number, color: string,
   ctx.restore();
 };
 
-const relX = (x: number, dims: ChartDims): number | null => {
+const mtgRelX = (x: number, dims: MtgChartDims): number | null => {
   const r = x - dims.padding.left;
   return r < -4 || r > dims.plotWidth + 4 ? null : Math.max(0, Math.min(dims.plotWidth, r));
 };
 
-const tipCta = (text: string) => `<div class="tip-divider"></div><div class="tip-cta">${text}</div>`;
+const mtgTipCta = (text: string) => `<div class="tip-divider"></div><div class="tip-cta">${text}</div>`;
 
 // ---------------------------------------------------------------------------
 // 1. Money Kept race
 // ---------------------------------------------------------------------------
 
-const KEPT_SAMPLES = 120;
+const MTG_KEPT_SAMPLES = 120;
 
-const keptGeom = (dims: ChartDims, a: Analysis, d: InsightData) => {
-  const maxYears = Math.max(lastOf(d.baseCum.years), lastOf(d.planCum.years), 1);
-  const ticks = getNiceTicks(Math.max(a.baseline.totalInterest, a.plan.totalInterest, 1), 5);
-  const maxY = lastOf(ticks);
+const keptGeom = (dims: MtgChartDims, a: Analysis, d: MtgInsightData) => {
+  const maxYears = Math.max(mtgLastOf(d.baseCum.years), mtgLastOf(d.planCum.years), 1);
+  const ticks = mtgGetNiceTicks(Math.max(a.baseline.totalInterest, a.plan.totalInterest, 1), 5);
+  const maxY = mtgLastOf(ticks);
   return {
     maxYears,
     ticks,
     maxY,
     getX: (t: number) => dims.padding.left + (t / maxYears) * dims.plotWidth,
     getY: (v: number) => dims.padding.top + dims.plotHeight - (v / maxY) * dims.plotHeight,
-    sampleT: (i: number) => (i / KEPT_SAMPLES) * maxYears
+    sampleT: (i: number) => (i / MTG_KEPT_SAMPLES) * maxYears
   };
 };
 
-const accentPillFg = (colors: ChartThemeColors): string =>
+const accentPillFg = (colors: MtgChartThemeColors): string =>
   colors.isDark ? (colors.level === 4 ? '#181c26' : '#090b10') : '#ffffff';
 
 /** Linearly interpolates a cumulative interest series to match the plotted polyline segments. */
@@ -280,34 +281,34 @@ const cumulativeLerp = (s: CumulativeSeries, year: number): number => {
   return s.interest[lo]! + ((year - t0) / span) * (s.interest[hi]! - s.interest[lo]!);
 };
 
-export const keptChart: InsightChart = {
+export const mtgKeptChart: MtgInsightChart = {
   id: 'kept',
   height: 240,
   expandedHeight: 420,
-  padding: DEFAULT_PADDING,
+  padding: MTG_DEFAULT_PADDING,
 
   draw({ ctx, dims, a, d, colors, hover }) {
     const g = keptGeom(dims, a, d);
-    drawMoneyGrid(ctx, dims, colors, g.ticks, g.maxY, a.inputs.country);
+    mtgDrawMoneyGrid(ctx, dims, colors, g.ticks, g.maxY, a.inputs.country);
     drawYearAxis(ctx, dims, colors, g.maxYears);
 
     const seriesPts = (s: CumulativeSeries, extendTo: number): Array<[number, number]> => {
       const pts = s.years.map((t, i) => [g.getX(t), g.getY(s.interest[i]!)] as [number, number]);
-      if (lastOf(s.years) < extendTo) pts.push([g.getX(extendTo), g.getY(lastOf(s.interest))]);
+      if (mtgLastOf(s.years) < extendTo) pts.push([g.getX(extendTo), g.getY(mtgLastOf(s.interest))]);
       return pts;
     };
 
     if (a.hasStrategy) {
       // Shaded gap = interest you keep (linearly interpolated to align flush with stroked polylines)
       ctx.beginPath();
-      for (let i = 0; i <= KEPT_SAMPLES; i++) {
+      for (let i = 0; i <= MTG_KEPT_SAMPLES; i++) {
         const t = g.sampleT(i);
         const x = g.getX(t);
         const y = g.getY(cumulativeLerp(d.baseCum, t));
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
-      for (let i = KEPT_SAMPLES; i >= 0; i--) {
+      for (let i = MTG_KEPT_SAMPLES; i >= 0; i--) {
         const t = g.sampleT(i);
         const baseVal = cumulativeLerp(d.baseCum, t);
         const planVal = cumulativeLerp(d.planCum, t);
@@ -323,14 +324,14 @@ export const keptChart: InsightChart = {
     strokePath(ctx, seriesPts(d.planCum, g.maxYears), colors.interestColor, 2.6);
 
     if (a.hasStrategy) {
-      const planYears = lastOf(d.planCum.years);
-      const baseYears = lastOf(d.baseCum.years);
+      const planYears = mtgLastOf(d.planCum.years);
+      const baseYears = mtgLastOf(d.baseCum.years);
       const finishesEarly = planYears < baseYears - 1e-6;
       const payoffX = g.getX(planYears);
       if (finishesEarly) {
         // Debt-free marker
         guideLine(ctx, payoffX, dims, colors);
-        drawPill(ctx, 'Debt-free', payoffX, dims.padding.top + 16, colors.accentColor, accentPillFg(colors), dims);
+        mtgDrawPill(ctx, 'Debt-free', payoffX, dims.padding.top + 16, colors.accentColor, accentPillFg(colors), dims);
       }
 
       // Total kept label at the right edge
@@ -338,9 +339,9 @@ export const keptChart: InsightChart = {
         const yMid = (g.getY(a.baseline.totalInterest) + g.getY(a.plan.totalInterest)) / 2;
         const rightX = dims.padding.left + dims.plotWidth - 50;
         const pillY = finishesEarly && payoffX > rightX - 65 ? Math.max(dims.padding.top + 38, yMid + 9) : yMid + 9;
-        drawPill(
+        mtgDrawPill(
           ctx,
-          `+${compact(a, a.interestSaved)} kept`,
+          `+${mtgCompact(a, a.interestSaved)} kept`,
           rightX,
           pillY,
           colors.extraColor,
@@ -360,13 +361,13 @@ export const keptChart: InsightChart = {
   },
 
   hit(x, _y, dims) {
-    const r = relX(x, dims);
-    return r === null ? null : Math.round((r / dims.plotWidth) * KEPT_SAMPLES);
+    const r = mtgRelX(x, dims);
+    return r === null ? null : Math.round((r / dims.plotWidth) * MTG_KEPT_SAMPLES);
   },
 
   tooltip(i, a, d) {
-    const maxYears = Math.max(lastOf(d.baseCum.years), lastOf(d.planCum.years), 1);
-    const t = (i / KEPT_SAMPLES) * maxYears;
+    const maxYears = Math.max(mtgLastOf(d.baseCum.years), mtgLastOf(d.planCum.years), 1);
+    const t = (i / MTG_KEPT_SAMPLES) * maxYears;
     const plan = cumulativeLerp(d.planCum, t);
     const base = cumulativeLerp(d.baseCum, t);
     const kept = Math.max(0, base - plan);
@@ -380,36 +381,36 @@ export const keptChart: InsightChart = {
 
   caption(a, d) {
     if (a.inputs.annualRate <= 0) {
-      return `At ${b('0% interest')}, every payment goes straight to principal — there's no interest cost to cut.`;
+      return `At ${mtgBold('0% interest')}, every payment goes straight to principal — there's no interest cost to cut.`;
     }
     if (!a.hasStrategy || a.interestSaved < 1) {
-      return `You're on track to pay ${b(money(a, a.plan.totalInterest))} in interest. Add any extra payment and watch the green "money kept" gap open up.`;
+      return `You're on track to pay ${mtgBold(money(a, a.plan.totalInterest))} in interest. Add any extra payment and watch the green "money kept" gap open up.`;
     }
-    const planYears = lastOf(d.planCum.years);
+    const planYears = mtgLastOf(d.planCum.years);
     if (planYears <= 5) {
       const keptAtPayoff = Math.max(0, cumulativeAt(d.baseCum, planYears) - cumulativeAt(d.planCum, planYears));
       if (keptAtPayoff < 1) {
-        return `By payoff (${b(monthYear(a, a.plan.payoffDate))}) you'll save ${b(
+        return `By payoff (${mtgBold(monthYear(a, a.plan.payoffDate))}) you'll save ${mtgBold(
           money(a, a.interestSaved)
         )} in total vs. the original schedule.`;
       }
-      return `By payoff (${b(monthYear(a, a.plan.payoffDate))}) you'll already be ${b(
+      return `By payoff (${mtgBold(monthYear(a, a.plan.payoffDate))}) you'll already be ${mtgBold(
         money(a, keptAtPayoff)
-      )} ahead — saving ${b(money(a, a.interestSaved))} in total vs. the original schedule.`;
+      )} ahead — saving ${mtgBold(money(a, a.interestSaved))} in total vs. the original schedule.`;
     }
     const keptEarly = Math.max(0, cumulativeAt(d.baseCum, 5) - cumulativeAt(d.planCum, 5));
     if (keptEarly < 1) {
-      return `By payoff (${b(monthYear(a, a.plan.payoffDate))}) your strategy keeps ${b(
+      return `By payoff (${mtgBold(monthYear(a, a.plan.payoffDate))}) your strategy keeps ${mtgBold(
         money(a, a.interestSaved)
       )} in your pocket instead of going to the bank.`;
     }
-    return `By ${b(monthYear(a, dateAfter(a, 5)))} you'll have kept ${b(money(a, keptEarly))} — and by payoff ${b(
+    return `By ${mtgBold(monthYear(a, dateAfter(a, 5)))} you'll have kept ${mtgBold(money(a, keptEarly))} — and by payoff ${mtgBold(
       money(a, a.interestSaved)
     )} stays in your pocket instead of going to the bank.`;
   },
 
   isClickable: () => false,
-  itemCount: () => KEPT_SAMPLES + 1
+  itemCount: () => MTG_KEPT_SAMPLES + 1
 };
 
 // ---------------------------------------------------------------------------
@@ -424,14 +425,14 @@ const valueAt = (series: YearSplit[], x: number, key: 'interest' | 'principal'):
     const c = series[i]!;
     if (x <= c.x) return p[key] + ((x - p.x) / (c.x - p.x)) * (c[key] - p[key]);
   }
-  return lastOf(series)[key];
+  return mtgLastOf(series)[key];
 };
 
-const tippingGeom = (dims: ChartDims, a: Analysis, d: InsightData) => {
+const tippingGeom = (dims: MtgChartDims, a: Analysis, d: MtgInsightData) => {
   const all = [...d.planTip.series, ...(a.hasStrategy ? d.baseTip.series : [])];
   const maxV = Math.max(1, ...all.map((s) => Math.max(s.interest, s.principal)));
-  const ticks = getNiceTicks(maxV, 5);
-  const maxY = lastOf(ticks);
+  const ticks = mtgGetNiceTicks(maxV, 5);
+  const maxY = mtgLastOf(ticks);
   const maxYears = Math.max(d.planTip.series.length, a.hasStrategy ? d.baseTip.series.length : 0, 1);
   return {
     ticks,
@@ -442,15 +443,15 @@ const tippingGeom = (dims: ChartDims, a: Analysis, d: InsightData) => {
   };
 };
 
-export const tippingChart: InsightChart = {
+export const mtgTippingChart: MtgInsightChart = {
   id: 'tipping',
   height: 240,
   expandedHeight: 420,
-  padding: DEFAULT_PADDING,
+  padding: MTG_DEFAULT_PADDING,
 
   draw({ ctx, dims, a, d, colors, hover }) {
     const g = tippingGeom(dims, a, d);
-    drawMoneyGrid(ctx, dims, colors, g.ticks, g.maxY, a.inputs.country);
+    mtgDrawMoneyGrid(ctx, dims, colors, g.ticks, g.maxY, a.inputs.country);
     drawYearAxis(ctx, dims, colors, g.maxYears);
 
     const pts = (s: YearSplit[], key: 'interest' | 'principal'): Array<[number, number]> => {
@@ -480,7 +481,7 @@ export const tippingChart: InsightChart = {
     if (a.hasStrategy && bx !== null && (px === null || Math.abs(bx - px) > 0.25)) {
       const x = g.getX(bx);
       guideLine(ctx, x, dims, colors);
-      drawPill(
+      mtgDrawPill(
         ctx,
         `Without extras · ${d.baseTip.crossDate?.getFullYear() ?? ''}`,
         x,
@@ -500,7 +501,7 @@ export const tippingChart: InsightChart = {
           (valueAt(d.planTip.series, px, 'interest') + valueAt(d.planTip.series, px, 'principal')) / 2;
         dot(ctx, x, g.getY(yVal), colors.extraColor, colors.cardBg, 6);
       }
-      drawPill(
+      mtgDrawPill(
         ctx,
         px === 0 ? 'Tipping point · from day 1' : `Tipping point · ${monthYear(a, d.planTip.crossDate)}`,
         x,
@@ -523,7 +524,7 @@ export const tippingChart: InsightChart = {
   },
 
   hit(x, _y, dims, a, d) {
-    const r = relX(x, dims);
+    const r = mtgRelX(x, dims);
     if (r === null) return null;
     const maxYears = Math.max(d.planTip.series.length, a.hasStrategy ? d.baseTip.series.length : 0, 1);
     return Math.max(0, Math.min(maxYears - 1, Math.floor((r / dims.plotWidth) * maxYears)));
@@ -535,7 +536,7 @@ export const tippingChart: InsightChart = {
     const share = (s: YearSplit) => Math.round((s.principal / Math.max(1, s.principal + s.interest)) * 100);
     const year =
       a.years[i]?.endDate.getFullYear() ??
-      addMonthsClamped(parseDate(a.inputs.startDate), (i + 1) * 12 - 1).getFullYear();
+      mtgAddMonthsClamped(mtgParseDate(a.inputs.startDate), (i + 1) * 12 - 1).getFullYear();
     if (!p) {
       return `
         <div class="tip-header">Year ${i + 1} <span class="tip-sub">· ${year}</span></div>
@@ -557,17 +558,17 @@ export const tippingChart: InsightChart = {
     const p = d.planTip;
     const base = d.baseTip;
     if (p.crossYears === 0) {
-      return `From your very first payment, more of your money goes to ${b('you')} (principal) than to the bank (interest).`;
+      return `From your very first payment, more of your money goes to ${mtgBold('you')} (principal) than to the bank (interest).`;
     }
     if (p.crossYears === null) {
       return `Interest outweighs principal for the life of this loan. Extra payments are the fastest way to flip that.`;
     }
     if (a.hasStrategy && base.crossYears !== null && base.crossYears - p.crossYears > 0.25) {
-      return `From ${b(monthYear(a, p.crossDate))}, more of every payment goes to ${b('you')} than the bank — ${b(
-        formatDuration((base.crossYears - p.crossYears) * 12)
+      return `From ${mtgBold(monthYear(a, p.crossDate))}, more of every payment goes to ${mtgBold('you')} than the bank — ${mtgBold(
+        mtgFormatDuration((base.crossYears - p.crossYears) * 12)
       )} sooner than without extras.`;
     }
-    return `Until ${b(monthYear(a, p.crossDate))}, most of each payment goes to interest. Extra payments pull this tipping point closer.`;
+    return `Until ${mtgBold(monthYear(a, p.crossDate))}, most of each payment goes to interest. Extra payments pull this tipping point closer.`;
   },
 
   isClickable: () => false,
@@ -586,10 +587,10 @@ export const formatCompactYears = (monthsSaved: number): string => {
   return `${yrs % 1 === 0 ? yrs.toFixed(0) : yrs.toFixed(1)}y`;
 };
 
-const extraGeom = (dims: ChartDims, sweep: ExtraSweep) => {
+const extraGeom = (dims: MtgChartDims, sweep: ExtraSweep) => {
   const maxSaved = Math.max(1, ...sweep.points.map((p) => p.interestSaved));
-  const ticks = getNiceTicks(maxSaved, 5);
-  const maxY = lastOf(ticks);
+  const ticks = mtgGetNiceTicks(maxSaved, 5);
+  const maxY = mtgLastOf(ticks);
   const maxYearsSaved = Math.max(1, Math.ceil(Math.max(...sweep.points.map((p) => p.monthsSaved)) / 12));
   const yearStep = maxYearsSaved <= 5 ? 1 : maxYearsSaved <= 10 ? 2 : 5;
   const maxYrs = Math.ceil(maxYearsSaved / yearStep) * yearStep;
@@ -626,7 +627,7 @@ export interface ExtraTriAxisGeometry {
 
 /** Pure coordinate layout for the 3-way axis markers and architectural projection hairlines. */
 export const computeExtraTriAxisGeometry = (
-  dims: ChartDims,
+  dims: MtgChartDims,
   sweep: ExtraSweep,
   point = sweep.current
 ): ExtraTriAxisGeometry => {
@@ -705,7 +706,7 @@ const curveYAtX = (pts: Array<[number, number]>, targetX: number): number | null
       return span > 0 ? y0 + ((targetX - x0) / span) * (y1 - y0) : y0;
     }
   }
-  return lastOf(pts)[1];
+  return mtgLastOf(pts)[1];
 };
 
 const drawPrimaryJewel = (
@@ -713,7 +714,7 @@ const drawPrimaryJewel = (
   x: number,
   y: number,
   color: string,
-  colors: ChartThemeColors,
+  colors: MtgChartThemeColors,
   r = 5.2,
   boost = false
 ) => {
@@ -741,7 +742,7 @@ const drawSecondaryRingJewel = (
   x: number,
   y: number,
   color: string,
-  colors: ChartThemeColors,
+  colors: MtgChartThemeColors,
   r = 4.5,
   boost = false
 ) => {
@@ -780,7 +781,7 @@ const drawConcentricJewel = (
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
-  colors: ChartThemeColors,
+  colors: MtgChartThemeColors,
   boost = false
 ) => {
   ctx.save();
@@ -814,7 +815,7 @@ const drawAxisTerminusPip = (
   x: number,
   y: number,
   color: string,
-  colors: ChartThemeColors,
+  colors: MtgChartThemeColors,
   alpha = 1
 ) => {
   ctx.save();
@@ -836,13 +837,13 @@ const drawYouPlaque = (
   value: string,
   cx: number,
   anchorY: number,
-  dims: ChartDims,
-  colors: ChartThemeColors
+  dims: MtgChartDims,
+  colors: MtgChartThemeColors
 ): RectBox => {
   ctx.save();
-  ctx.font = font(10.5, 500);
+  ctx.font = mtgFont(10.5, 500);
   const prefixW = ctx.measureText(prefix).width;
-  ctx.font = font(11, 600);
+  ctx.font = mtgFont(11, 600);
   const valueW = ctx.measureText(value).width;
 
   const padX = 11;
@@ -882,11 +883,11 @@ const drawYouPlaque = (
   // Two-tone typography: muted "You · " + crisp luminous amount
   const textY = top + 14.5;
   ctx.textAlign = 'left';
-  ctx.font = font(10.5, 500);
+  ctx.font = mtgFont(10.5, 500);
   ctx.fillStyle = '#94a3b8';
   ctx.fillText(prefix, left + padX, textY);
 
-  ctx.font = font(11, 600);
+  ctx.font = mtgFont(11, 600);
   ctx.fillStyle = '#f8fafc';
   ctx.fillText(value, left + padX + prefixW, textY);
   ctx.restore();
@@ -901,14 +902,14 @@ const drawProjectionMicroLabel = (
   side: 'left' | 'right',
   lineY: number,
   geo: ExtraTriAxisGeometry,
-  dims: ChartDims,
+  dims: MtgChartDims,
   color: string,
   alpha: number,
   curves: Array<Array<[number, number]>>,
   obstacles: RectBox[]
 ) => {
   ctx.save();
-  ctx.font = font(10, 600);
+  ctx.font = mtgFont(10, 600);
   const tw = ctx.measureText(text).width;
   const margin = 7;
 
@@ -957,7 +958,7 @@ const drawProjectionMicroLabel = (
   ctx.restore();
 };
 
-export const extraChart: InsightChart = {
+export const mtgExtraChart: MtgInsightChart = {
   id: 'extra',
   height: 240,
   expandedHeight: 420,
@@ -966,7 +967,7 @@ export const extraChart: InsightChart = {
   draw({ ctx, dims, a, d, colors, hover }) {
     const sweep = d.sweep;
     if (!sweep) {
-      drawEmptyState(ctx, dims, 'No loan to analyze.', colors);
+      mtgDrawEmptyState(ctx, dims, 'No loan to analyze.', colors);
       return;
     }
     const g = extraGeom(dims, sweep);
@@ -974,7 +975,7 @@ export const extraChart: InsightChart = {
     const rightEdge = dims.padding.left + dims.plotWidth;
     const floor = dims.padding.top + dims.plotHeight;
 
-    drawMoneyGrid(ctx, dims, colors, g.ticks, g.maxY, a.inputs.country);
+    mtgDrawMoneyGrid(ctx, dims, colors, g.ticks, g.maxY, a.inputs.country);
 
     // Whisper-quiet solid baseline grounding the 3-way coordinate frame
     ctx.save();
@@ -989,7 +990,7 @@ export const extraChart: InsightChart = {
 
     // Right axis: years saved
     ctx.save();
-    ctx.font = font(11);
+    ctx.font = mtgFont(11);
     ctx.textAlign = 'left';
     ctx.fillStyle = colors.accentColor;
     for (let yv = 0; yv <= g.maxYrs; yv += g.yearStep) {
@@ -999,14 +1000,14 @@ export const extraChart: InsightChart = {
 
     // X axis labels
     ctx.save();
-    ctx.font = font(11);
+    ctx.font = mtgFont(11);
     ctx.textAlign = 'center';
     ctx.fillStyle = colors.mutedColor;
     const labelEvery = dims.plotWidth < 260 ? 5 : 4;
     sweep.points.forEach((p, i) => {
       if (i % labelEvery === 0) {
         ctx.fillText(
-          i === 0 ? compact(a, 0) : `+${compact(a, p.extraMonthly)}`,
+          i === 0 ? mtgCompact(a, 0) : `+${mtgCompact(a, p.extraMonthly)}`,
           g.getX(p.extraMonthly),
           floor + 20
         );
@@ -1030,7 +1031,7 @@ export const extraChart: InsightChart = {
       ctx.stroke();
       ctx.globalAlpha = 1;
       ctx.fillStyle = colors.warnColor;
-      ctx.font = font(10, 600);
+      ctx.font = mtgFont(10, 600);
       const label = 'Over typical prepay limit';
       const w = ctx.measureText(label).width;
       const fitsRight = capX + 6 + w < rightEdge;
@@ -1065,7 +1066,7 @@ export const extraChart: InsightChart = {
     ctx.beginPath();
     ctx.moveTo(pts[0]![0], floor);
     pts.forEach(([x, y]) => ctx.lineTo(x, y));
-    ctx.lineTo(lastOf(pts)[0], floor);
+    ctx.lineTo(mtgLastOf(pts)[0], floor);
     ctx.closePath();
     const areaGrad = ctx.createLinearGradient(0, dims.padding.top, 0, floor);
     if (colors.isDark) {
@@ -1217,9 +1218,9 @@ export const extraChart: InsightChart = {
     const allObstacles = [...obstacles, plaqueRect];
     if (!isHoveringOther) {
       if (geo.showLeftProjection) {
-        const leftText = compact(a, cur.interestSaved);
+        const leftText = mtgCompact(a, cur.interestSaved);
         const matchesLeftTick = g.ticks.some(
-          (t) => Math.abs(g.getY(t) - geo.yInterest) < 4 && compact(a, t) === leftText
+          (t) => Math.abs(g.getY(t) - geo.yInterest) < 4 && mtgCompact(a, t) === leftText
         );
         if (!matchesLeftTick) {
           drawProjectionMicroLabel(
@@ -1293,7 +1294,7 @@ export const extraChart: InsightChart = {
 
   hit(x, _y, dims, _a, d) {
     if (!d.sweep) return null;
-    const r = relX(x, dims);
+    const r = mtgRelX(x, dims);
     if (r === null) return null;
     const steps = d.sweep.points.length - 1;
     return Math.max(0, Math.min(steps, Math.round((r / dims.plotWidth) * steps)));
@@ -1302,7 +1303,7 @@ export const extraChart: InsightChart = {
   tooltip(i, a, d) {
     const p = d.sweep?.points[i];
     if (!p) return '';
-    const regionCap = REGIONS[a.inputs.country].prepaymentCap;
+    const regionCap = MTG_REGIONS[a.inputs.country].prepaymentCap;
     const overCap =
       regionCap !== undefined &&
       cappedPrepaymentPerYear(
@@ -1317,10 +1318,10 @@ export const extraChart: InsightChart = {
     return `
       <div class="tip-header">${p.extraMonthly > 0 ? `+${money(a, p.extraMonthly)} / month extra` : 'No extra payment'}</div>
       <div class="tip-row good"><span>Interest saved:</span> <strong>${money(a, p.interestSaved)}</strong></div>
-      <div class="tip-row plan"><span>Time saved:</span> <strong>${formatDuration(p.monthsSaved)}</strong></div>
+      <div class="tip-row plan"><span>Time saved:</span> <strong>${mtgFormatDuration(p.monthsSaved)}</strong></div>
       <div class="tip-row muted"><span>Debt-free:</span> <strong>${monthYear(a, p.payoffDate)}</strong></div>
       ${overCap ? `<div class="tip-row warn"><span>⚠ May exceed your lender's penalty-free limit</span></div>` : ''}
-      ${tipCta(isCurrentExtra ? 'Current extra monthly payment' : 'Click to use this amount')}
+      ${mtgTipCta(isCurrentExtra ? 'Current extra monthly payment' : 'Click to use this amount')}
     `;
   },
 
@@ -1333,16 +1334,16 @@ export const extraChart: InsightChart = {
     if (a.inputs.annualRate <= 0) {
       if (s.current.extraMonthly <= 0) {
         return gainMonths > 0
-          ? `At 0% interest there's no interest to save, but adding ${b(`${nudge}/mo`)} gets you debt-free ${b(
-              formatDuration(gainMonths)
+          ? `At 0% interest there's no interest to save, but adding ${mtgBold(`${nudge}/mo`)} gets you debt-free ${mtgBold(
+              mtgFormatDuration(gainMonths)
             )} sooner. Tap the curve to try any amount.`
           : `At 0% interest there's no interest to save. Tap the curve to see how extra payments shorten your payoff.`;
       }
       const extraMonths = Math.max(0, s.current.monthsSaved - (s.points[0]?.monthsSaved ?? 0));
-      const morePart = gainMonths > 0 ? ` Another ${b(`${nudge}/mo`)} would shave off ${b(formatDuration(gainMonths))} more.` : '';
+      const morePart = gainMonths > 0 ? ` Another ${mtgBold(`${nudge}/mo`)} would shave off ${mtgBold(mtgFormatDuration(gainMonths))} more.` : '';
       return extraMonths > 0
-        ? `At 0% interest, your ${b(`${money(a, s.current.extraMonthly)}/mo`)} extra cuts ${b(
-            formatDuration(extraMonths)
+        ? `At 0% interest, your ${mtgBold(`${money(a, s.current.extraMonthly)}/mo`)} extra cuts ${mtgBold(
+            mtgFormatDuration(extraMonths)
           )} off your loan.${morePart}`
         : `At 0% interest there's no interest to save.${morePart}`;
     }
@@ -1350,36 +1351,36 @@ export const extraChart: InsightChart = {
       const extraMonths = Math.max(0, s.current.monthsSaved - (s.points[0]?.monthsSaved ?? 0));
       if (s.current.extraMonthly <= 0) {
         return gainMonths > 0
-          ? `Your loan already accrues ${b(money(a, 0))} interest — adding ${b(`${nudge}/mo`)} cuts ${b(
-              formatDuration(gainMonths)
+          ? `Your loan already accrues ${mtgBold(money(a, 0))} interest — adding ${mtgBold(`${nudge}/mo`)} cuts ${mtgBold(
+              mtgFormatDuration(gainMonths)
             )} off your payoff. Tap the curve to try any amount.`
-          : `Your loan already accrues ${b(money(a, 0))} interest — any extra payment goes 100% toward principal.`;
+          : `Your loan already accrues ${mtgBold(money(a, 0))} interest — any extra payment goes 100% toward principal.`;
       }
-      const morePart = gainMonths > 0 ? ` Another ${b(nudge)} would cut ${b(formatDuration(gainMonths))} more.` : '';
+      const morePart = gainMonths > 0 ? ` Another ${mtgBold(nudge)} would cut ${mtgBold(mtgFormatDuration(gainMonths))} more.` : '';
       return extraMonths > 0
-        ? `Your loan already accrues ${b(money(a, 0))} interest — your ${b(`${money(a, s.current.extraMonthly)}/mo`)} extra shaves ${b(
-            formatDuration(extraMonths)
+        ? `Your loan already accrues ${mtgBold(money(a, 0))} interest — your ${mtgBold(`${money(a, s.current.extraMonthly)}/mo`)} extra shaves ${mtgBold(
+            mtgFormatDuration(extraMonths)
           )} off your payoff.${morePart}`
-        : `Your loan already accrues ${b(money(a, 0))} interest — your ${b(`${money(a, s.current.extraMonthly)}/mo`)} extra goes straight to principal.${morePart}`;
+        : `Your loan already accrues ${mtgBold(money(a, 0))} interest — your ${mtgBold(`${money(a, s.current.extraMonthly)}/mo`)} extra goes straight to principal.${morePart}`;
     }
-    const timePart = gainMonths > 0 ? ` and ${b(formatDuration(gainMonths))}` : '';
+    const timePart = gainMonths > 0 ? ` and ${mtgBold(mtgFormatDuration(gainMonths))}` : '';
     const preTax = equivalentPreTaxRange(a.effectiveAnnualRate);
     const returnNote =
       a.effectiveAnnualRate > 0
-        ? ` Prepaying earns a guaranteed ${b(`${a.effectiveAnnualRate.toFixed(2)}%`)} tax-free return (~${preTax.low.toFixed(
+        ? ` Prepaying earns a guaranteed ${mtgBold(`${a.effectiveAnnualRate.toFixed(2)}%`)} tax-free return (~${preTax.low.toFixed(
             1
           )}%–${preTax.high.toFixed(1)}% pre-tax).`
         : '';
     if (s.current.extraMonthly <= 0) {
-      return `Adding just ${b(`${nudge}/mo`)} saves ${b(money(a, gain))}${timePart}. Tap the curve to try any amount.${returnNote}`;
+      return `Adding just ${mtgBold(`${nudge}/mo`)} saves ${mtgBold(money(a, gain))}${timePart}. Tap the curve to try any amount.${returnNote}`;
     }
     const extraSaved = Math.max(0, s.current.interestSaved - (s.points[0]?.interestSaved ?? 0));
-    const perDollar = s.perDollar !== null ? ` — every ${money(a, 1)} you prepay saves ${b(formatMoney(s.perDollar, a.inputs.country, true))}` : '';
+    const perDollar = s.perDollar !== null ? ` — every ${money(a, 1)} you prepay saves ${mtgBold(mtgFormatMoney(s.perDollar, a.inputs.country, true))}` : '';
     const morePart =
       gain >= 1 || gainMonths > 0
-        ? ` Another ${b(nudge)} would save ${b(money(a, gain))} more${timePart}.`
+        ? ` Another ${mtgBold(nudge)} would save ${mtgBold(money(a, gain))} more${timePart}.`
         : '';
-    return `Your ${b(`${money(a, s.current.extraMonthly)}/mo`)} extra saves ${b(money(a, extraSaved))}${perDollar}.${morePart}${returnNote}`;
+    return `Your ${mtgBold(`${money(a, s.current.extraMonthly)}/mo`)} extra saves ${mtgBold(money(a, extraSaved))}${perDollar}.${morePart}${returnNote}`;
   },
 
   isClickable: (_a, d) => d.sweep !== null,
@@ -1400,9 +1401,9 @@ export const extraChart: InsightChart = {
 // 4. Strategy leaderboard
 // ---------------------------------------------------------------------------
 
-const STRAT_PADDING: ChartPadding = { top: 4, right: 12, bottom: 4, left: 12 };
+const MTG_STRAT_PADDING: MtgChartPadding = { top: 4, right: 12, bottom: 4, left: 12 };
 
-const stratRowH = (dims: ChartDims, n: number) => dims.plotHeight / Math.max(1, n);
+const mtgStratRowH = (dims: MtgChartDims, n: number) => dims.plotHeight / Math.max(1, n);
 
 const isSameActiveStrategy = (a: Analysis, patch: Partial<MortgageInputs> | null): boolean => {
   if (!patch) return true;
@@ -1426,19 +1427,19 @@ const isSameActiveStrategy = (a: Analysis, patch: Partial<MortgageInputs> | null
   );
 };
 
-export const strategiesChart: InsightChart = {
+export const mtgStrategiesChart: MtgInsightChart = {
   id: 'strategies',
   height: 240,
   expandedHeight: 420,
-  padding: STRAT_PADDING,
+  padding: MTG_STRAT_PADDING,
 
   draw({ ctx, dims, a, d, colors, hover }) {
     const list = d.strategies;
     if (list.length === 0) {
-      drawEmptyState(ctx, dims, 'No loan to compare.', colors);
+      mtgDrawEmptyState(ctx, dims, 'No loan to compare.', colors);
       return;
     }
-    const rowH = stratRowH(dims, list.length);
+    const rowH = mtgStratRowH(dims, list.length);
     const hasInterestSavings = list.some((s) => s.interestSaved >= 1);
     const maxSaved = Math.max(1, ...list.map((s) => s.interestSaved));
     const maxMonths = Math.max(1, ...list.map((s) => s.monthsSaved));
@@ -1472,16 +1473,16 @@ export const strategiesChart: InsightChart = {
       const valueText =
         s.monthsSaved >= 1
           ? dims.width < 380
-            ? `${compact(a, s.interestSaved)} · −${formatDuration(s.monthsSaved)}`
-            : `${wide ? money(a, s.interestSaved) : compact(a, s.interestSaved)} · ${formatDuration(s.monthsSaved)} sooner`
+            ? `${mtgCompact(a, s.interestSaved)} · −${mtgFormatDuration(s.monthsSaved)}`
+            : `${wide ? money(a, s.interestSaved) : mtgCompact(a, s.interestSaved)} · ${mtgFormatDuration(s.monthsSaved)} sooner`
           : s.isCurrent && s.interestSaved < 1
-            ? `${wide ? `${money(a, 0)} saved` : compact(a, 0)} · baseline`
+            ? `${wide ? `${money(a, 0)} saved` : mtgCompact(a, 0)} · baseline`
             : wide
               ? money(a, s.interestSaved)
-              : compact(a, s.interestSaved);
+              : mtgCompact(a, s.interestSaved);
 
       ctx.textAlign = 'right';
-      ctx.font = font(11, 600);
+      ctx.font = mtgFont(11, 600);
       ctx.fillStyle = s.isCurrent ? colors.accentColor : colors.extraColor;
       const rightEdge = dims.padding.left + dims.plotWidth;
       const valueWidth = ctx.measureText(valueText).width;
@@ -1489,7 +1490,7 @@ export const strategiesChart: InsightChart = {
 
       // Label (+ tags on wide screens)
       ctx.textAlign = 'left';
-      ctx.font = font(12, s.isCurrent || isHover ? 700 : 500);
+      ctx.font = mtgFont(12, s.isCurrent || isHover ? 700 : 500);
       ctx.fillStyle = s.isCurrent ? colors.accentColor : colors.textColor;
       const maxTagRight = rightEdge - valueWidth - 10;
       const maxLabelWidth = Math.max(48, maxTagRight - dims.padding.left);
@@ -1497,7 +1498,7 @@ export const strategiesChart: InsightChart = {
       let tagX = dims.padding.left + Math.min(ctx.measureText(s.label).width, maxLabelWidth) + 8;
 
       const tag = (text: string, color: string) => {
-        ctx.font = font(10, 600);
+        ctx.font = mtgFont(10, 600);
         const w = ctx.measureText(text).width + 10;
         if (tagX + w > maxTagRight) return;
         ctx.save();
@@ -1541,7 +1542,7 @@ export const strategiesChart: InsightChart = {
   hit(x, y, dims, _a, d) {
     if (d.strategies.length === 0) return null;
     if (x < dims.padding.left - 6 || x > dims.padding.left + dims.plotWidth + 6) return null;
-    const rowH = stratRowH(dims, d.strategies.length);
+    const rowH = mtgStratRowH(dims, d.strategies.length);
     const i = Math.floor((y - dims.padding.top) / rowH);
     return i >= 0 && i < d.strategies.length ? i : null;
   },
@@ -1564,12 +1565,12 @@ export const strategiesChart: InsightChart = {
       <div class="tip-row muted"><span>${s.detail}</span></div>
       <div class="tip-divider"></div>
       <div class="tip-row good"><span>Interest saved:</span> <strong>${money(a, s.interestSaved)}</strong></div>
-      <div class="tip-row plan"><span>Time saved:</span> <strong>${s.monthsSaved > 0 ? formatDuration(s.monthsSaved) : '0 mos (baseline)'}</strong></div>
+      <div class="tip-row plan"><span>Time saved:</span> <strong>${s.monthsSaved > 0 ? mtgFormatDuration(s.monthsSaved) : '0 mos (baseline)'}</strong></div>
       <div class="tip-row muted"><span>Extra cash per year:</span> <strong>${money(a, s.extraPerYear)}</strong></div>
       <div class="tip-row muted"><span>Debt-free:</span> <strong>${monthYear(a, s.payoffDate)}</strong></div>
-      ${s.perDollar > 0 ? `<div class="tip-row muted"><span>Saved per ${money(a, 1)} extra:</span> <strong>${formatMoney(s.perDollar, a.inputs.country, true)}</strong></div>` : ''}
+      ${s.perDollar > 0 ? `<div class="tip-row muted"><span>Saved per ${money(a, 1)} extra:</span> <strong>${mtgFormatMoney(s.perDollar, a.inputs.country, true)}</strong></div>` : ''}
       ${s.exceedsCap ? `<div class="tip-row warn"><span>⚠ May exceed your lender's penalty-free limit</span></div>` : ''}
-      ${tipCta(ctaText)}
+      ${mtgTipCta(ctaText)}
     `;
   },
 
@@ -1585,14 +1586,14 @@ export const strategiesChart: InsightChart = {
       if (!fastest) return 'Tap a bar to compare strategies.';
       const yours =
         current && current.monthsSaved > 0
-          ? ` Your strategy ranks ${b(`#${rank} of ${list.length}`)}.`
+          ? ` Your strategy ranks ${mtgBold(`#${rank} of ${list.length}`)}.`
           : ' Tap a bar to apply it.';
       const intro =
         a.inputs.annualRate <= 0
           ? `At 0% interest there's no interest to save, but`
           : `Interest savings are minimal on this loan, but`;
-      return `${intro} ${b(fastest.label)} gets you debt-free ${b(
-        formatDuration(fastest.monthsSaved)
+      return `${intro} ${mtgBold(fastest.label)} gets you debt-free ${mtgBold(
+        mtgFormatDuration(fastest.monthsSaved)
       )} sooner.${yours}`;
     }
     const topOverall = list.find((s) => !s.exceedsCap && s.interestSaved >= 1) ?? list[0]!;
@@ -1601,19 +1602,19 @@ export const strategiesChart: InsightChart = {
     const pool = candidates.length > 0 ? candidates : fallback;
     const value = pool.length > 0 ? pool.reduce((best, s) => (s.perDollar > best.perDollar ? s : best), pool[0]!) : null;
     const valuePart = value
-      ? ` Best value per dollar: ${b(value.label)} at ${b(
-          formatMoney(value.perDollar, a.inputs.country, true)
+      ? ` Best value per dollar: ${mtgBold(value.label)} at ${mtgBold(
+          mtgFormatMoney(value.perDollar, a.inputs.country, true)
         )} saved per ${money(a, 1)}.`
       : '';
     if (topOverall.isCurrent) {
-      return `Your current strategy leads within typical limits (${b(
+      return `Your current strategy leads within typical limits (${mtgBold(
         money(a, topOverall.interestSaved)
-      )} saved, ${b(`#${rank} of ${list.length}`)}).${valuePart}`;
+      )} saved, ${mtgBold(`#${rank} of ${list.length}`)}).${valuePart}`;
     }
-    const lead = `${b(topOverall.label)} saves the most within typical limits (${b(money(a, topOverall.interestSaved))}).${valuePart}`;
+    const lead = `${mtgBold(topOverall.label)} saves the most within typical limits (${mtgBold(money(a, topOverall.interestSaved))}).${valuePart}`;
     const yours =
       current && current.interestSaved >= 1
-        ? ` Your strategy ranks ${b(`#${rank} of ${list.length}`)}.`
+        ? ` Your strategy ranks ${mtgBold(`#${rank} of ${list.length}`)}.`
         : ' Tap a bar to apply it.';
     return lead + yours;
   },
@@ -1633,10 +1634,10 @@ export const strategiesChart: InsightChart = {
 // 5. Cost of waiting
 // ---------------------------------------------------------------------------
 
-const waitingGeom = (dims: ChartDims, pts: DelayPoint[]) => {
+const mtgWaitingGeom = (dims: MtgChartDims, pts: MtgDelayPoint[]) => {
   const maxSaved = Math.max(1, ...pts.map((p) => p.interestSaved));
-  const ticks = getNiceTicks(maxSaved, 5);
-  const maxY = lastOf(ticks);
+  const ticks = mtgGetNiceTicks(maxSaved, 5);
+  const maxY = mtgLastOf(ticks);
   const slotW = dims.plotWidth / Math.max(1, pts.length);
   return {
     ticks,
@@ -1651,7 +1652,7 @@ const waitingGeom = (dims: ChartDims, pts: DelayPoint[]) => {
 const delayLabel = (years: number, compact = false) =>
   years === 0 ? (compact ? 'Now' : 'Start now') : compact ? `+${years}y` : `Wait ${years} yr${years === 1 ? '' : 's'}`;
 
-export const waitingChart: InsightChart = {
+export const mtgWaitingChart: MtgInsightChart = {
   id: 'waiting',
   height: 240,
   expandedHeight: 420,
@@ -1660,11 +1661,11 @@ export const waitingChart: InsightChart = {
   draw({ ctx, dims, a, d, colors, hover }) {
     const pts = d.waiting;
     if (pts.length === 0) {
-      drawEmptyState(ctx, dims, 'No loan to analyze.', colors);
+      mtgDrawEmptyState(ctx, dims, 'No loan to analyze.', colors);
       return;
     }
-    const g = waitingGeom(dims, pts);
-    drawMoneyGrid(ctx, dims, colors, g.ticks, g.maxY, a.inputs.country);
+    const g = mtgWaitingGeom(dims, pts);
+    mtgDrawMoneyGrid(ctx, dims, colors, g.ticks, g.maxY, a.inputs.country);
     const nowSaved = pts[0]!.interestSaved;
     const floor = dims.padding.top + dims.plotHeight;
 
@@ -1702,15 +1703,15 @@ export const waitingChart: InsightChart = {
 
       // Labels
       ctx.textAlign = 'center';
-      ctx.font = font(11, 600);
+      ctx.font = mtgFont(11, 600);
       if (i === 0) {
         ctx.fillStyle = colors.extraColor;
-        ctx.fillText(compact(a, p.interestSaved), cx, yNow - 6);
+        ctx.fillText(mtgCompact(a, p.interestSaved), cx, yNow - 6);
       } else if (p.lostSavings > 0) {
         ctx.fillStyle = colors.interestColor;
-        ctx.fillText(`−${compact(a, p.lostSavings)}`, cx, yNow - 6);
+        ctx.fillText(`−${mtgCompact(a, p.lostSavings)}`, cx, yNow - 6);
       }
-      ctx.font = i === 0 ? font(11, 700) : font(11);
+      ctx.font = i === 0 ? mtgFont(11, 700) : mtgFont(11);
       ctx.fillStyle = i === 0 ? colors.textColor : colors.mutedColor;
       ctx.fillText(delayLabel(p.delayYears, dims.width < 400), cx, floor + 20);
     });
@@ -1718,7 +1719,7 @@ export const waitingChart: InsightChart = {
 
   hit(x, _y, dims, _a, d) {
     if (d.waiting.length === 0) return null;
-    const r = relX(x, dims);
+    const r = mtgRelX(x, dims);
     if (r === null) return null;
     const slotW = dims.plotWidth / d.waiting.length;
     return Math.max(0, Math.min(d.waiting.length - 1, Math.floor(r / slotW)));
@@ -1730,11 +1731,11 @@ export const waitingChart: InsightChart = {
     const header = p.delayYears === 0 ? 'Start with your next payment' : `Start in ${p.delayYears} year${p.delayYears === 1 ? '' : 's'}`;
     return `
       <div class="tip-header">${header}</div>
-      ${d.waitingIsExample ? `<div class="tip-row muted"><span>Example: +${money(a, EXAMPLE_EXTRA)}/mo extra</span></div>` : ''}
+      ${d.waitingIsExample ? `<div class="tip-row muted"><span>Example: +${money(a, MTG_EXAMPLE_EXTRA)}/mo extra</span></div>` : ''}
       <div class="tip-row good"><span>Interest saved:</span> <strong>${money(a, p.interestSaved)}</strong></div>
-      <div class="tip-row plan"><span>Time saved:</span> <strong>${formatDuration(p.monthsSaved)}</strong></div>
+      <div class="tip-row plan"><span>Time saved:</span> <strong>${mtgFormatDuration(p.monthsSaved)}</strong></div>
       ${p.lostSavings > 0 ? `<div class="tip-divider"></div><div class="tip-row interest"><span>Cost of waiting:</span> <strong>${money(a, p.lostSavings)}</strong></div>` : ''}
-      ${d.waitingIsExample && i === 0 && a.inputs.extraMonthly < EXAMPLE_EXTRA ? tipCta(`Click to start +${money(a, EXAMPLE_EXTRA)}/mo now`) : ''}
+      ${d.waitingIsExample && i === 0 && a.inputs.extraMonthly < MTG_EXAMPLE_EXTRA ? mtgTipCta(`Click to start +${money(a, MTG_EXAMPLE_EXTRA)}/mo now`) : ''}
     `;
   },
 
@@ -1742,34 +1743,34 @@ export const waitingChart: InsightChart = {
     const pts = d.waiting;
     if (pts.length < 2) return '';
     if (a.inputs.annualRate <= 0) {
-      return `At ${b('0% interest')}, waiting to start extra payments adds no interest cost — though starting earlier still gets you mortgage-free sooner.`;
+      return `At ${mtgBold('0% interest')}, waiting to start extra payments adds no interest cost — though starting earlier still gets you mortgage-free sooner.`;
     }
     const w1 = pts.find((p) => p.delayYears === 1);
-    const w3 = pts.find((p) => p.delayYears === 3) ?? lastOf(pts);
-    const prefix = d.waitingIsExample ? `Example with ${b(`+${money(a, EXAMPLE_EXTRA)}/mo`)}: ` : '';
+    const w3 = pts.find((p) => p.delayYears === 3) ?? mtgLastOf(pts);
+    const prefix = d.waitingIsExample ? `Example with ${mtgBold(`+${money(a, MTG_EXAMPLE_EXTRA)}/mo`)}: ` : '';
     const parts: string[] = [];
-    if (w1) parts.push(`waiting ${b('1 year')} to start costs ${b(money(a, w1.lostSavings))}`);
-    if (w3 && w3 !== w1) parts.push(`waiting ${b(`${w3.delayYears} years`)} costs ${b(money(a, w3.lostSavings))}`);
+    if (w1) parts.push(`waiting ${mtgBold('1 year')} to start costs ${mtgBold(money(a, w1.lostSavings))}`);
+    if (w3 && w3 !== w1) parts.push(`waiting ${mtgBold(`${w3.delayYears} years`)} costs ${mtgBold(money(a, w3.lostSavings))}`);
     const body = parts.join('; ');
     return `${prefix}${body.charAt(0).toUpperCase()}${body.slice(1)}. Your next payment is the cheapest time to start.`;
   },
 
-  isClickable: (a, d) => d.waitingIsExample && d.waiting.length > 0 && a.inputs.extraMonthly < EXAMPLE_EXTRA,
+  isClickable: (a, d) => d.waitingIsExample && d.waiting.length > 0 && a.inputs.extraMonthly < MTG_EXAMPLE_EXTRA,
   itemCount: (_a, d) => d.waiting.length,
 
   apply(i, a, d) {
-    if (!d.waitingIsExample || i !== 0 || a.inputs.extraMonthly >= EXAMPLE_EXTRA) return null;
+    if (!d.waitingIsExample || i !== 0 || a.inputs.extraMonthly >= MTG_EXAMPLE_EXTRA) return null;
     return {
-      patch: { extraMonthly: EXAMPLE_EXTRA },
-      message: `Started +${money(a, EXAMPLE_EXTRA)}/month extra — nice!`
+      patch: { extraMonthly: MTG_EXAMPLE_EXTRA },
+      message: `Started +${money(a, MTG_EXAMPLE_EXTRA)}/month extra — nice!`
     };
   }
 };
 
-export const INSIGHT_CHARTS: Record<string, InsightChart> = {
-  kept: keptChart,
-  tipping: tippingChart,
-  extra: extraChart,
-  strategies: strategiesChart,
-  waiting: waitingChart
+export const MTG_INSIGHT_CHARTS: Record<string, MtgInsightChart> = {
+  kept: mtgKeptChart,
+  tipping: mtgTippingChart,
+  extra: mtgExtraChart,
+  strategies: mtgStrategiesChart,
+  waiting: mtgWaitingChart
 };

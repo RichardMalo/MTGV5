@@ -35,28 +35,34 @@
     <link rel="manifest" href="/manifest.json" />
     <script>
       (function () {
-        var t = null;
+        var mtgStoredTheme = null;
         try {
-          t = localStorage.getItem('truemortgage:theme');
-        } catch (e) {}
-        var lvl = null;
-        if (t === '1' || t === '2' || t === '3' || t === '4' || t === '5') {
-          lvl = t;
-        } else if (t === 'dark') {
-          lvl = '5';
-        } else if (t === 'light') {
-          lvl = '2';
+          mtgStoredTheme = localStorage.getItem('atelier:theme') || localStorage.getItem('truemortgage:theme');
+        } catch (mtgErr) {}
+        var mtgThemeLevel = null;
+        if (
+          mtgStoredTheme === '1' ||
+          mtgStoredTheme === '2' ||
+          mtgStoredTheme === '3' ||
+          mtgStoredTheme === '4' ||
+          mtgStoredTheme === '5'
+        ) {
+          mtgThemeLevel = mtgStoredTheme;
+        } else if (mtgStoredTheme === 'dark') {
+          mtgThemeLevel = '5';
+        } else if (mtgStoredTheme === 'light') {
+          mtgThemeLevel = '2';
         } else {
-          var prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          lvl = prefersDark ? '5' : '2';
+          var mtgPrefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          mtgThemeLevel = mtgPrefersDark ? '5' : '2';
         }
-        document.documentElement.setAttribute('data-theme-level', lvl);
-        document.documentElement.setAttribute('data-theme', Number(lvl) >= 4 ? 'dark' : 'light');
-        var layout = null;
+        document.documentElement.setAttribute('data-theme-level', mtgThemeLevel);
+        document.documentElement.setAttribute('data-theme', Number(mtgThemeLevel) >= 4 ? 'dark' : 'light');
+        var mtgStoredLayout = null;
         try {
-          layout = localStorage.getItem('truemortgage:layout');
-        } catch (e) {}
-        if (layout === 'wide') {
+          mtgStoredLayout = localStorage.getItem('atelier:layout') || localStorage.getItem('truemortgage:layout');
+        } catch (mtgErr) {}
+        if (mtgStoredLayout === 'wide') {
           document.documentElement.setAttribute('data-layout', 'wide');
         }
       })();

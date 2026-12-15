@@ -192,8 +192,11 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     }));
     expect(legacyState).toEqual({ theme: 'dark', level: '5' });
 
-    // Verify numeric scale '4' (Graphite) persists cleanly without FOUC across reloads
-    await page.evaluate(() => localStorage.setItem('truemortgage:theme', '4'));
+    // Verify numeric scale '4' (Graphite) persists cleanly without FOUC across reloads via atelier:theme
+    await page.evaluate(() => {
+      localStorage.removeItem('truemortgage:theme');
+      localStorage.setItem('atelier:theme', '4');
+    });
     await page.reload();
     const scale4State = await page.evaluate(() => ({
       theme: document.documentElement.getAttribute('data-theme'),
@@ -537,7 +540,7 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
       level: document.documentElement.getAttribute('data-theme-level'),
       theme: document.documentElement.getAttribute('data-theme'),
       meta: document.querySelector('meta[name="theme-color"]')?.getAttribute('content'),
-      storedTheme: localStorage.getItem('truemortgage:theme')
+      storedTheme: localStorage.getItem('atelier:theme')
     }));
     expect(darkInitial).toEqual({
       level: '5',

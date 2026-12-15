@@ -3,19 +3,19 @@
  */
 
 import { CurrencyCode, WealthAnalysis } from '../core/types.js';
-import { formatCompactMoney, formatMoney } from '../core/format.js';
+import { wlthFormatCompactMoney, wlthFormatMoney } from '../core/format.js';
 import type { MilestoneKey } from '../core/scenarios.js';
 
-export const FONT_STACK = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif';
-export const font = (size: number, weight: number | string = 400) => `${weight} ${size}px ${FONT_STACK}`;
+export const WLTH_FONT_STACK = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif';
+export const wlthFont = (size: number, weight: number | string = 400) => `${weight} ${size}px ${WLTH_FONT_STACK}`;
 
-export const prefersReducedMotion = (): boolean =>
+export const wlthPrefersReducedMotion = (): boolean =>
   typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
 
-export type ThemeLevel = 1 | 2 | 3 | 4 | 5;
+export type WlthThemeLevel = 1 | 2 | 3 | 4 | 5;
 
-export interface ChartThemeColors {
-  level: ThemeLevel;
+export interface WlthChartThemeColors {
+  level: WlthThemeLevel;
   isDark: boolean;
   textColor: string;
   mutedColor: string;
@@ -90,17 +90,18 @@ if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D
     if (rBL > 0) this.arcTo(x, y + h, x, y + h - rBL, rBL);
     this.lineTo(x, y + rTL);
     if (rTL > 0) this.arcTo(x, y, x + rTL, y, rTL);
+    this.closePath();
     return this;
   };
 }
 
-let forcePrintLightMode = false;
+let wlthForcePrintLightMode = false;
 
-export const setPrintLightMode = (active: boolean) => {
-  forcePrintLightMode = active;
+export const wlthSetPrintLightMode = (active: boolean) => {
+  wlthForcePrintLightMode = active;
 };
 
-const THEME_PALETTES: Record<ThemeLevel, ChartThemeColors> = {
+const WLTH_THEME_PALETTES: Record<WlthThemeLevel, WlthChartThemeColors> = {
   // Scale 1 · Alabaster (Original Crisp Porcelain Light)
   1: {
     level: 1,
@@ -268,7 +269,7 @@ const THEME_PALETTES: Record<ThemeLevel, ChartThemeColors> = {
   }
 };
 
-const PRINT_THEME_COLORS: ChartThemeColors = {
+const WLTH_PRINT_THEME_COLORS: WlthChartThemeColors = {
   level: 1,
   isDark: false,
   textColor: '#0f172a',
@@ -301,7 +302,7 @@ const PRINT_THEME_COLORS: ChartThemeColors = {
   histBandStroke: 'rgba(4, 120, 87, 0.28)'
 };
 
-export const getMilestoneColor = (key: MilestoneKey, colors: ChartThemeColors): string => {
+export const wlthGetMilestoneColor = (key: MilestoneKey, colors: WlthChartThemeColors): string => {
   switch (key) {
     case 'crossover':
       return colors.cyanColor;
@@ -316,28 +317,28 @@ export const getMilestoneColor = (key: MilestoneKey, colors: ChartThemeColors): 
   }
 };
 
-export const getThemeColors = (): ChartThemeColors => {
+export const wlthGetThemeColors = (): WlthChartThemeColors => {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return THEME_PALETTES[2];
+    return WLTH_THEME_PALETTES[2];
   }
-  if (forcePrintLightMode || window.matchMedia?.('print')?.matches) {
-    return PRINT_THEME_COLORS;
+  if (wlthForcePrintLightMode || window.matchMedia?.('print')?.matches) {
+    return WLTH_PRINT_THEME_COLORS;
   }
   const levelAttr = document.documentElement.getAttribute('data-theme-level');
   if (levelAttr === '1' || levelAttr === '2' || levelAttr === '3' || levelAttr === '4' || levelAttr === '5') {
-    return THEME_PALETTES[Number(levelAttr) as ThemeLevel];
+    return WLTH_THEME_PALETTES[Number(levelAttr) as WlthThemeLevel];
   }
   const attr = document.documentElement.getAttribute('data-theme');
-  if (attr === 'dark') return THEME_PALETTES[5];
-  if (attr === 'light') return THEME_PALETTES[2];
+  if (attr === 'dark') return WLTH_THEME_PALETTES[5];
+  if (attr === 'light') return WLTH_THEME_PALETTES[2];
   const isDark =
     window.matchMedia('(prefers-color-scheme: dark)').matches ||
     document.documentElement.classList.contains('dark');
-  return isDark ? THEME_PALETTES[5] : THEME_PALETTES[2];
+  return isDark ? WLTH_THEME_PALETTES[5] : WLTH_THEME_PALETTES[2];
 };
 
 /** Computes clean round axis ticks (supports $100 to $100M+). */
-export const getNiceTicks = (maxValue: number, maxTicks = 5): number[] => {
+export const wlthGetNiceTicks = (maxValue: number, maxTicks = 5): number[] => {
   if (!Number.isFinite(maxValue) || maxValue <= 0) return [0, 100];
   const roughStep = maxValue / Math.max(1, maxTicks - 1);
   const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)));
@@ -361,7 +362,7 @@ export const getNiceTicks = (maxValue: number, maxTicks = 5): number[] => {
 };
 
 /** Initializes a HiDPI/Retina canvas without reallocating backing store if unchanged. */
-export const initHiDpiCanvas = (
+export const wlthInitHiDpiCanvas = (
   canvas: HTMLCanvasElement,
   width: number,
   height: number
@@ -387,26 +388,26 @@ export const initHiDpiCanvas = (
   return ctx;
 };
 
-export interface ChartPadding {
+export interface WlthChartPadding {
   top: number;
   right: number;
   bottom: number;
   left: number;
 }
 
-export interface ChartDims {
+export interface WlthChartDims {
   width: number;
   height: number;
-  padding: ChartPadding;
+  padding: WlthChartPadding;
   plotWidth: number;
   plotHeight: number;
 }
 
 /** Dashed horizontal grid lines with smart compact or full money labels on the left Y-axis. */
-export const drawMoneyGrid = (
+export const wlthDrawMoneyGrid = (
   ctx: CanvasRenderingContext2D,
-  dims: ChartDims,
-  colors: ChartThemeColors,
+  dims: WlthChartDims,
+  colors: WlthChartThemeColors,
   ticks: number[],
   maxY: number,
   currency: CurrencyCode
@@ -415,7 +416,7 @@ export const drawMoneyGrid = (
   ctx.strokeStyle = colors.gridColor;
   ctx.lineWidth = 1;
   ctx.setLineDash([4, 4]);
-  ctx.font = font(11, 500);
+  ctx.font = wlthFont(11, 500);
   ctx.textAlign = 'right';
   const useCompact = dims.width < 520 || maxY >= 1_000_000;
   ticks.forEach((v) => {
@@ -425,7 +426,7 @@ export const drawMoneyGrid = (
     ctx.lineTo(dims.padding.left + dims.plotWidth, y);
     ctx.stroke();
     ctx.fillStyle = colors.mutedColor;
-    const label = useCompact ? formatCompactMoney(v, currency) : formatMoney(v, currency, false);
+    const label = useCompact ? wlthFormatCompactMoney(v, currency) : wlthFormatMoney(v, currency, false);
     ctx.fillText(label, dims.padding.left - 8, y + 4);
   });
   ctx.restore();
@@ -434,8 +435,8 @@ export const drawMoneyGrid = (
 /** Draws smart non-colliding X-axis ticks (Age 18 · Age 25 ... in age mode, or 2026 · 2036 ... in date mode). */
 export const drawHorizonAxis = (
   ctx: CanvasRenderingContext2D,
-  dims: ChartDims,
-  colors: ChartThemeColors,
+  dims: WlthChartDims,
+  colors: WlthChartThemeColors,
   a: WealthAnalysis,
   maxYears: number
 ) => {
@@ -447,7 +448,7 @@ export const drawHorizonAxis = (
 
   ctx.save();
   ctx.fillStyle = colors.mutedColor;
-  ctx.font = font(11, 500);
+  ctx.font = wlthFont(11, 500);
   ctx.textAlign = 'center';
 
   const startYear = a.plan.startDate.getFullYear();
@@ -481,37 +482,37 @@ export const drawHorizonAxis = (
   // Always draw exact final horizon tick
   if (endX - lastDrawnX >= minGap * 0.65) {
     ctx.fillStyle = colors.textColor;
-    ctx.font = font(11, 600);
+    ctx.font = wlthFont(11, 600);
     ctx.fillText(formatTick(maxYears), endX, dims.padding.top + dims.plotHeight + 22);
   }
 
   ctx.restore();
 };
 
-export const drawEmptyState = (
+export const wlthDrawEmptyState = (
   ctx: CanvasRenderingContext2D,
   dims: { width: number; height: number },
   message: string,
-  colors: ChartThemeColors = getThemeColors()
+  colors: WlthChartThemeColors = wlthGetThemeColors()
 ) => {
   ctx.fillStyle = colors.mutedColor;
-  ctx.font = font(14, 500);
+  ctx.font = wlthFont(14, 500);
   ctx.textAlign = 'center';
   ctx.fillText(message, dims.width / 2, dims.height / 2);
 };
 
 /** Pill-shaped callout drawn directly on the canvas (e.g. "You", "Crossover", milestone jewels). */
-export const drawPill = (
+export const wlthDrawPill = (
   ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
   y: number,
   bg: string,
   fg: string,
-  dims: ChartDims
+  dims: WlthChartDims
 ) => {
   ctx.save();
-  ctx.font = font(10.5, 600);
+  ctx.font = wlthFont(10.5, 600);
   const w = ctx.measureText(text).width + 14;
   const h = 19;
   let left = x - w / 2;
@@ -530,8 +531,8 @@ export const drawPill = (
 export const drawGuideLine = (
   ctx: CanvasRenderingContext2D,
   x: number,
-  dims: ChartDims,
-  colors: ChartThemeColors
+  dims: WlthChartDims,
+  colors: WlthChartThemeColors
 ) => {
   ctx.save();
   ctx.strokeStyle = colors.isDark ? 'rgba(255, 255, 255, 0.35)' : 'rgba(15, 23, 42, 0.25)';

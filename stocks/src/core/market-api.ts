@@ -22,26 +22,26 @@ import type {
   StockDetail,
   StockQuote
 } from './types.js';
-import { CATALOG_BY_SYMBOL } from '../data/stock-catalog.js';
+import { STK_CATALOG_BY_SYMBOL } from '../data/stock-catalog.js';
 
-const QUOTE_CACHE_KEY = 'truestock:quoteCache:v1';
-const FX_CACHE_KEY = 'truestock:fxUsdCad:v1';
-const API_BASE_KEY = 'truestock:apiBase';
+const STK_QUOTE_CACHE_KEY = 'truestock:quoteCache:v1';
+const STK_FX_CACHE_KEY = 'truestock:fxUsdCad:v1';
+const STK_API_BASE_KEY = 'truestock:apiBase';
 
-export const DEFAULT_USD_CAD_RATE = 1.4;
-export const FX_SYMBOL_USDCAD = 'USDCAD=X';
+export const STK_DEFAULT_USD_CAD_RATE = 1.4;
+export const STK_FX_SYMBOL_USDCAD = 'USDCAD=X';
 
 interface CacheEntry<T> {
   data: T;
   expiresAt: number;
 }
 
-const chartCache = new Map<string, CacheEntry<StockChartSeries>>();
-const detailCache = new Map<string, CacheEntry<StockDetail>>();
+const stkChartCache = new Map<string, CacheEntry<StockChartSeries>>();
+const stkDetailCache = new Map<string, CacheEntry<StockDetail>>();
 
 export function getApiBase(): string {
   try {
-    const override = localStorage.getItem(API_BASE_KEY);
+    const override = localStorage.getItem(STK_API_BASE_KEY);
     if (override && override.trim()) {
       return override.trim().replace(/\/+$/, '');
     }
@@ -56,9 +56,9 @@ export function setApiBaseOverride(url: string): void {
   try {
     const clean = url.trim().replace(/\/+$/, '');
     if (clean) {
-      localStorage.setItem(API_BASE_KEY, clean);
+      localStorage.setItem(STK_API_BASE_KEY, clean);
     } else {
-      localStorage.removeItem(API_BASE_KEY);
+      localStorage.removeItem(STK_API_BASE_KEY);
     }
   } catch {
     // ignore
@@ -79,32 +79,42 @@ export function shouldTryProxyEndpoint(): boolean {
 
 export function loadCachedUsdCadRate(): number {
   try {
-    const raw = localStorage.getItem(FX_CACHE_KEY);
-    if (!raw) return DEFAULT_USD_CAD_RATE;
+    const raw = localStorage.getItem(STK_FX_CACHE_KEY);
+    if (!raw) return STK_DEFAULT_USD_CAD_RATE;
     const val = Number(raw);
-    return Number.isFinite(val) && val > 0.8 && val < 2.2 ? val : DEFAULT_USD_CAD_RATE;
+    return Number.isFinite(val) && val > 0.8 && val < 2.2 ? val : STK_DEFAULT_USD_CAD_RATE;
   } catch {
-    return DEFAULT_USD_CAD_RATE;
+    return STK_DEFAULT_USD_CAD_RATE;
   }
 }
 
 export function saveCachedUsdCadRate(rate: number): void {
   if (!Number.isFinite(rate) || rate <= 0.8 || rate >= 2.2) return;
   try {
-    localStorage.setItem(FX_CACHE_KEY, rate.toFixed(5));
+    localStorage.setItem(STK_FX_CACHE_KEY, rate.toFixed(5));
   } catch {
     // ignore
   }
 }
 
+const STK_MAX_QUOTE_CACHE_AGE_MS = 7 * 24 * 60 * 60_000;
+const STK_MAX_CACHED_QUOTES = 200;
+
 export function loadCachedQuotes(): Map<string, StockQuote> {
   const map = new Map<string, StockQuote>();
   try {
-    const raw = localStorage.getItem(QUOTE_CACHE_KEY);
+    const raw = localStorage.getItem(STK_QUOTE_CACHE_KEY);
     if (!raw) return map;
     const parsed = JSON.parse(raw) as Record<string, StockQuote>;
+    const cutoff = Date.now() - STK_MAX_QUOTE_CACHE_AGE_MS;
     for (const [sym, q] of Object.entries(parsed)) {
-      if (q && typeof q.price === 'number' && Number.isFinite(q.price) && q.price > 0) {
+      if (
+        q &&
+        typeof q.price === 'number' &&
+        Number.isFinite(q.price) &&
+        q.price > 0 &&
+        (!q.fetchedAt || q.fetchedAt >= cutoff)
+      ) {
         map.set(sym.toUpperCase(), q);
       }
     }
@@ -116,11 +126,14 @@ export function loadCachedQuotes(): Map<string, StockQuote> {
 
 export function saveCachedQuotes(quotes: Map<string, StockQuote>): void {
   try {
+    const entries = Array.from(quotes.entries())
+      .sort((a, b) => (b[1].fetchedAt || 0) - (a[1].fetchedAt || 0))
+      .slice(0, STK_MAX_CACHED_QUOTES);
     const obj: Record<string, StockQuote> = {};
-    for (const [sym, q] of quotes.entries()) {
+    for (const [sym, q] of entries) {
       obj[sym] = q;
     }
-    localStorage.setItem(QUOTE_CACHE_KEY, JSON.stringify(obj));
+    localStorage.setItem(STK_QUOTE_CACHE_KEY, JSON.stringify(obj));
   } catch {
     // ignore quota errors
   }
@@ -143,7 +156,7 @@ function numOrNull(v: unknown): number | null {
    Direct Browser Native-CORS Engine (TradingView + CNBC Charts + Frankfurter)
    ========================================================================= */
 
-const TV_QUOTE_COLUMNS = [
+const STK_TV_QUOTE_COLUMNS = [
   'name', // 0
   'description', // 1
   'exchange', // 2
@@ -301,9 +314,11 @@ function parseTvRowToQuoteAndDetail(
   if (price === null || price <= 0) return null;
 
   const sym = requestedSymbol.toUpperCase();
-  const cat = CATALOG_BY_SYMBOL.get(sym);
-  const exchange = String(d[2] || cat?.exchange || (sym.endsWith('.TO') ? 'TSX' : 'US'));
-  const currency = String(d[38] || cat?.currency || (sym.endsWith('.TO') || sym.endsWith('.V') ? 'CAD' : 'USD'));
+  const cat = STK_CATALOG_BY_SYMBOL.get(sym);
+  const exchange = String(d[2] || cat?.exchange || (sym.endsWith('.TO') || sym.endsWith('.NE') ? 'TSX' : 'US'));
+  const currency = String(
+    d[38] || cat?.currency || (sym.endsWith('.TO') || sym.endsWith('.V') || sym.endsWith('.NE') ? 'CAD' : 'USD')
+  );
   const name = String(cat?.name || d[1] || sym);
   const changePct = numOrNull(d[5]) ?? 0;
   const changeAbs = numOrNull(d[6]) ?? 0;
@@ -424,7 +439,7 @@ async function fetchDirectFxUsdCad(now: number): Promise<StockQuote | null> {
 
   if (!rate || !Number.isFinite(rate) || rate <= 0.8 || rate >= 2.2) return null;
   return {
-    symbol: FX_SYMBOL_USDCAD,
+    symbol: STK_FX_SYMBOL_USDCAD,
     name: 'USD/CAD',
     exchange: 'FX',
     currency: 'CAD',
@@ -456,51 +471,52 @@ async function fetchDirectFxUsdCad(now: number): Promise<StockQuote | null> {
 
 async function fetchDirectQuotes(symbols: string[]): Promise<QuotesFetchResult> {
   const now = Date.now();
-  const wantFx = symbols.includes(FX_SYMBOL_USDCAD);
-  const stockSyms = symbols.filter((s) => s !== FX_SYMBOL_USDCAD);
+  const wantFx = symbols.includes(STK_FX_SYMBOL_USDCAD);
+  const stockSyms = symbols.filter((s) => s !== STK_FX_SYMBOL_USDCAD);
 
-  const usMap = new Map<string, { sym: string; prefs: string[] }>();
-  const caMap = new Map<string, { sym: string; prefs: string[] }>();
+  const usMap = new Map<string, Array<{ sym: string; prefs: string[] }>>();
+  const caMap = new Map<string, Array<{ sym: string; prefs: string[] }>>();
 
   for (const sym of stockSyms) {
     const mapped = toTradingViewName(sym);
-    if (mapped.market === 'canada') {
-      caMap.set(mapped.tvName, { sym, prefs: mapped.preferredExchanges });
-    } else {
-      usMap.set(mapped.tvName, { sym, prefs: mapped.preferredExchanges });
-    }
+    const target = mapped.market === 'canada' ? caMap : usMap;
+    const list = target.get(mapped.tvName) ?? [];
+    list.push({ sym, prefs: mapped.preferredExchanges });
+    target.set(mapped.tvName, list);
   }
 
   const tasks: Array<Promise<StockQuote[]>> = [];
 
   if (wantFx) {
-    tasks.push(fetchDirectFxUsdCad(now).then((q) => (q ? [q] : [])));
+    tasks.push(fetchDirectFxUsdCad(now).then((q) => (q ? [q] : [])).catch(() => []));
   }
 
   const runMarketBatch = async (
     market: 'america' | 'canada',
-    targetMap: Map<string, { sym: string; prefs: string[] }>
+    targetMap: Map<string, Array<{ sym: string; prefs: string[] }>>
   ): Promise<StockQuote[]> => {
     const tvNames = Array.from(targetMap.keys());
     if (tvNames.length === 0) return [];
     const rows = await queryTradingViewScanner(market, {
       filter: [{ left: 'name', operation: 'in_range', right: tvNames }],
-      columns: [...TV_QUOTE_COLUMNS],
+      columns: [...STK_TV_QUOTE_COLUMNS],
       range: [0, Math.max(50, tvNames.length * 4)]
     });
 
-    // Pick the highest-priority exchange per symbol (e.g. TSX over NEO; NASDAQ/NYSE over OTC)
+    // Pick the highest-priority exchange per requested symbol without colliding across .TO/.V/.NE suffixes
     const bestRow = new Map<string, { rank: number; row: TvScanRow }>();
     for (const row of rows) {
       const name = String(row.d[0] || '').toUpperCase();
       const exch = String(row.d[2] || '').toUpperCase();
-      const target = targetMap.get(name);
-      if (!target) continue;
-      const idx = target.prefs.indexOf(exch);
-      const rank = idx >= 0 ? idx : 99;
-      const prev = bestRow.get(target.sym);
-      if (!prev || rank < prev.rank) {
-        bestRow.set(target.sym, { rank, row });
+      const targets = targetMap.get(name);
+      if (!targets) continue;
+      for (const target of targets) {
+        const idx = target.prefs.indexOf(exch);
+        const rank = idx >= 0 ? idx : 99;
+        const prev = bestRow.get(target.sym);
+        if (!prev || rank < prev.rank) {
+          bestRow.set(target.sym, { rank, row });
+        }
       }
     }
 
@@ -510,7 +526,7 @@ async function fetchDirectQuotes(symbols: string[]): Promise<QuotesFetchResult> 
       if (parsed) {
         out.push(parsed.quote);
         // Pre-populate fundamental + analyst detail cache so row expansion is instant!
-        detailCache.set(origSym.toUpperCase(), {
+        stkDetailCache.set(origSym.toUpperCase(), {
           data: parsed.detail,
           expiresAt: now + 5 * 60_000
         });
@@ -519,8 +535,8 @@ async function fetchDirectQuotes(symbols: string[]): Promise<QuotesFetchResult> 
     return out;
   };
 
-  if (usMap.size > 0) tasks.push(runMarketBatch('america', usMap));
-  if (caMap.size > 0) tasks.push(runMarketBatch('canada', caMap));
+  if (usMap.size > 0) tasks.push(runMarketBatch('america', usMap).catch(() => []));
+  if (caMap.size > 0) tasks.push(runMarketBatch('canada', caMap).catch(() => []));
 
   const results = await Promise.all(tasks);
   const quotes = results.flat();
@@ -546,7 +562,7 @@ function mapRangeToCnbcPeriod(range: ChartRange): { period: string; cutoffDays: 
     case '6mo':
       return { period: '1Y', cutoffDays: 186 };
     case 'ytd':
-      return { period: '1M', cutoffDays: null, ytd: true };
+      return { period: '1Y', cutoffDays: null, ytd: true };
     case '1y':
       return { period: '1Y', cutoffDays: 368 };
     case '3y':
@@ -558,7 +574,11 @@ function mapRangeToCnbcPeriod(range: ChartRange): { period: string; cutoffDays: 
   }
 }
 
-async function fetchDirectChart(symbol: string, range: ChartRange): Promise<StockChartSeries> {
+async function fetchDirectChart(
+  symbol: string,
+  range: ChartRange,
+  knownPreviousClose?: number | null
+): Promise<StockChartSeries> {
   const sym = symbol.trim().toUpperCase();
   const cnbcSym = toCnbcChartSymbol(sym);
   const { period, cutoffDays, ytd } = mapRangeToCnbcPeriod(range);
@@ -616,15 +636,20 @@ async function fetchDirectChart(symbol: string, range: ChartRange): Promise<Stoc
     if (trimmed.length >= 2) points = trimmed;
   }
 
-  const cat = CATALOG_BY_SYMBOL.get(sym);
-  const currency = cat?.currency ?? (sym.endsWith('.TO') || sym.endsWith('.V') ? 'CAD' : 'USD');
+  const cat = STK_CATALOG_BY_SYMBOL.get(sym);
+  const currency =
+    cat?.currency ?? (sym.endsWith('.TO') || sym.endsWith('.V') || sym.endsWith('.NE') ? 'CAD' : 'USD');
+  const prevClose =
+    range === '1d' && knownPreviousClose && Number.isFinite(knownPreviousClose) && knownPreviousClose > 0
+      ? knownPreviousClose
+      : points[0]?.open ?? null;
 
   return {
     symbol: sym,
     range,
     interval: period,
     currency,
-    previousClose: points[0]?.open ?? null,
+    previousClose: prevClose,
     points,
     fetchedAt: Date.now()
   };
@@ -632,19 +657,19 @@ async function fetchDirectChart(symbol: string, range: ChartRange): Promise<Stoc
 
 async function fetchDirectDetail(symbol: string): Promise<StockDetail> {
   const sym = symbol.trim().toUpperCase();
-  const cached = detailCache.get(sym);
+  const cached = stkDetailCache.get(sym);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.data;
   }
 
   const res = await fetchDirectQuotes([sym]);
-  const updated = detailCache.get(sym);
+  const updated = stkDetailCache.get(sym);
   if (updated) return updated.data;
   if (res.quotes.length === 0) {
     throw new Error(`No fundamental profile found for ${sym}`);
   }
   const q = res.quotes[0];
-  const cat = CATALOG_BY_SYMBOL.get(sym);
+  const cat = STK_CATALOG_BY_SYMBOL.get(sym);
   return {
     symbol: sym,
     longName: q.name,
@@ -729,18 +754,19 @@ async function searchDirectSymbols(
       const desc = String(row.d[1] || rawName);
       const exch = String(row.d[2] || '').toUpperCase();
       const type = String(row.d[3] || '').toLowerCase();
-      if (!rawName || (isCanada && exch === 'NEO')) continue;
+      if (!rawName) continue;
       if (!isCanada && exch === 'OTC') continue;
 
       let symbol = rawName.replace(/\./g, '-');
       if (isCanada) {
         if (exch === 'TSXV') symbol = `${symbol}.V`;
+        else if (exch === 'NEO') symbol = `${symbol}.NE`;
         else symbol = `${symbol}.TO`;
       }
       if (seen.has(symbol)) continue;
       seen.add(symbol);
 
-      const cat = CATALOG_BY_SYMBOL.get(symbol);
+      const cat = STK_CATALOG_BY_SYMBOL.get(symbol);
       out.push({
         symbol,
         name: cat?.name || desc,
@@ -759,8 +785,17 @@ async function searchDirectSymbols(
     }
   };
 
-  pushRows(usRows, false);
-  pushRows(caRows, true);
+  if (/\.(TO|V|NE)$/i.test(q)) {
+    pushRows(caRows, true);
+    pushRows(usRows, false);
+  } else {
+    // Interleave US and Canadian matches so TSX tickers are never starved out of top 10
+    const maxLen = Math.max(usRows.length, caRows.length);
+    for (let i = 0; i < maxLen && out.length < 10; i++) {
+      if (i < usRows.length) pushRows([usRows[i]], false);
+      if (i < caRows.length && out.length < 10) pushRows([caRows[i]], true);
+    }
+  }
   return out.slice(0, 10);
 }
 
@@ -773,7 +808,7 @@ function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | n
   const price = numOrNull(raw.regularMarketPrice);
   if (!symbol || price === null || price <= 0) return null;
 
-  const catalog = CATALOG_BY_SYMBOL.get(symbol);
+  const catalog = STK_CATALOG_BY_SYMBOL.get(symbol);
   const prevClose = numOrNull(raw.regularMarketPreviousClose);
   const change =
     numOrNull(raw.regularMarketChange) ??
@@ -784,12 +819,19 @@ function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | n
 
   let divYieldPct: number | null = null;
   const trailingDivDec = numOrNull(raw.trailingAnnualDividendYield);
+  const trailingDivRate = numOrNull(raw.trailingAnnualDividendRate) ?? numOrNull(raw.dividendRate);
   const divYieldField = numOrNull(raw.dividendYield);
   if (trailingDivDec !== null && trailingDivDec > 0 && trailingDivDec < 0.35) {
     divYieldPct = trailingDivDec * 100;
+  } else if (trailingDivRate !== null && trailingDivRate > 0 && price > 0) {
+    divYieldPct = (trailingDivRate / price) * 100;
   } else if (divYieldField !== null && divYieldField > 0) {
-    divYieldPct = divYieldField < 0.25 ? divYieldField * 100 : divYieldField;
+    // Distinguish decimal mock/legacy feeds (e.g. 0.0044 -> 0.44%, 0.034 -> 3.4%) from Yahoo v7 percentage fields (e.g. 0.44, 3.4)
+    divYieldPct = divYieldField < 0.15 ? divYieldField * 100 : divYieldField;
   }
+
+  const rawTrailingPE = numOrNull(raw.trailingPE);
+  const rawForwardPE = numOrNull(raw.forwardPE);
 
   return {
     symbol,
@@ -808,8 +850,8 @@ function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | n
     volume: numOrNull(raw.regularMarketVolume),
     averageVolume: numOrNull(raw.averageDailyVolume3Month) ?? numOrNull(raw.averageDailyVolume10Day),
     marketCap: numOrNull(raw.marketCap),
-    trailingPE: numOrNull(raw.trailingPE),
-    forwardPE: numOrNull(raw.forwardPE),
+    trailingPE: rawTrailingPE !== null && rawTrailingPE > 0 ? rawTrailingPE : null,
+    forwardPE: rawForwardPE !== null && rawForwardPE > 0 ? rawForwardPE : null,
     epsTTM: numOrNull(raw.epsTrailingTwelveMonths),
     dividendYield: divYieldPct,
     priceToBook: numOrNull(raw.priceToBook),
@@ -837,29 +879,42 @@ export async function fetchLiveQuotes(symbols: string[]): Promise<QuotesFetchRes
   if (shouldTryProxyEndpoint()) {
     try {
       const base = getApiBase();
-      const url = `${base}/api/market/quotes?symbols=${encodeURIComponent(clean.join(','))}`;
-      const res = await fetch(url, {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(10000)
-      });
-      const contentType = res.headers.get('content-type') || '';
-      if (res.ok && contentType.includes('application/json')) {
-        const data = (await res.json()) as {
-          quotes?: Array<Record<string, unknown>>;
-          source?: string;
-          timestamp?: number;
-        };
-        const now = data.timestamp ?? Date.now();
-        const quotes = (data.quotes ?? [])
-          .map((q) => parseV7Quote(q, now))
-          .filter((q): q is StockQuote => q !== null);
-        if (quotes.length > 0) {
-          return {
-            quotes,
-            source: data.source ?? 'yahoo',
-            timestamp: now
+      // Chunk proxy requests into batches of 75 so large portfolios never lose trailing symbols or USDCAD=X
+      const chunks: string[][] = [];
+      for (let i = 0; i < clean.length; i += 75) {
+        chunks.push(clean.slice(i, i + 75));
+      }
+      const allQuotes: StockQuote[] = [];
+      let source = 'yahoo';
+      let timestamp = Date.now();
+      for (const batch of chunks) {
+        const url = `${base}/api/market/quotes?symbols=${encodeURIComponent(batch.join(','))}`;
+        const res = await fetch(url, {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(10000)
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('application/json')) {
+          const data = (await res.json()) as {
+            quotes?: Array<Record<string, unknown>>;
+            source?: string;
+            timestamp?: number;
           };
+          const now = data.timestamp ?? Date.now();
+          timestamp = now;
+          if (data.source) source = data.source;
+          for (const q of data.quotes ?? []) {
+            const parsed = parseV7Quote(q, now);
+            if (parsed) allQuotes.push(parsed);
+          }
         }
+      }
+      if (allQuotes.length > 0) {
+        return {
+          quotes: allQuotes,
+          source,
+          timestamp
+        };
       }
     } catch {
       // Automatically fall through to native browser CORS feeds
@@ -892,12 +947,13 @@ export function getDefaultIntervalForRange(range: ChartRange): string {
 export async function fetchStockChart(
   symbol: string,
   range: ChartRange,
-  intervalOverride?: string
+  intervalOverride?: string,
+  knownPreviousClose?: number | null
 ): Promise<StockChartSeries> {
   const sym = symbol.trim().toUpperCase();
   const interval = intervalOverride || getDefaultIntervalForRange(range);
   const cacheKey = `${sym}|${range}|${interval}`;
-  const cached = chartCache.get(cacheKey);
+  const cached = stkChartCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.data;
   }
@@ -971,7 +1027,7 @@ export async function fetchStockChart(
               fetchedAt: Date.now()
             };
             const ttlMs = range === '1d' ? 45_000 : 4 * 60_000;
-            chartCache.set(cacheKey, { data: series, expiresAt: Date.now() + ttlMs });
+            stkChartCache.set(cacheKey, { data: series, expiresAt: Date.now() + ttlMs });
             return series;
           }
         }
@@ -981,9 +1037,9 @@ export async function fetchStockChart(
     }
   }
 
-  const directSeries = await fetchDirectChart(sym, range);
+  const directSeries = await fetchDirectChart(sym, range, knownPreviousClose);
   const ttlMs = range === '1d' ? 45_000 : 4 * 60_000;
-  chartCache.set(cacheKey, { data: directSeries, expiresAt: Date.now() + ttlMs });
+  stkChartCache.set(cacheKey, { data: directSeries, expiresAt: Date.now() + ttlMs });
   return directSeries;
 }
 
@@ -1045,7 +1101,7 @@ function buildAnalystConsensus(
 
 export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
   const sym = symbol.trim().toUpperCase();
-  const cached = detailCache.get(sym);
+  const cached = stkDetailCache.get(sym);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.data;
   }
@@ -1076,7 +1132,7 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
           const fd = r.financialData ?? {};
           const ap = r.assetProfile ?? {};
           const rt = r.recommendationTrend;
-          const catalog = CATALOG_BY_SYMBOL.get(sym);
+          const catalog = STK_CATALOG_BY_SYMBOL.get(sym);
 
           const divDec = numOrNull(sd.dividendYield) ?? numOrNull(sd.trailingAnnualDividendYield);
           const divYieldPct = divDec !== null && divDec > 0 ? divDec * 100 : null;
@@ -1122,7 +1178,7 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
             fetchedAt: Date.now()
           };
 
-          detailCache.set(sym, { data: detail, expiresAt: Date.now() + 8 * 60_000 });
+          stkDetailCache.set(sym, { data: detail, expiresAt: Date.now() + 8 * 60_000 });
           return detail;
         }
       }
@@ -1156,11 +1212,11 @@ export async function searchRemoteSymbols(
           const symbol = String(item.symbol || '').toUpperCase();
           const qType = String(item.quoteType || '').toUpperCase();
           if (!symbol || !['EQUITY', 'ETF', 'MUTUALFUND', 'ADR'].includes(qType)) continue;
-          const cat = CATALOG_BY_SYMBOL.get(symbol);
+          const cat = STK_CATALOG_BY_SYMBOL.get(symbol);
           const exchange = String(item.exchDisp || item.exchange || cat?.exchange || '');
           const country =
             cat?.country ??
-            (symbol.endsWith('.TO') || symbol.endsWith('.V')
+            (symbol.endsWith('.TO') || symbol.endsWith('.V') || symbol.endsWith('.NE')
               ? 'CA'
               : symbol.endsWith('.L')
               ? 'GB'
@@ -1208,7 +1264,7 @@ export interface LogoCandidate {
  */
 export function getLogoCandidates(symbol: string): LogoCandidate[] {
   const sym = symbol.trim().toUpperCase();
-  const cat = CATALOG_BY_SYMBOL.get(sym);
+  const cat = STK_CATALOG_BY_SYMBOL.get(sym);
   const hasExchangeSuffix = /\.(TO|V|NE|L|AX|PA|DE|HK|T)$/.test(sym);
 
   if (hasExchangeSuffix) {

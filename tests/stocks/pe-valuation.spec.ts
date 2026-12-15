@@ -71,4 +71,27 @@ describe('Industry-Relative P/E Valuation & Bubble Colors', () => {
     expect(getPeSpectrumPercent(40, 20)).toBeGreaterThan(85);
     expect(getPeSpectrumPercent(null, 20)).toBe(50);
   });
+
+  it('classifies REITs, Capital Markets, Industrial Machinery, Distributors, and ETFs without keyword shadowing', () => {
+    // Telecom Tower REITs & Hotel REITs -> Real Estate & REITs (28x), NOT Telecom (14x) or Hospitality (24x)
+    expect(getIndustryPeBenchmark('Real Estate', 'Telecom Tower REITs')).toEqual({ pe: 28, label: 'Real Estate & REITs' });
+    expect(getIndustryPeBenchmark('Real Estate', 'Hotel & Resort REITs')).toEqual({ pe: 28, label: 'Real Estate & REITs' });
+
+    // Investment Banking & Asset Management/Custody Banks -> Capital Markets (18x), NOT Banking (13x)
+    expect(getIndustryPeBenchmark('Financials', 'Investment Banking & Brokerage')).toEqual({ pe: 18, label: 'Capital Markets' });
+    expect(getIndustryPeBenchmark('Financials', 'Asset Management & Custody Banks')).toEqual({ pe: 18, label: 'Capital Markets' });
+
+    // Non-healthcare Distributors -> NOT Health Care Services
+    expect(getIndustryPeBenchmark('Information Technology', 'Technology Distributors').label).toBe('Tech Hardware');
+    expect(getIndustryPeBenchmark('Industrials', 'Trading Companies & Distributors').label).toBe('Industrials');
+    expect(getIndustryPeBenchmark('Consumer Staples', 'Food Distributors').label).toBe('Food & Grocery');
+
+    // Agricultural & Farm Machinery (DE) -> Industrials (24x), NOT Food & Grocery
+    expect(getIndustryPeBenchmark('Industrials', 'Agricultural & Farm Machinery')).toEqual({ pe: 24, label: 'Industrials' });
+
+    // ETF sub-types
+    expect(getIndustryPeBenchmark('ETF', 'Canadian Banks ETF').pe).toBe(13);
+    expect(getIndustryPeBenchmark('ETF', 'Fixed Income ETF').label).toBe('Fixed Income / Cash ETF');
+    expect(getIndustryPeBenchmark('ETF', 'Balanced Growth ETF').label).toBe('Balanced ETF');
+  });
 });

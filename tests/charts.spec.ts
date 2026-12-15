@@ -11,12 +11,12 @@ import {
 } from '../src/charts/mortgage-charts.js';
 import {
   computeExtraTriAxisGeometry,
-  computeInsights,
+  mtgComputeInsights,
   formatCompactYears,
-  INSIGHT_CHARTS
+  MTG_INSIGHT_CHARTS
 } from '../src/charts/insight-charts.js';
 import { analyzeMortgage } from '../src/core/mortgage.js';
-import { buildMilestones } from '../src/core/scenarios.js';
+import { mtgBuildMilestones } from '../src/core/scenarios.js';
 
 describe('Chart Utilities', () => {
   describe('getNiceTicks', () => {
@@ -128,9 +128,9 @@ describe('Chart Utilities', () => {
         amortizationYears: 20,
         frequency: 'monthly'
       });
-      const data = computeInsights(ukAnalysis);
+      const data = mtgComputeInsights(ukAnalysis);
 
-      Object.values(INSIGHT_CHARTS).forEach((chart) => {
+      Object.values(MTG_INSIGHT_CHARTS).forEach((chart) => {
         expect(chart.itemCount).toBeDefined();
         const count = chart.itemCount!(ukAnalysis, data);
         expect(count).toBeGreaterThan(0);
@@ -138,7 +138,7 @@ describe('Chart Utilities', () => {
 
       const overCapIdx = data.strategies.findIndex((s) => s.exceedsCap);
       expect(overCapIdx).toBeGreaterThanOrEqual(0);
-      const tipHtml = INSIGHT_CHARTS.strategies.tooltip(overCapIdx, ukAnalysis, data);
+      const tipHtml = MTG_INSIGHT_CHARTS.strategies.tooltip(overCapIdx, ukAnalysis, data);
       expect(tipHtml).toContain('penalty-free limit');
     });
 
@@ -151,7 +151,7 @@ describe('Chart Utilities', () => {
         amortizationYears: 25,
         frequency: 'semi-monthly'
       });
-      const semiData = computeInsights(semiMonthly);
+      const semiData = mtgComputeInsights(semiMonthly);
       expect(semiData.waitingIsExample).toBe(true);
       expect(semiData.waiting[0]!.interestSaved).toBeGreaterThan(1000);
 
@@ -163,7 +163,7 @@ describe('Chart Utilities', () => {
         amortizationYears: 25,
         frequency: 'bi-weekly'
       });
-      const biData = computeInsights(biWeekly);
+      const biData = mtgComputeInsights(biWeekly);
       expect(biData.waitingIsExample).toBe(true);
       expect(biData.waiting[0]!.interestSaved).toBeGreaterThan(1000);
 
@@ -175,7 +175,7 @@ describe('Chart Utilities', () => {
         amortizationYears: 25,
         frequency: 'accelerated-bi-weekly'
       });
-      const accelData = computeInsights(accelBiWeekly);
+      const accelData = mtgComputeInsights(accelBiWeekly);
       expect(accelData.waitingIsExample).toBe(false);
     });
 
@@ -189,12 +189,12 @@ describe('Chart Utilities', () => {
         frequency: 'monthly',
         extraMonthly: 0
       });
-      const baseData = computeInsights(base);
+      const baseData = mtgComputeInsights(base);
 
       // Clicking $0 extra when extraMonthly is already 0 should be a no-op (null)
-      expect(INSIGHT_CHARTS.extra.apply?.(0, base, baseData)).toBeNull();
+      expect(MTG_INSIGHT_CHARTS.extra.apply?.(0, base, baseData)).toBeNull();
       // Clicking a non-zero point should return a valid patch
-      expect(INSIGHT_CHARTS.extra.apply?.(1, base, baseData)).not.toBeNull();
+      expect(MTG_INSIGHT_CHARTS.extra.apply?.(1, base, baseData)).not.toBeNull();
 
       // When accelerated bi-weekly is already active, clicking its preset bar in Strategy Comparison should be a no-op
       const accel = analyzeMortgage({
@@ -205,10 +205,10 @@ describe('Chart Utilities', () => {
         amortizationYears: 25,
         frequency: 'accelerated-bi-weekly'
       });
-      const accelData = computeInsights(accel, base.inputs);
+      const accelData = mtgComputeInsights(accel, base.inputs);
       const accelIdx = accelData.strategies.findIndex((s) => s.id === 'accel-biweekly');
       expect(accelIdx).toBeGreaterThanOrEqual(0);
-      expect(INSIGHT_CHARTS.strategies.apply?.(accelIdx, accel, accelData)).toBeNull();
+      expect(MTG_INSIGHT_CHARTS.strategies.apply?.(accelIdx, accel, accelData)).toBeNull();
     });
 
     it('reports incremental extraMonthly savings in Extra Impact caption when combined with other strategies', () => {
@@ -223,8 +223,8 @@ describe('Chart Utilities', () => {
         annualLumpSum: 5_000,
         startDate: '2026-01-01'
       });
-      const data = computeInsights(combo);
-      const caption = INSIGHT_CHARTS.extra.caption(combo, data);
+      const data = mtgComputeInsights(combo);
+      const caption = MTG_INSIGHT_CHARTS.extra.caption(combo, data);
       // $100/mo alone saves ~$12,971 (not the combined ~$152,168 of all strategies)
       expect(caption).toContain('$12,971');
       expect(caption).not.toContain('$152,168');
@@ -239,10 +239,10 @@ describe('Chart Utilities', () => {
         amortizationYears: 25,
         extraMonthly: 500
       });
-      const data = computeInsights(zeroRate);
+      const data = mtgComputeInsights(zeroRate);
       expect(data.waitingIsExample).toBe(false);
-      expect(INSIGHT_CHARTS.waiting.isClickable(zeroRate, data)).toBe(false);
-      expect(INSIGHT_CHARTS.waiting.apply?.(0, zeroRate, data)).toBeNull();
+      expect(MTG_INSIGHT_CHARTS.waiting.isClickable(zeroRate, data)).toBe(false);
+      expect(MTG_INSIGHT_CHARTS.waiting.apply?.(0, zeroRate, data)).toBeNull();
     });
 
     it('shows accurate calendar years on Tipping Point paid-off tooltips and Money Kept payoff tooltip', () => {
@@ -256,10 +256,10 @@ describe('Chart Utilities', () => {
         extraMonthly: 500,
         startDate: '2026-06-01'
       });
-      const data = computeInsights(midYear);
+      const data = mtgComputeInsights(midYear);
       const lastActiveIdx = midYear.years.length - 1;
-      const lastActiveTip = INSIGHT_CHARTS.tipping.tooltip(lastActiveIdx, midYear, data);
-      const paidOffTip = INSIGHT_CHARTS.tipping.tooltip(lastActiveIdx + 1, midYear, data);
+      const lastActiveTip = MTG_INSIGHT_CHARTS.tipping.tooltip(lastActiveIdx, midYear, data);
+      const paidOffTip = MTG_INSIGHT_CHARTS.tipping.tooltip(lastActiveIdx + 1, midYear, data);
       expect(lastActiveTip).toContain('2046');
       expect(paidOffTip).toContain('2047');
 
@@ -272,8 +272,8 @@ describe('Chart Utilities', () => {
         frequency: 'monthly',
         startDate: '2026-01-01'
       });
-      const keptData = computeInsights(jan25);
-      const endTip = INSIGHT_CHARTS.kept.tooltip(120, jan25, keptData);
+      const keptData = mtgComputeInsights(jan25);
+      const endTip = MTG_INSIGHT_CHARTS.kept.tooltip(120, jan25, keptData);
       expect(endTip).toContain('Dec 2050');
     });
 
@@ -286,21 +286,21 @@ describe('Chart Utilities', () => {
         amortizationYears: 25,
         frequency: 'monthly'
       });
-      const data = computeInsights(zeroRate);
-      const keptCaption = INSIGHT_CHARTS.kept.caption(zeroRate, data);
+      const data = mtgComputeInsights(zeroRate);
+      const keptCaption = MTG_INSIGHT_CHARTS.kept.caption(zeroRate, data);
       expect(keptCaption).toContain('0% interest');
       expect(keptCaption).not.toContain('money kept');
 
-      const stratCaption = INSIGHT_CHARTS.strategies.caption(zeroRate, data);
+      const stratCaption = MTG_INSIGHT_CHARTS.strategies.caption(zeroRate, data);
       expect(stratCaption).toContain('0% interest');
       expect(stratCaption).toContain('sooner');
       expect(stratCaption).not.toContain('saves the most');
 
-      const waitingCaption = INSIGHT_CHARTS.waiting.caption(zeroRate, data);
+      const waitingCaption = MTG_INSIGHT_CHARTS.waiting.caption(zeroRate, data);
       expect(waitingCaption).toContain('0% interest');
       expect(waitingCaption).not.toContain('costs $0');
 
-      const extraCaption = INSIGHT_CHARTS.extra.caption(zeroRate, data);
+      const extraCaption = MTG_INSIGHT_CHARTS.extra.caption(zeroRate, data);
       expect(extraCaption).toContain('0% interest');
       expect(extraCaption).not.toContain('saves $0');
     });
@@ -316,8 +316,8 @@ describe('Chart Utilities', () => {
         annualLumpSum: 35_000,
         startDate: '2026-01-01'
       });
-      const data = computeInsights(overCapLump);
-      const tip0 = INSIGHT_CHARTS.extra.tooltip(0, overCapLump, data);
+      const data = mtgComputeInsights(overCapLump);
+      const tip0 = MTG_INSIGHT_CHARTS.extra.tooltip(0, overCapLump, data);
       expect(tip0).toContain('penalty-free limit');
     });
 
@@ -332,8 +332,8 @@ describe('Chart Utilities', () => {
         startDate: '2026-01-01'
       });
       expect(fastPayoff.plan.numPayments).toBeLessThan(60);
-      const data = computeInsights(fastPayoff);
-      const caption = INSIGHT_CHARTS.kept.caption(fastPayoff, data);
+      const data = mtgComputeInsights(fastPayoff);
+      const caption = MTG_INSIGHT_CHARTS.kept.caption(fastPayoff, data);
       expect(caption).toContain('By payoff');
       expect(caption).toContain('in total');
       expect(caption).not.toContain('— and by payoff');
@@ -369,7 +369,7 @@ describe('Chart Utilities', () => {
         lumpSumTiming: 'start',
         startDate: '2026-01-01'
       });
-      expect(computeInsights(zeroStart).waitingIsExample).toBe(true);
+      expect(mtgComputeInsights(zeroStart).waitingIsExample).toBe(true);
 
       // Instant payoff on Payment #1 via beginning-of-year lump sum produces a clean Money Kept caption without "$0 ahead"
       const day1Payoff = analyzeMortgage({
@@ -382,8 +382,8 @@ describe('Chart Utilities', () => {
         lumpSumTiming: 'start',
         startDate: '2026-01-01'
       });
-      const data = computeInsights(day1Payoff);
-      const caption = INSIGHT_CHARTS.kept.caption(day1Payoff, data);
+      const data = mtgComputeInsights(day1Payoff);
+      const caption = MTG_INSIGHT_CHARTS.kept.caption(day1Payoff, data);
       expect(caption).toContain('By payoff');
       expect(caption).not.toContain('$0 ahead');
 
@@ -398,7 +398,7 @@ describe('Chart Utilities', () => {
         extraMonthlyTiming: 'start',
         startDate: '2026-01-01'
       });
-      expect(computeInsights(zeroExtraStart).waitingIsExample).toBe(true);
+      expect(mtgComputeInsights(zeroExtraStart).waitingIsExample).toBe(true);
 
       // Instant payoff on Payment #1 via beginning-of-month extra monthly produces clean Money Kept caption
       const day1ExtraPayoff = analyzeMortgage({
@@ -411,8 +411,8 @@ describe('Chart Utilities', () => {
         extraMonthlyTiming: 'start',
         startDate: '2026-01-01'
       });
-      const extraData = computeInsights(day1ExtraPayoff);
-      const extraCaption = INSIGHT_CHARTS.kept.caption(day1ExtraPayoff, extraData);
+      const extraData = mtgComputeInsights(day1ExtraPayoff);
+      const extraCaption = MTG_INSIGHT_CHARTS.kept.caption(day1ExtraPayoff, extraData);
       expect(extraCaption).toContain('By payoff');
       expect(extraCaption).not.toContain('$0 ahead');
     });
@@ -429,8 +429,8 @@ describe('Guaranteed return caption & Pinned balance interpolation', () => {
       annualRate: 5,
       amortizationYears: 25
     });
-    const data = computeInsights(ca5);
-    const caption = INSIGHT_CHARTS.extra.caption(ca5, data);
+    const data = mtgComputeInsights(ca5);
+    const caption = MTG_INSIGHT_CHARTS.extra.caption(ca5, data);
     expect(caption).toContain('5.06%');
     expect(caption).toContain('tax-free return');
     expect(caption).toContain('pre-tax');
@@ -487,7 +487,7 @@ describe('Balance chart spotlight highlight helpers', () => {
       amortizationYears: 25,
       startDate: '2026-01-01'
     });
-    const milestones = buildMilestones(analysis);
+    const milestones = mtgBuildMilestones(analysis);
     const term = milestones.find((m) => m.key === 'term')!;
     const free = milestones.find((m) => m.key === 'free')!;
 
@@ -511,9 +511,9 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
   const sampleDims = {
     width: 640,
     height: 240,
-    padding: INSIGHT_CHARTS.extra.padding,
-    plotWidth: 640 - INSIGHT_CHARTS.extra.padding.left - INSIGHT_CHARTS.extra.padding.right,
-    plotHeight: 240 - INSIGHT_CHARTS.extra.padding.top - INSIGHT_CHARTS.extra.padding.bottom
+    padding: MTG_INSIGHT_CHARTS.extra.padding,
+    plotWidth: 640 - MTG_INSIGHT_CHARTS.extra.padding.left - MTG_INSIGHT_CHARTS.extra.padding.right,
+    plotHeight: 240 - MTG_INSIGHT_CHARTS.extra.padding.top - MTG_INSIGHT_CHARTS.extra.padding.bottom
   };
 
   it('formats compact year durations cleanly for the right-axis projection readout', () => {
@@ -537,7 +537,7 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
       frequency: 'monthly',
       extraMonthly: 2500
     });
-    const sepGeo = computeExtraTriAxisGeometry(sampleDims, computeInsights(separated).sweep!);
+    const sepGeo = computeExtraTriAxisGeometry(sampleDims, mtgComputeInsights(separated).sweep!);
 
     expect(sepGeo.isAtOrigin).toBe(false);
     expect(sepGeo.concentric).toBe(false);
@@ -562,7 +562,7 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
       frequency: 'monthly',
       extraMonthly: 2500
     });
-    const concGeo = computeExtraTriAxisGeometry(sampleDims, computeInsights(coincident).sweep!);
+    const concGeo = computeExtraTriAxisGeometry(sampleDims, mtgComputeInsights(coincident).sweep!);
     expect(concGeo.isAtOrigin).toBe(false);
     expect(concGeo.concentric).toBe(true);
     expect(concGeo.showLeftProjection).toBe(true);
@@ -580,7 +580,7 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
       frequency: 'monthly',
       extraMonthly: 0
     });
-    const sweep = computeInsights(base).sweep!;
+    const sweep = mtgComputeInsights(base).sweep!;
     const geo = computeExtraTriAxisGeometry(sampleDims, sweep);
 
     expect(geo.isAtOrigin).toBe(true);
@@ -600,7 +600,7 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
       frequency: 'accelerated-bi-weekly',
       extraMonthly: 0
     });
-    const accelGeo = computeExtraTriAxisGeometry(sampleDims, computeInsights(accelOnly).sweep!);
+    const accelGeo = computeExtraTriAxisGeometry(sampleDims, mtgComputeInsights(accelOnly).sweep!);
     expect(accelGeo.isAtOrigin).toBe(false);
     expect(accelGeo.showLeftProjection).toBe(false);
     expect(accelGeo.showRightProjection).toBe(true);
@@ -615,7 +615,7 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
       frequency: 'monthly',
       extraMonthly: 1000
     });
-    const zeroGeo = computeExtraTriAxisGeometry(sampleDims, computeInsights(zeroRate).sweep!);
+    const zeroGeo = computeExtraTriAxisGeometry(sampleDims, mtgComputeInsights(zeroRate).sweep!);
     expect(zeroGeo.isAtOrigin).toBe(false);
     expect(zeroGeo.showPrimaryDot).toBe(false);
     expect(zeroGeo.showSecondaryDot).toBe(true);
@@ -636,7 +636,7 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
       amortizationYears: 25,
       extraMonthly: 5000
     });
-    const leaderCap = INSIGHT_CHARTS.strategies.caption(leader, computeInsights(leader));
+    const leaderCap = MTG_INSIGHT_CHARTS.strategies.caption(leader, mtgComputeInsights(leader));
     expect(leaderCap).toContain('Your current strategy leads');
     expect(leaderCap).toContain('#1 of 8');
 
@@ -651,9 +651,9 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
       oneTimeLumpSum: 25_000,
       oneTimeLumpSumDate: '2026-06-01'
     });
-    const onceInsights = computeInsights(onceAnd100);
+    const onceInsights = mtgComputeInsights(onceAnd100);
     const extra100Idx = onceInsights.strategies.findIndex((s) => s.id === 'extra-100');
-    expect(INSIGHT_CHARTS.strategies.apply!(extra100Idx, onceAnd100, onceInsights)).not.toBeNull();
+    expect(MTG_INSIGHT_CHARTS.strategies.apply!(extra100Idx, onceAnd100, onceInsights)).not.toBeNull();
 
     // 3. Future one-time lump sum after year 5 does not say "you'll have kept $0"
     const year7Lump = analyzeMortgage({
@@ -666,7 +666,7 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
       oneTimeLumpSum: 50_000,
       oneTimeLumpSumDate: '2033-01-01'
     });
-    const keptCap = INSIGHT_CHARTS.kept.caption(year7Lump, computeInsights(year7Lump));
+    const keptCap = MTG_INSIGHT_CHARTS.kept.caption(year7Lump, mtgComputeInsights(year7Lump));
     expect(keptCap).not.toContain('kept <strong>$0</strong>');
 
     // 4. AU 100% offset does not claim tax-free interest savings on $0 interest loan
@@ -679,8 +679,23 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
       offsetBalance: 640_000,
       extraMonthly: 200
     });
-    const extraCap = INSIGHT_CHARTS.extra.caption(auFullOffset, computeInsights(auFullOffset));
+    const extraCap = MTG_INSIGHT_CHARTS.extra.caption(auFullOffset, mtgComputeInsights(auFullOffset));
     expect(extraCap).not.toContain('tax-free return');
     expect(extraCap).not.toContain('saves <strong>$0</strong>');
+
+    // 5. Unapplied post-payoff lump sum falls back to example Cost of Waiting instead of empty chart
+    const postPayoffLump = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      startDate: '2026-01-01',
+      oneTimeLumpSum: 10_000,
+      oneTimeLumpSumDate: '2099-01-01'
+    });
+    const postInsights = mtgComputeInsights(postPayoffLump);
+    expect(postInsights.waitingIsExample).toBe(true);
+    expect(postInsights.waiting.length).toBeGreaterThan(0);
   });
 });

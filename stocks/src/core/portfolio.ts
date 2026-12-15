@@ -24,21 +24,47 @@ import type {
   SortDirection,
   StockQuote
 } from './types.js';
-import { CATALOG_BY_SYMBOL } from '../data/stock-catalog.js';
+import { STK_CATALOG_BY_SYMBOL } from '../data/stock-catalog.js';
 import { evaluatePeBubble } from './pe-valuation.js';
-import { csvEscape, formatMoney, formatPercent, formatShares, formatSignedPercent } from './format.js';
+import { csvEscape, stkFormatMoney, formatPercent, formatShares, formatSignedPercent } from './format.js';
 
-export const HOLDINGS_STORAGE_KEY = 'truestock:holdings:v2';
-export const PORTFOLIOS_STORAGE_KEY = 'truestock:portfolios:v1';
+export const STK_HOLDINGS_STORAGE_KEY = 'truestock:holdings:v2';
+export const STK_PORTFOLIOS_STORAGE_KEY = 'truestock:portfolios:v1';
+
+/** Reference FX rates (1 unit of currency → USD) for international tickers when live FX is unavailable */
+const STK_FALLBACK_TO_USD_FX: Readonly<Record<string, number>> = {
+  USD: 1,
+  GBP: 1.27,
+  EUR: 1.08,
+  AUD: 0.65,
+  CHF: 1.13,
+  JPY: 0.0066,
+  HKD: 0.128,
+  SEK: 0.095,
+  DKK: 0.145,
+  NZD: 0.59,
+  SGD: 0.74,
+  KRW: 0.00072,
+  BRL: 0.17,
+  TWD: 0.031
+};
 
 export function inferCurrency(symbol: string, explicit?: string): string {
-  if (explicit && explicit.length === 3) return explicit.toUpperCase();
+  if (explicit) {
+    const trimmed = explicit.trim();
+    if (trimmed === 'GBp' || trimmed === 'GBX') return trimmed;
+    if (trimmed.length === 3) return trimmed.toUpperCase();
+  }
   const sym = symbol.trim().toUpperCase();
-  const cat = CATALOG_BY_SYMBOL.get(sym);
+  const cat = STK_CATALOG_BY_SYMBOL.get(sym);
   if (cat?.currency) return cat.currency;
   if (sym.endsWith('.TO') || sym.endsWith('.V') || sym.endsWith('.NE')) return 'CAD';
   if (sym.endsWith('.L')) return 'GBP';
   if (sym.endsWith('.AX')) return 'AUD';
+  if (sym.endsWith('.T')) return 'JPY';
+  if (sym.endsWith('.HK')) return 'HKD';
+  if (sym.endsWith('.DE') || sym.endsWith('.PA') || sym.endsWith('.AS')) return 'EUR';
+  if (sym.endsWith('.SW')) return 'CHF';
   return 'USD';
 }
 
@@ -47,13 +73,22 @@ export function getFxMultiplier(
   toCurrency: DisplayCurrency,
   usdToCadRate: number
 ): number {
-  const from = (fromCurrency || 'USD').toUpperCase();
+  const rawFrom = (fromCurrency || 'USD').trim();
+  const isPence = rawFrom === 'GBp' || rawFrom === 'GBX';
+  const from = isPence ? 'GBP' : rawFrom.toUpperCase();
+  const scale = isPence ? 0.01 : 1;
   const to = toCurrency.toUpperCase();
-  if (from === to) return 1;
   const safeRate = Number.isFinite(usdToCadRate) && usdToCadRate > 0.5 ? usdToCadRate : 1.4;
-  if (from === 'USD' && to === 'CAD') return safeRate;
-  if (from === 'CAD' && to === 'USD') return 1 / safeRate;
-  return 1;
+
+  if (from === to) return scale;
+  if (from === 'USD' && to === 'CAD') return safeRate * scale;
+  if (from === 'CAD' && to === 'USD') return (1 / safeRate) * scale;
+
+  const toUsd = STK_FALLBACK_TO_USD_FX[from];
+  if (toUsd !== undefined) {
+    return (to === 'CAD' ? toUsd * safeRate : toUsd) * scale;
+  }
+  return scale;
 }
 
 export function inferAssetType(opts: {
@@ -109,7 +144,7 @@ export function mutateHoldings(
     return { holdings: [...current], action: 'noop', symbol, resultingShares: 0 };
   }
 
-  const catalog = CATALOG_BY_SYMBOL.get(symbol);
+  const catalog = STK_CATALOG_BY_SYMBOL.get(symbol);
   const idx = current.findIndex((h) => h.symbol.toUpperCase() === symbol);
   const existing = idx >= 0 ? current[idx] : null;
   const next = current.map((h) => ({ ...h }));
@@ -211,6 +246,7 @@ export function mutateHoldings(
       currency: resolvedCurrency,
       sector: resolvedSector,
       industry: input.industry || existing.industry,
+      country: input.country || existing.country,
       exchange: input.exchange || existing.exchange,
       manualPrice: input.manualPrice ?? existing.manualPrice,
       updatedAt: Date.now()
@@ -242,7 +278,7 @@ export function removeHolding(current: readonly PortfolioHolding[], symbol: stri
   return current.filter((h) => h.symbol.toUpperCase() !== sym);
 }
 
-const SECTOR_PALETTE: Readonly<Record<string, string>> = {
+const STK_SECTOR_PALETTE: Readonly<Record<string, string>> = {
   'Information Technology': '#2563eb',
   'Communication Services': '#0891b2',
   'Consumer Discretionary': '#7c3aed',
@@ -259,7 +295,7 @@ const SECTOR_PALETTE: Readonly<Record<string, string>> = {
 };
 
 export function getSectorColor(sector: string): string {
-  return SECTOR_PALETTE[sector] ?? '#64748b';
+  return STK_SECTOR_PALETTE[sector] ?? '#64748b';
 }
 
 export function computePortfolioSummary(
@@ -314,8 +350,11 @@ export function computePortfolioSummary(
       priceSource = 'manual';
     }
 
-    const dayChange = quote?.dayChange ?? 0;
-    const dayChangePercent = quote?.dayChangePercent ?? 0;
+    // Ignore multi-day stale cached dayChange so yesterday/last-week moves never show as "Today's P&L"
+    const quoteAgeMs = quote ? Math.max(0, Date.now() - quote.fetchedAt) : Infinity;
+    const dayChangeFresh = quote !== null && quoteAgeMs < 24 * 60 * 60_000;
+    const dayChange = dayChangeFresh ? (quote.dayChange ?? 0) : 0;
+    const dayChangePercent = dayChangeFresh ? (quote.dayChangePercent ?? 0) : 0;
     const dayGainLoss = dayChange * holding.shares;
     const dayGainLossDisplay = dayGainLoss * fxRateToDisplay;
     const marketValue = price * holding.shares;
@@ -331,7 +370,7 @@ export function computePortfolioSummary(
         ? (unrealizedGainLoss / bookCost) * 100
         : null;
 
-    const trailingPE = quote?.trailingPE ?? null;
+    const trailingPE = quote?.trailingPE !== null && quote?.trailingPE !== undefined && quote.trailingPE > 0 ? quote.trailingPE : null;
     const peBubble = evaluatePeBubble(trailingPE, holding.sector, holding.industry, isDark);
 
     totalMarketValue += marketValueDisplay;
@@ -434,31 +473,39 @@ export function computePortfolioSummary(
     topLoser = rankedByPerf[rankedByPerf.length - 1];
   }
 
-  // Sort rows according to user selection (currency-normalized for value columns)
+  // Sort rows according to user selection (currency-normalized for value columns; nulls always sink to bottom)
   const dir = sortDir === 'asc' ? 1 : -1;
+  const compareNullable = (av: number | null, bv: number | null): number => {
+    const aMissing = av === null || !Number.isFinite(av);
+    const bMissing = bv === null || !Number.isFinite(bv);
+    if (aMissing && bMissing) return 0;
+    if (aMissing) return 1;
+    if (bMissing) return -1;
+    return (av - bv) * dir;
+  };
   const rows = [...rawRows].sort((a, b) => {
     switch (sortBy) {
       case 'symbol':
         return a.holding.symbol.localeCompare(b.holding.symbol) * dir;
-      case 'pe': {
-        const av = a.trailingPE ?? (sortDir === 'asc' ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY);
-        const bv = b.trailingPE ?? (sortDir === 'asc' ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY);
-        return (av - bv) * dir;
-      }
+      case 'pe':
+        return compareNullable(a.trailingPE, b.trailingPE);
       case 'shares':
         return (a.holding.shares - b.holding.shares) * dir;
       case 'price':
         return (a.price * a.fxRateToDisplay - b.price * b.fxRateToDisplay) * dir;
       case 'avgCost':
-        return (((a.holding.avgCost ?? -1) * a.fxRateToDisplay) - ((b.holding.avgCost ?? -1) * b.fxRateToDisplay)) * dir;
+        return compareNullable(
+          a.holding.avgCost !== null ? a.holding.avgCost * a.fxRateToDisplay : null,
+          b.holding.avgCost !== null ? b.holding.avgCost * b.fxRateToDisplay : null
+        );
       case 'marketValue':
         return (a.marketValueDisplay - b.marketValueDisplay) * dir;
       case 'bookCost':
-        return ((a.bookCostDisplay ?? -1) - (b.bookCostDisplay ?? -1)) * dir;
+        return compareNullable(a.bookCostDisplay, b.bookCostDisplay);
       case 'gainLoss':
-        return ((a.unrealizedGainLossDisplay ?? 0) - (b.unrealizedGainLossDisplay ?? 0)) * dir;
+        return compareNullable(a.unrealizedGainLossDisplay, b.unrealizedGainLossDisplay);
       case 'gainLossPct':
-        return ((a.unrealizedGainLossPct ?? -9999) - (b.unrealizedGainLossPct ?? -9999)) * dir;
+        return compareNullable(a.unrealizedGainLossPct, b.unrealizedGainLossPct);
       case 'weight':
         return (a.weightPct - b.weightPct) * dir;
     }
@@ -509,7 +556,7 @@ export function createSamplePortfolio(): PortfolioHolding[] {
 
   const now = Date.now();
   return seeds.map(([symbol, shares, avgCost, fallbackPrice], i) => {
-    const cat = CATALOG_BY_SYMBOL.get(symbol);
+    const cat = STK_CATALOG_BY_SYMBOL.get(symbol);
     const name = cat?.name ?? symbol;
     const sector = cat?.sector ?? 'Other';
     return {
@@ -530,7 +577,7 @@ export function createSamplePortfolio(): PortfolioHolding[] {
   });
 }
 
-const VALID_ASSET_TYPES = new Set<AssetType>(['Stock', 'ETF', 'ADR', 'Fund']);
+const STK_VALID_ASSET_TYPES = new Set<AssetType>(['Stock', 'ETF', 'ADR', 'Fund']);
 
 export function serializeHoldings(holdings: readonly PortfolioHolding[]): string {
   return JSON.stringify(holdings);
@@ -541,33 +588,48 @@ export function deserializeHoldings(raw: string | null): PortfolioHolding[] | nu
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return null;
-    return parsed
-      .filter((item) => item && typeof item.symbol === 'string' && typeof item.shares === 'number' && item.shares > 0)
-      .map((item) => {
-        const sym = String(item.symbol).trim().toUpperCase();
-        const cat = CATALOG_BY_SYMBOL.get(sym);
-        const name = String(item.name || cat?.name || sym);
-        const sector = String(item.sector || cat?.sector || 'Other');
-        const rawType = typeof item.assetType === 'string' ? (item.assetType as AssetType) : undefined;
-        const assetType = rawType && VALID_ASSET_TYPES.has(rawType)
-          ? rawType
-          : inferAssetType({ isEtf: cat?.isEtf, sector, name });
-        return {
-          symbol: sym,
-          name,
-          assetType,
-          currency: inferCurrency(sym, typeof item.currency === 'string' ? item.currency : undefined),
-          shares: Number(item.shares),
-          avgCost: typeof item.avgCost === 'number' && Number.isFinite(item.avgCost) && item.avgCost > 0 ? item.avgCost : null,
-          sector,
-          industry: String(item.industry || cat?.industry || 'General'),
-          country: String(item.country || cat?.country || 'US'),
-          exchange: item.exchange ? String(item.exchange) : cat?.exchange,
-          manualPrice: typeof item.manualPrice === 'number' && item.manualPrice > 0 ? item.manualPrice : undefined,
-          addedAt: typeof item.addedAt === 'number' ? item.addedAt : Date.now(),
-          updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : undefined
-        };
+    const seen = new Set<string>();
+    const out: PortfolioHolding[] = [];
+    for (const item of parsed) {
+      if (
+        !item ||
+        typeof item.symbol !== 'string' ||
+        typeof item.shares !== 'number' ||
+        !Number.isFinite(item.shares) ||
+        item.shares <= 0
+      ) {
+        continue;
+      }
+      const sym = String(item.symbol).trim().toUpperCase();
+      if (!sym || seen.has(sym)) continue;
+      seen.add(sym);
+      const cat = STK_CATALOG_BY_SYMBOL.get(sym);
+      const name = String(item.name || cat?.name || sym);
+      const sector = String(item.sector || cat?.sector || 'Other');
+      const rawType = typeof item.assetType === 'string' ? (item.assetType as AssetType) : undefined;
+      const assetType = rawType && STK_VALID_ASSET_TYPES.has(rawType)
+        ? rawType
+        : inferAssetType({ isEtf: cat?.isEtf, sector, name });
+      out.push({
+        symbol: sym,
+        name,
+        assetType,
+        currency: inferCurrency(sym, typeof item.currency === 'string' ? item.currency : undefined),
+        shares: Number(item.shares),
+        avgCost: typeof item.avgCost === 'number' && Number.isFinite(item.avgCost) && item.avgCost > 0 ? item.avgCost : null,
+        sector,
+        industry: String(item.industry || cat?.industry || 'General'),
+        country: String(item.country || cat?.country || 'US'),
+        exchange: item.exchange ? String(item.exchange) : cat?.exchange,
+        manualPrice:
+          typeof item.manualPrice === 'number' && Number.isFinite(item.manualPrice) && item.manualPrice > 0
+            ? item.manualPrice
+            : undefined,
+        addedAt: typeof item.addedAt === 'number' && Number.isFinite(item.addedAt) ? item.addedAt : Date.now(),
+        updatedAt: typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : undefined
       });
+    }
+    return out;
   } catch {
     return null;
   }
@@ -575,7 +637,7 @@ export function deserializeHoldings(raw: string | null): PortfolioHolding[] | nu
 
 export function loadHoldingsFromStorage(): PortfolioHolding[] | null {
   try {
-    return deserializeHoldings(localStorage.getItem(HOLDINGS_STORAGE_KEY));
+    return deserializeHoldings(localStorage.getItem(STK_HOLDINGS_STORAGE_KEY));
   } catch {
     return null;
   }
@@ -583,7 +645,7 @@ export function loadHoldingsFromStorage(): PortfolioHolding[] | null {
 
 export function saveHoldingsToStorage(holdings: readonly PortfolioHolding[]): void {
   try {
-    localStorage.setItem(HOLDINGS_STORAGE_KEY, serializeHoldings(holdings));
+    localStorage.setItem(STK_HOLDINGS_STORAGE_KEY, serializeHoldings(holdings));
   } catch {
     // ignore quota errors
   }
@@ -664,7 +726,7 @@ export function deserializeWorkspace(raw: string | null): PortfolioWorkspace | n
  */
 export function loadWorkspaceFromStorage(defaultDisplayCurrency: DisplayCurrency = 'USD'): PortfolioWorkspace {
   try {
-    const existing = deserializeWorkspace(localStorage.getItem(PORTFOLIOS_STORAGE_KEY));
+    const existing = deserializeWorkspace(localStorage.getItem(STK_PORTFOLIOS_STORAGE_KEY));
     if (existing && existing.tabs.length > 0) {
       return existing;
     }
@@ -688,10 +750,10 @@ export function loadWorkspaceFromStorage(defaultDisplayCurrency: DisplayCurrency
 
 export function saveWorkspaceToStorage(workspace: PortfolioWorkspace): void {
   try {
-    localStorage.setItem(PORTFOLIOS_STORAGE_KEY, serializeWorkspace(workspace));
+    localStorage.setItem(STK_PORTFOLIOS_STORAGE_KEY, serializeWorkspace(workspace));
     const active = workspace.tabs.find((t) => t.id === workspace.activeTabId) ?? workspace.tabs[0];
     if (active) {
-      localStorage.setItem(HOLDINGS_STORAGE_KEY, serializeHoldings(active.holdings));
+      localStorage.setItem(STK_HOLDINGS_STORAGE_KEY, serializeHoldings(active.holdings));
     }
   } catch {
     // ignore quota errors
@@ -735,7 +797,7 @@ function decodeHoldingsCompact(encoded: string): PortfolioHolding[] {
     const avgCost = rawCost !== undefined && rawCost !== '' ? Number(rawCost) : null;
     if (!symbol || !Number.isFinite(shares) || shares <= 0 || seen.has(symbol)) continue;
     seen.add(symbol);
-    const cat = CATALOG_BY_SYMBOL.get(symbol);
+    const cat = STK_CATALOG_BY_SYMBOL.get(symbol);
     const name = cat?.name ?? symbol;
     const sector = cat?.sector ?? 'Other';
     out.push({
@@ -912,7 +974,9 @@ export function formatPortfolioShareText(
   const lines: string[] = [];
 
   if (extraTabCount > 0) {
-    lines.push(`True Stock Tracker — ${portfolioLabel} (+${extraTabCount} more ${extraTabCount === 1 ? 'tab' : 'tabs'})`);
+    lines.push(
+      `True Stock Tracker — ${portfolioLabel} (${summary.holdingCount} ${summary.holdingCount === 1 ? 'holding' : 'holdings'} across ${extraTabCount + 1} tabs)`
+    );
   } else {
     lines.push(`True Stock Tracker — ${portfolioLabel} (${summary.holdingCount} ${summary.holdingCount === 1 ? 'holding' : 'holdings'})`);
   }
@@ -927,7 +991,7 @@ export function formatPortfolioShareText(
       lines.push(`…and ${summary.rows.length - 12} more tickers`);
     }
   } else {
-    const valLine = `Market Value: ${formatMoney(summary.totalMarketValue, cur)} ${cur} · Today ${formatSignedPercent(summary.totalDayChangePct)}`;
+    const valLine = `Market Value: ${stkFormatMoney(summary.totalMarketValue, cur)} ${cur} · Today ${formatSignedPercent(summary.totalDayChangePct)}`;
     if (privacyMode === 'full' && summary.hasAnyBookCost) {
       lines.push(`${valLine} · Return ${formatSignedPercent(summary.totalUnrealizedGainLossPct)}`);
     } else {

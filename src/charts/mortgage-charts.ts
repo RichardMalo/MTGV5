@@ -21,38 +21,38 @@
  */
 
 import { Analysis, ScheduleResult } from '../core/types.js';
-import { REGIONS } from '../core/regions.js';
-import { formatDuration, formatMoney, formatMonthYear, formatSignedMoney } from '../core/format.js';
+import { MTG_REGIONS } from '../core/regions.js';
+import { mtgFormatDuration, mtgFormatMoney, mtgFormatMonthYear, mtgFormatSignedMoney } from '../core/format.js';
 import {
-  ChartPadding,
-  drawEmptyState,
-  drawMoneyGrid,
-  drawPill,
+  MtgChartPadding,
+  mtgDrawEmptyState,
+  mtgDrawMoneyGrid,
+  mtgDrawPill,
   drawYearAxis,
-  formatCompactMoney,
-  getMilestoneColor,
-  getNiceTicks,
-  getThemeColors,
-  initHiDpiCanvas,
-  prefersReducedMotion
+  mtgFormatCompactMoney,
+  mtgGetMilestoneColor,
+  mtgGetNiceTicks,
+  mtgGetThemeColors,
+  mtgInitHiDpiCanvas,
+  mtgPrefersReducedMotion
 } from './chart-utils.js';
-import { MilestoneData, StrategyInputs, buildMilestones } from '../core/scenarios.js';
-import { ApplyAction, INSIGHT_CHARTS, InsightChart, InsightData, computeInsights } from './insight-charts.js';
+import { MtgMilestoneData, StrategyInputs, mtgBuildMilestones } from '../core/scenarios.js';
+import { MtgApplyAction, MTG_INSIGHT_CHARTS, MtgInsightChart, MtgInsightData, mtgComputeInsights } from './insight-charts.js';
 
 // Re-exported for backwards compatibility (tests and other modules import them from here).
 export {
-  formatCompactMoney,
-  getNiceTicks,
-  getThemeColors,
-  initHiDpiCanvas,
+  mtgFormatCompactMoney as formatCompactMoney,
+  mtgGetNiceTicks as getNiceTicks,
+  mtgGetThemeColors as getThemeColors,
+  mtgInitHiDpiCanvas as initHiDpiCanvas,
   resolveActiveThemeLevel,
-  setPrintLightMode
+  mtgSetPrintLightMode as setPrintLightMode
 } from './chart-utils.js';
-export type { ChartThemeColors, ThemeLevel } from './chart-utils.js';
+export type { MtgChartThemeColors as ChartThemeColors, MtgThemeLevel as ThemeLevel } from './chart-utils.js';
 
-const stripHtml = (html: string): string => html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+const mtgStripHtml = (html: string): string => html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
-const addMqlListener = (mql: MediaQueryList | null, cb: () => void) => {
+const mtgAddMqlListener = (mql: MediaQueryList | null, cb: () => void) => {
   if (!mql) return;
   if (typeof mql.addEventListener === 'function') mql.addEventListener('change', cb);
   else if (typeof mql.addListener === 'function') mql.addListener(cb);
@@ -64,14 +64,14 @@ const removeMqlListener = (mql: MediaQueryList | null, cb: () => void) => {
   else if (typeof mql.removeListener === 'function') mql.removeListener(cb);
 };
 
-type BuiltInChartId = 'balance' | 'lifetime' | 'cashflow';
+type MtgBuiltInChartId = 'balance' | 'lifetime' | 'cashflow';
 
-interface SlideDef {
+interface MtgSlideDef {
   id: string;
   title: string;
   el: HTMLElement;
   /** Present for registry-driven insight charts; built-in charts use dedicated methods. */
-  insight?: InsightChart;
+  insight?: MtgInsightChart;
   canvas: HTMLCanvasElement;
 }
 
@@ -79,16 +79,16 @@ export interface BalanceHighlightTarget {
   /** 1-based payment period index (`row.n`). */
   period: number;
   /** Optional milestone landmark key to match its signature jewel color and pill. */
-  milestoneKey?: MilestoneData['key'];
+  milestoneKey?: MtgMilestoneData['key'];
   /** Optional custom pill label shown above the highlighted point. */
   label?: string;
 }
 
-export interface ChartsManagerOptions {
+export interface MtgChartsManagerOptions {
   /** Called when the user clicks a chart point that maps to a plan change. */
-  onApply?: (action: ApplyAction, chartId: string) => void;
+  onApply?: (action: MtgApplyAction, chartId: string) => void;
   /** Called when the user clicks a milestone jewel marker on the Balance chart. */
-  onMilestoneClick?: (milestone: MilestoneData) => void;
+  onMilestoneClick?: (milestone: MtgMilestoneData) => void;
 }
 
 export class MortgageChartsManager {
@@ -109,7 +109,7 @@ export class MortgageChartsManager {
   private canvasCashFlow: HTMLCanvasElement;
 
   // Slide registry, in DOM order
-  private slides: SlideDef[] = [];
+  private slides: MtgSlideDef[] = [];
   private dirtySlides = new Set<string>();
 
   // Floating Tooltip
@@ -127,9 +127,9 @@ export class MortgageChartsManager {
   private isExpanded = false;
   private currentAnalysis: Analysis | null = null;
   private pinnedAnalysis: Analysis | null = null;
-  private milestones: MilestoneData[] = [];
-  private balanceMilestoneHits: Array<{ milestone: MilestoneData; x: number; y: number; color: string }> = [];
-  private insightData: InsightData | null = null;
+  private milestones: MtgMilestoneData[] = [];
+  private balanceMilestoneHits: Array<{ milestone: MtgMilestoneData; x: number; y: number; color: string }> = [];
+  private insightData: MtgInsightData | null = null;
   private hasLoan = false;
   private totalExtra = 0;
   private lastViewportWidth = 0;
@@ -151,14 +151,14 @@ export class MortgageChartsManager {
   private onDprChange: (() => void) | null = null;
   private onWindowScroll: (() => void) | null = null;
   private onDocumentOutsideTap: ((e: Event) => void) | null = null;
-  private readonly options: ChartsManagerOptions;
+  private readonly options: MtgChartsManagerOptions;
 
   // Hover states
   private hoverBalancePeriod: number | null = null;
-  private hoverBalanceMilestone: MilestoneData | null = null;
+  private hoverBalanceMilestone: MtgMilestoneData | null = null;
   private balanceHighlight: {
     period: number;
-    milestoneKey?: MilestoneData['key'];
+    milestoneKey?: MtgMilestoneData['key'];
     label?: string;
     startedAt: number;
     durationMs: number;
@@ -170,7 +170,7 @@ export class MortgageChartsManager {
   private hoverCashFlowCategory: 'interest' | 'principal' | 'extra' | null = null;
   private insightHover: Record<string, number | null> = {};
 
-  constructor(options: ChartsManagerOptions = {}) {
+  constructor(options: MtgChartsManagerOptions = {}) {
     this.options = options;
     this.card = document.getElementById('chart-card') as HTMLElement;
     this.viewport = document.getElementById('chart-carousel-viewport') as HTMLElement;
@@ -200,7 +200,7 @@ export class MortgageChartsManager {
     this.canvasCashFlow = this.setupCanvas('chart-cashflow');
 
     // Build the slide registry from the DOM (order = carousel order)
-    const builtIn: Record<BuiltInChartId, HTMLCanvasElement> = {
+    const builtIn: Record<MtgBuiltInChartId, HTMLCanvasElement> = {
       balance: this.canvasBalance,
       lifetime: this.canvasLifetime,
       cashflow: this.canvasCashFlow
@@ -209,12 +209,12 @@ export class MortgageChartsManager {
       const id = el.dataset.chart || '';
       const title = el.dataset.title || 'Mortgage chart';
       el.classList.toggle('active', idx === 0);
-      const insight = INSIGHT_CHARTS[id];
+      const insight = MTG_INSIGHT_CHARTS[id];
       if (insight) {
         this.insightHover[id] = null;
         return { id, title, el, insight, canvas: this.setupCanvas(`chart-${id}`) };
       }
-      const canvas = builtIn[id as BuiltInChartId];
+      const canvas = builtIn[id as MtgBuiltInChartId];
       if (!canvas) throw new Error(`Unknown chart slide "${id}".`);
       return { id, title, el, canvas };
     });
@@ -258,13 +258,13 @@ export class MortgageChartsManager {
     hasLoan: boolean,
     entryStrategy?: StrategyInputs,
     pinnedAnalysis: Analysis | null = null,
-    milestones?: MilestoneData[]
+    milestones?: MtgMilestoneData[]
   ) {
     this.currentAnalysis = analysis;
     this.pinnedAnalysis = pinnedAnalysis && pinnedAnalysis.loanAmount > 0 ? pinnedAnalysis : null;
-    this.milestones = milestones ?? (hasLoan ? buildMilestones(analysis) : []);
+    this.milestones = milestones ?? (hasLoan ? mtgBuildMilestones(analysis) : []);
     this.hasLoan = hasLoan;
-    this.insightData = hasLoan ? computeInsights(analysis, entryStrategy) : null;
+    this.insightData = hasLoan ? mtgComputeInsights(analysis, entryStrategy) : null;
     this.totalExtra = analysis.years.reduce((sum, y) => sum + y.extra, 0);
     this.clearBalanceHighlight(false);
     this.hideTooltip(false);
@@ -301,7 +301,7 @@ export class MortgageChartsManager {
     this.updateCaption();
   }
 
-  private drawSlide(slide: SlideDef | undefined) {
+  private drawSlide(slide: MtgSlideDef | undefined) {
     if (!slide) return;
     if (slide.id === 'balance') this.drawBalanceChart();
     else if (slide.id === 'lifetime') this.drawLifetimeChart();
@@ -354,22 +354,26 @@ export class MortgageChartsManager {
       this.isPrinting = false;
     }
     const a = this.currentAnalysis;
-    if (!a || !this.hasLoan) return;
-
     const balanceCapEl = document.getElementById('print-caption-balance');
+    const tippingCapEl = document.getElementById('print-caption-tipping');
+    if (!a || !this.hasLoan) {
+      if (balanceCapEl) balanceCapEl.innerHTML = '';
+      if (tippingCapEl) tippingCapEl.innerHTML = '';
+      return;
+    }
+
     if (balanceCapEl) {
       balanceCapEl.innerHTML = this.builtInCaption('balance', a);
     }
-    const tippingCapEl = document.getElementById('print-caption-tipping');
     if (tippingCapEl && this.insightData) {
-      tippingCapEl.innerHTML = INSIGHT_CHARTS.tipping.caption(a, this.insightData);
+      tippingCapEl.innerHTML = MTG_INSIGHT_CHARTS.tipping.caption(a, this.insightData);
     }
   }
 
   private getDimensions(
     canvas: HTMLCanvasElement,
     defaultHeight = 240,
-    padding: ChartPadding = { top: 20, right: 20, bottom: 38, left: 62 },
+    padding: MtgChartPadding = { top: 20, right: 20, bottom: 38, left: 62 },
     expandedHeight = 420
   ) {
     const isPrint =
@@ -387,15 +391,15 @@ export class MortgageChartsManager {
   // =========================================================================
   // Registry-driven insight charts (see insight-charts.ts)
   // =========================================================================
-  private insightDims(slide: SlideDef) {
+  private insightDims(slide: MtgSlideDef) {
     const chart = slide.insight!;
     return this.getDimensions(slide.canvas, chart.height, chart.padding, chart.expandedHeight);
   }
 
-  private drawInsight(slide: SlideDef) {
+  private drawInsight(slide: MtgSlideDef) {
     const chart = slide.insight!;
     const dims = this.insightDims(slide);
-    const ctx = initHiDpiCanvas(slide.canvas, dims.width, dims.height);
+    const ctx = mtgInitHiDpiCanvas(slide.canvas, dims.width, dims.height);
     if (!ctx) return;
     ctx.clearRect(0, 0, dims.width, dims.height);
 
@@ -403,7 +407,7 @@ export class MortgageChartsManager {
     if (!this.hasLoan || !this.currentAnalysis || !this.insightData) {
       container?.classList.remove('clickable');
       slide.canvas.setAttribute('aria-label', `${slide.title}: Enter a loan to see this chart.`);
-      drawEmptyState(ctx, dims, 'Enter a loan to see this chart.');
+      mtgDrawEmptyState(ctx, dims, 'Enter a loan to see this chart.');
       return;
     }
     const hoverIdx = this.insightHover[chart.id] ?? null;
@@ -411,7 +415,7 @@ export class MortgageChartsManager {
       chart.isClickable(this.currentAnalysis, this.insightData) &&
       (!chart.apply || hoverIdx === null || chart.apply(hoverIdx, this.currentAnalysis, this.insightData) !== null);
     container?.classList.toggle('clickable', isActionable);
-    const captionPlain = stripHtml(chart.caption(this.currentAnalysis, this.insightData));
+    const captionPlain = mtgStripHtml(chart.caption(this.currentAnalysis, this.insightData));
     slide.canvas.setAttribute(
       'aria-label',
       chart.ariaLabel
@@ -425,12 +429,12 @@ export class MortgageChartsManager {
       dims,
       a: this.currentAnalysis,
       d: this.insightData,
-      colors: getThemeColors(),
+      colors: mtgGetThemeColors(),
       hover: hoverIdx
     });
   }
 
-  private bindInsightInteractivity(slide: SlideDef) {
+  private bindInsightInteractivity(slide: MtgSlideDef) {
     const chart = slide.insight!;
     const canvas = slide.canvas;
     const locate = (clientX: number, clientY: number) => {
@@ -514,28 +518,28 @@ export class MortgageChartsManager {
     if (slide.insight && this.insightData) {
       html = slide.insight.caption(a, this.insightData);
     } else {
-      html = this.builtInCaption(slide.id as BuiltInChartId, a);
+      html = this.builtInCaption(slide.id as MtgBuiltInChartId, a);
     }
     this.captionEl.innerHTML = html;
     this.captionEl.hidden = !html;
   }
 
-  private builtInCaption(id: BuiltInChartId, a: Analysis): string {
+  private builtInCaption(id: MtgBuiltInChartId, a: Analysis): string {
     const c = a.inputs.country;
     const strong = (s: string) => `<strong>${s}</strong>`;
     if (id === 'balance') {
-      const when = formatMonthYear(a.plan.payoffDate, c);
+      const when = mtgFormatMonthYear(a.plan.payoffDate, c);
       if (a.hasStrategy && a.monthsSaved > 0) {
         return `You'll be mortgage-free in ${strong(when)} — ${strong(
-          formatDuration(a.monthsSaved)
+          mtgFormatDuration(a.monthsSaved)
         )} sooner than paying monthly with no extras.`;
       }
       return `On this plan you'll be mortgage-free in ${strong(when)}. Explore the ${strong('Extra Impact')} and ${strong('Strategies')} tabs above to find a faster path.`;
     }
     if (id === 'lifetime') {
       const perDollar = a.loanAmount > 0 ? (a.loanAmount + a.plan.totalInterest) / a.loanAmount : 0;
-      return `For every ${formatMoney(1, c)} you borrow, you'll repay ${strong(formatMoney(perDollar, c, true))} in total.${
-        a.interestSaved >= 1 ? ` Your extras already cut ${strong(formatMoney(a.interestSaved, c))} of interest.` : ''
+      return `For every ${mtgFormatMoney(1, c)} you borrow, you'll repay ${strong(mtgFormatMoney(perDollar, c, true))} in total.${
+        a.interestSaved >= 1 ? ` Your extras already cut ${strong(mtgFormatMoney(a.interestSaved, c))} of interest.` : ''
       }`;
     }
     const first = a.years[0];
@@ -594,7 +598,7 @@ export class MortgageChartsManager {
     this.hideTooltip(false);
     this.clearBalanceHighlight(false);
 
-    const reduced = prefersReducedMotion();
+    const reduced = mtgPrefersReducedMotion();
     const durationMs = reduced ? 2400 : 2800;
     const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.balanceHighlight = {
@@ -668,7 +672,7 @@ export class MortgageChartsManager {
 
   private drawBalanceChart() {
     const dims = this.getDimensions(this.canvasBalance, 240);
-    const ctx = initHiDpiCanvas(this.canvasBalance, dims.width, dims.height);
+    const ctx = mtgInitHiDpiCanvas(this.canvasBalance, dims.width, dims.height);
     if (!ctx) return;
 
     ctx.clearRect(0, 0, dims.width, dims.height);
@@ -676,16 +680,16 @@ export class MortgageChartsManager {
 
     if (!this.hasLoan || !this.currentAnalysis) {
       this.canvasBalance.setAttribute('aria-label', 'Balance over time chart: no loan entered.');
-      drawEmptyState(ctx, dims, 'No balance to chart.');
+      mtgDrawEmptyState(ctx, dims, 'No balance to chart.');
       return;
     }
 
     const a = this.currentAnalysis;
     const pinned = this.pinnedAnalysis;
-    const colors = getThemeColors();
+    const colors = mtgGetThemeColors();
     const maxYears = this.getBalanceMaxYears(a);
     const peakLoan = Math.max(a.loanAmount, pinned ? pinned.loanAmount : 0, 1);
-    const yTicks = getNiceTicks(peakLoan, 5);
+    const yTicks = mtgGetNiceTicks(peakLoan, 5);
     const maxY = yTicks[yTicks.length - 1]!;
 
     const getX = (years: number) =>
@@ -697,21 +701,21 @@ export class MortgageChartsManager {
     const c = a.inputs.country;
     const pinC = pinned ? pinned.inputs.country : c;
     const pinnedDesc = pinned
-      ? ` Comparing against pinned Plan A (${formatMoney(pinned.loanAmount, pinC)}, mortgage-free ${formatMonthYear(
+      ? ` Comparing against pinned Plan A (${mtgFormatMoney(pinned.loanAmount, pinC)}, mortgage-free ${mtgFormatMonthYear(
           pinned.plan.payoffDate,
           pinC
         )}).`
       : '';
     this.canvasBalance.setAttribute(
       'aria-label',
-      `Balance over time chart: ${formatMoney(a.loanAmount, c)} loan paid off in ${formatMonthYear(
+      `Balance over time chart: ${mtgFormatMoney(a.loanAmount, c)} loan paid off in ${mtgFormatMonthYear(
         a.plan.payoffDate,
         c
       )} with ${this.milestones.length} milestone markers.${pinnedDesc}`
     );
 
     // Grid lines & axes
-    drawMoneyGrid(ctx, dims, colors, yTicks, maxY, c);
+    mtgDrawMoneyGrid(ctx, dims, colors, yTicks, maxY, c);
     drawYearAxis(ctx, dims, colors, maxYears);
 
     // Baseline polyline (if strategy active)
@@ -790,7 +794,7 @@ export class MortgageChartsManager {
         const yr = row.n / a.plan.periodsPerYear;
         const mx = getX(yr);
         const my = getY(row.balance);
-        const color = getMilestoneColor(m.key, colors);
+        const color = mtgGetMilestoneColor(m.key, colors);
         this.balanceMilestoneHits.push({ milestone: m, x: mx, y: my, color });
 
         const isHoveredJewel = this.hoverBalanceMilestone?.key === m.key;
@@ -822,7 +826,7 @@ export class MortgageChartsManager {
       const hl = this.balanceHighlight;
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       const elapsed = Math.max(0, now - hl.startedAt);
-      const reduced = prefersReducedMotion();
+      const reduced = mtgPrefersReducedMotion();
       const env = computeHighlightEnvelope(elapsed, hl.durationMs, reduced);
 
       if (env > 0.005) {
@@ -913,7 +917,7 @@ export class MortgageChartsManager {
           const pillY = hY - dims.padding.top < 32 ? hY + 34 : hY - 18;
           const pillFg = colors.isDark ? '#090b10' : '#ffffff';
           ctx.globalAlpha = env;
-          drawPill(ctx, pillText, hX, pillY, spotColor, pillFg, dims);
+          mtgDrawPill(ctx, pillText, hX, pillY, spotColor, pillFg, dims);
         }
 
         ctx.restore();
@@ -969,7 +973,7 @@ export class MortgageChartsManager {
         const hit = this.balanceMilestoneHits.find((h) => h.milestone.key === this.hoverBalanceMilestone!.key);
         if (hit) {
           const pillY = hit.y - dims.padding.top < 28 ? hit.y + 30 : Math.max(dims.padding.top + 18, hit.y - 12);
-          drawPill(
+          mtgDrawPill(
             ctx,
             `${hit.milestone.icon} ${hit.milestone.title}`,
             hit.x,
@@ -996,19 +1000,19 @@ export class MortgageChartsManager {
   // =========================================================================
   private drawLifetimeChart() {
     const dims = this.getDimensions(this.canvasLifetime, 240);
-    const ctx = initHiDpiCanvas(this.canvasLifetime, dims.width, dims.height);
+    const ctx = mtgInitHiDpiCanvas(this.canvasLifetime, dims.width, dims.height);
     if (!ctx) return;
 
     ctx.clearRect(0, 0, dims.width, dims.height);
 
     if (!this.hasLoan || !this.currentAnalysis) {
       this.canvasLifetime.setAttribute('aria-label', 'Lifetime breakdown chart: no loan entered.');
-      drawEmptyState(ctx, dims, 'No loan data to breakdown.');
+      mtgDrawEmptyState(ctx, dims, 'No loan data to breakdown.');
       return;
     }
 
     const a = this.currentAnalysis;
-    const colors = getThemeColors();
+    const colors = mtgGetThemeColors();
 
     const totalInterest = Math.max(0, a.plan.totalInterest);
     const totalExtra = this.totalExtra;
@@ -1016,19 +1020,19 @@ export class MortgageChartsManager {
     const totalCost = regularPrincipal + totalExtra + totalInterest;
     this.canvasLifetime.setAttribute(
       'aria-label',
-      `Lifetime cost breakdown: ${formatMoney(regularPrincipal, a.inputs.country)} scheduled principal${
-        totalExtra > 0 ? `, ${formatMoney(totalExtra, a.inputs.country)} extra principal` : ''
-      }, ${formatMoney(totalInterest, a.inputs.country)} interest, totaling ${formatMoney(
+      `Lifetime cost breakdown: ${mtgFormatMoney(regularPrincipal, a.inputs.country)} scheduled principal${
+        totalExtra > 0 ? `, ${mtgFormatMoney(totalExtra, a.inputs.country)} extra principal` : ''
+      }, ${mtgFormatMoney(totalInterest, a.inputs.country)} interest, totaling ${mtgFormatMoney(
         totalCost,
         a.inputs.country
       )}.`
     );
 
-    const niceTicks = getNiceTicks(Math.max(totalCost, 1), 5);
+    const niceTicks = mtgGetNiceTicks(Math.max(totalCost, 1), 5);
     const maxY = niceTicks[niceTicks.length - 1]!;
 
     // Grid lines & Y ticks
-    drawMoneyGrid(ctx, dims, colors, niceTicks, maxY, a.inputs.country);
+    mtgDrawMoneyGrid(ctx, dims, colors, niceTicks, maxY, a.inputs.country);
 
     // X-Axis Label "Total Cost" (matching user screenshot)
     const centerX = dims.padding.left + dims.plotWidth / 2;
@@ -1105,23 +1109,23 @@ export class MortgageChartsManager {
   // =========================================================================
   private drawCashFlowChart() {
     const dims = this.getDimensions(this.canvasCashFlow, 240);
-    const ctx = initHiDpiCanvas(this.canvasCashFlow, dims.width, dims.height);
+    const ctx = mtgInitHiDpiCanvas(this.canvasCashFlow, dims.width, dims.height);
     if (!ctx) return;
 
     ctx.clearRect(0, 0, dims.width, dims.height);
 
     if (!this.hasLoan || !this.currentAnalysis || aHasNoYears(this.currentAnalysis)) {
       this.canvasCashFlow.setAttribute('aria-label', 'Annual cash flow chart: no loan entered.');
-      drawEmptyState(ctx, dims, 'No cash flow to chart.');
+      mtgDrawEmptyState(ctx, dims, 'No cash flow to chart.');
       return;
     }
 
     const a = this.currentAnalysis;
-    const colors = getThemeColors();
+    const colors = mtgGetThemeColors();
     const years = a.years;
     this.canvasCashFlow.setAttribute(
       'aria-label',
-      `Annual cash flow stacked bar chart across ${years.length} years. ${stripHtml(
+      `Annual cash flow stacked bar chart across ${years.length} years. ${mtgStripHtml(
         this.builtInCaption('cashflow', a)
       )}`
     );
@@ -1131,11 +1135,11 @@ export class MortgageChartsManager {
       1
     );
 
-    const niceTicks = getNiceTicks(maxYearTotal, 5);
+    const niceTicks = mtgGetNiceTicks(maxYearTotal, 5);
     const maxY = niceTicks[niceTicks.length - 1]!;
 
     // Grid lines & Y ticks
-    drawMoneyGrid(ctx, dims, colors, niceTicks, maxY, a.inputs.country);
+    mtgDrawMoneyGrid(ctx, dims, colors, niceTicks, maxY, a.inputs.country);
 
     // X-Axis Title "Year" (matching screenshot)
     ctx.fillStyle = colors.textColor;
@@ -1273,7 +1277,7 @@ export class MortgageChartsManager {
         const targetScroll = tab.offsetLeft - this.tabsEl.clientWidth / 2 + tab.offsetWidth / 2;
         this.tabsEl.scrollTo({
           left: Math.max(0, targetScroll),
-          behavior: prefersReducedMotion() ? 'auto' : 'smooth'
+          behavior: mtgPrefersReducedMotion() ? 'auto' : 'smooth'
         });
       }
     });
@@ -1301,14 +1305,14 @@ export class MortgageChartsManager {
       clearTimeout(this.programmaticScrollTimer);
       this.viewport.scrollTo({
         left: targetLeft,
-        behavior: prefersReducedMotion() ? 'auto' : 'smooth'
+        behavior: mtgPrefersReducedMotion() ? 'auto' : 'smooth'
       });
       this.programmaticScrollTimer = setTimeout(
         () => {
           this.isProgrammaticScrolling = false;
           this.isResizeSnapping = false;
         },
-        prefersReducedMotion() ? 60 : 450
+        mtgPrefersReducedMotion() ? 60 : 450
       );
     }
 
@@ -1428,7 +1432,7 @@ export class MortgageChartsManager {
   private announceKeyboardPoint(html: string) {
     const srEl = document.getElementById('sr-summary');
     if (srEl && html) {
-      srEl.textContent = stripHtml(html);
+      srEl.textContent = mtgStripHtml(html);
     }
   }
 
@@ -1774,7 +1778,7 @@ export class MortgageChartsManager {
         });
       }
     };
-    addMqlListener(this.darkSchemeMql, this.onColorSchemeChange);
+    mtgAddMqlListener(this.darkSchemeMql, this.onColorSchemeChange);
 
     // Display scale / DPR change listener (moving window between Retina and 1x external displays)
     const watchDpr = () => {
@@ -1795,7 +1799,7 @@ export class MortgageChartsManager {
         });
         watchDpr();
       };
-      addMqlListener(this.dprMql, this.onDprChange);
+      mtgAddMqlListener(this.dprMql, this.onDprChange);
     };
     watchDpr();
 
@@ -1814,11 +1818,11 @@ export class MortgageChartsManager {
   // =========================================================================
   // Canvas: Balance Over Time Interactivity (Scrubbing + Milestone Jewels)
   // =========================================================================
-  public buildBalanceTooltipHtml(a: Analysis, period: number, milestone?: MilestoneData | null): string {
+  public buildBalanceTooltipHtml(a: Analysis, period: number, milestone?: MtgMilestoneData | null): string {
     const row = a.plan.rows[period - 1];
     if (!row) return '';
     const c = a.inputs.country;
-    const dateStr = formatMonthYear(row.date, c);
+    const dateStr = mtgFormatMonthYear(row.date, c);
     const yr = Math.ceil(row.n / a.plan.periodsPerYear);
     const elapsedYears = row.n / a.plan.periodsPerYear;
 
@@ -1833,9 +1837,9 @@ export class MortgageChartsManager {
       const diff = baseBal - row.balance;
       baselineHtml = `
         <div class="tip-row muted">
-          <span>Baseline:</span> <strong>${formatMoney(baseBal, c)}</strong>
+          <span>Baseline:</span> <strong>${mtgFormatMoney(baseBal, c)}</strong>
         </div>
-        ${diff > 50 ? `<div class="tip-row good"><span>Ahead:</span> <strong>${formatMoney(diff, c)}</strong></div>` : ''}
+        ${diff > 50 ? `<div class="tip-row good"><span>Ahead:</span> <strong>${mtgFormatMoney(diff, c)}</strong></div>` : ''}
       `;
     }
 
@@ -1844,14 +1848,14 @@ export class MortgageChartsManager {
       const pinC = this.pinnedAnalysis.inputs.country;
       const pinBal = scheduleBalanceAtYears(this.pinnedAnalysis.plan, this.pinnedAnalysis.loanAmount, elapsedYears);
       const delta = row.balance - pinBal;
-      const sameCurrency = REGIONS[pinC].currency === REGIONS[c].currency;
+      const sameCurrency = MTG_REGIONS[pinC].currency === MTG_REGIONS[c].currency;
       pinnedHtml = `
         <div class="tip-row pinned">
-          <span>Pinned Plan A:</span> <strong>${formatMoney(pinBal, pinC)}</strong>
+          <span>Pinned Plan A:</span> <strong>${mtgFormatMoney(pinBal, pinC)}</strong>
         </div>
         ${
           sameCurrency && Math.abs(delta) >= 50
-            ? `<div class="tip-row ${delta < 0 ? 'good' : 'interest'}"><span>vs. Plan A:</span> <strong>${formatSignedMoney(
+            ? `<div class="tip-row ${delta < 0 ? 'good' : 'interest'}"><span>vs. Plan A:</span> <strong>${mtgFormatSignedMoney(
                 delta,
                 c
               )}</strong></div>`
@@ -1868,13 +1872,13 @@ export class MortgageChartsManager {
       <div class="tip-header">${dateStr} · Year ${yr} <span class="tip-sub">#${row.n}</span></div>
       ${milestoneHtml}
       <div class="tip-row plan">
-        <span>Balance:</span> <strong>${formatMoney(row.balance, c)}</strong>
+        <span>Balance:</span> <strong>${mtgFormatMoney(row.balance, c)}</strong>
       </div>
       ${baselineHtml}
       ${pinnedHtml}
       <div class="tip-divider"></div>
-      <div class="tip-row muted"><span>Principal paid:</span> <strong>${formatMoney(row.principal + row.extra, c)}</strong></div>
-      <div class="tip-row muted"><span>Interest paid:</span> <strong>${formatMoney(row.interest, c)}</strong></div>
+      <div class="tip-row muted"><span>Principal paid:</span> <strong>${mtgFormatMoney(row.principal + row.extra, c)}</strong></div>
+      <div class="tip-row muted"><span>Interest paid:</span> <strong>${mtgFormatMoney(row.interest, c)}</strong></div>
       ${ctaHtml}
     `;
   }
@@ -1918,7 +1922,7 @@ export class MortgageChartsManager {
       this.canvasBalance.parentElement?.classList.toggle('clickable', Boolean(jewelHit));
 
       let nextPeriod: number;
-      let nextMilestone: MilestoneData | null = null;
+      let nextMilestone: MtgMilestoneData | null = null;
       let tipClientX = clientX;
 
       if (jewelHit) {
@@ -2019,22 +2023,22 @@ export class MortgageChartsManager {
         totalExtra > 0
           ? `<div class="tip-row extra ${this.hoverLifetimeSegment === 'extra' ? 'highlight' : ''}">
         <span><i class="swatch extra"></i>Extra:</span>
-        <strong>${formatMoney(totalExtra, c)} <span class="tip-pct">(${pct(totalExtra)})</span></strong>
+        <strong>${mtgFormatMoney(totalExtra, c)} <span class="tip-pct">(${pct(totalExtra)})</span></strong>
       </div>`
           : ''
       }
       <div class="tip-row principal ${this.hoverLifetimeSegment === 'principal' ? 'highlight' : ''}">
         <span><i class="swatch chart-principal"></i>${prinLabel}</span>
-        <strong>${formatMoney(regularPrincipal, c)} <span class="tip-pct">(${pct(regularPrincipal)})</span></strong>
+        <strong>${mtgFormatMoney(regularPrincipal, c)} <span class="tip-pct">(${pct(regularPrincipal)})</span></strong>
       </div>
       <div class="tip-row interest ${this.hoverLifetimeSegment === 'interest' ? 'highlight' : ''}">
         <span><i class="swatch chart-interest"></i>Interest:</span>
-        <strong>${formatMoney(totalInterest, c)} <span class="tip-pct">(${pct(totalInterest)})</span></strong>
+        <strong>${mtgFormatMoney(totalInterest, c)} <span class="tip-pct">(${pct(totalInterest)})</span></strong>
       </div>
       <div class="tip-divider"></div>
       <div class="tip-row total">
         <span>Total Cost:</span>
-        <strong>${formatMoney(totalCost, c)}</strong>
+        <strong>${mtgFormatMoney(totalCost, c)}</strong>
       </div>
     `;
   }
@@ -2053,7 +2057,7 @@ export class MortgageChartsManager {
       const regularPrincipal = Math.max(0, a.loanAmount - totalExtra);
       const totalCost = regularPrincipal + totalExtra + totalInterest;
 
-      const niceTicks = getNiceTicks(Math.max(totalCost, 1), 5);
+      const niceTicks = mtgGetNiceTicks(Math.max(totalCost, 1), 5);
       const maxY = niceTicks[niceTicks.length - 1]!;
 
       const barWidth = Math.min(180, Math.max(80, dims.plotWidth * 0.42));
@@ -2172,12 +2176,12 @@ export class MortgageChartsManager {
 
     return `
       <div class="tip-header">${yr.endDate.getFullYear()} · Year ${yr.year}</div>
-      ${yr.extra > 0 ? `<div class="tip-row extra"><span><i class="swatch extra"></i>Extra:</span> <strong>${formatMoney(yr.extra, c)}</strong></div>` : ''}
-      <div class="tip-row principal"><span><i class="swatch chart-principal"></i>Principal:</span> <strong>${formatMoney(yr.principal, c)}</strong></div>
-      <div class="tip-row interest"><span><i class="swatch chart-interest"></i>Interest:</span> <strong>${formatMoney(yr.interest, c)}</strong></div>
+      ${yr.extra > 0 ? `<div class="tip-row extra"><span><i class="swatch extra"></i>Extra:</span> <strong>${mtgFormatMoney(yr.extra, c)}</strong></div>` : ''}
+      <div class="tip-row principal"><span><i class="swatch chart-principal"></i>Principal:</span> <strong>${mtgFormatMoney(yr.principal, c)}</strong></div>
+      <div class="tip-row interest"><span><i class="swatch chart-interest"></i>Interest:</span> <strong>${mtgFormatMoney(yr.interest, c)}</strong></div>
       <div class="tip-divider"></div>
-      <div class="tip-row total"><span>Total Paid:</span> <strong>${formatMoney(totalPaid, c)}</strong></div>
-      <div class="tip-row muted"><span>Balance left:</span> <strong>${formatMoney(yr.endBalance, c)}</strong></div>
+      <div class="tip-row total"><span>Total Paid:</span> <strong>${mtgFormatMoney(totalPaid, c)}</strong></div>
+      <div class="tip-row muted"><span>Balance left:</span> <strong>${mtgFormatMoney(yr.endBalance, c)}</strong></div>
     `;
   }
 
@@ -2348,7 +2352,7 @@ export const computeHighlightEnvelope = (
 export const buildBalanceHighlightLabel = (
   a: Analysis,
   period: number,
-  milestone?: MilestoneData | null,
+  milestone?: MtgMilestoneData | null,
   customLabel?: string
 ): string => {
   if (customLabel) return customLabel;
@@ -2360,9 +2364,9 @@ export const buildBalanceHighlightLabel = (
   if (milestone) {
     const detail =
       milestone.key === 'free' || row.balance <= 0.005
-        ? formatMonthYear(row.date, c)
-        : formatCompactMoney(row.balance, c);
+        ? mtgFormatMonthYear(row.date, c)
+        : mtgFormatCompactMoney(row.balance, c);
     return `${milestone.icon} ${milestone.title} · ${detail}`;
   }
-  return `${formatMonthYear(row.date, c)} · ${formatCompactMoney(row.balance, c)}`;
+  return `${mtgFormatMonthYear(row.date, c)} · ${mtgFormatCompactMoney(row.balance, c)}`;
 };

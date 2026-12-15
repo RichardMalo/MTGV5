@@ -3,13 +3,13 @@
  * High-horology tabular numerical formatting, compact market caps/volumes, dates, and CSV helpers.
  */
 
-const money2Cache = new Map<string, Intl.NumberFormat>();
-const money4Cache = new Map<string, Intl.NumberFormat>();
-const money0Cache = new Map<string, Intl.NumberFormat>();
+const stkMoney2Cache = new Map<string, Intl.NumberFormat>();
+const stkMoney4Cache = new Map<string, Intl.NumberFormat>();
+const stkMoney0Cache = new Map<string, Intl.NumberFormat>();
 
-function getMoneyFormatter(currency: string, decimals: 0 | 2 | 4): Intl.NumberFormat {
+function stkGetMoneyFormatter(currency: string, decimals: 0 | 2 | 4): Intl.NumberFormat {
   const code = currency && currency.length === 3 ? currency.toUpperCase() : 'USD';
-  const cache = decimals === 0 ? money0Cache : decimals === 2 ? money2Cache : money4Cache;
+  const cache = decimals === 0 ? stkMoney0Cache : decimals === 2 ? stkMoney2Cache : stkMoney4Cache;
   let fmt = cache.get(code);
   if (!fmt) {
     try {
@@ -32,23 +32,24 @@ function getMoneyFormatter(currency: string, decimals: 0 | 2 | 4): Intl.NumberFo
   return fmt;
 }
 
-export function formatMoney(value: number, currency = 'USD', decimals: 0 | 2 | 4 = 2): string {
+export function stkFormatMoney(value: number, currency = 'USD', decimals: 0 | 2 | 4 = 2): string {
   if (!Number.isFinite(value)) return '—';
-  return getMoneyFormatter(currency, decimals).format(value);
+  return stkGetMoneyFormatter(currency, decimals).format(value);
 }
 
-export function formatSignedMoney(value: number, currency = 'USD'): string {
+export function stkFormatSignedMoney(value: number, currency = 'USD'): string {
   if (!Number.isFinite(value)) return '—';
-  const sign = value > 0.0001 ? '+' : value < -0.0001 ? '−' : '';
-  return `${sign}${formatMoney(Math.abs(value), currency, 2)}`;
+  const clean = Math.abs(value) < 0.005 ? 0 : value;
+  const sign = clean > 0 ? '+' : clean < 0 ? '−' : '';
+  return `${sign}${stkFormatMoney(Math.abs(clean), currency, 2)}`;
 }
 
 export function formatPrice(value: number | null | undefined, currency = 'USD'): string {
   if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) return '—';
   if (value < 1) {
-    return getMoneyFormatter(currency, 4).format(value);
+    return stkGetMoneyFormatter(currency, 4).format(value);
   }
-  return getMoneyFormatter(currency, 2).format(value);
+  return stkGetMoneyFormatter(currency, 2).format(value);
 }
 
 export function formatAvgCost(value: number | null | undefined, currency = 'USD'): string {
@@ -56,13 +57,15 @@ export function formatAvgCost(value: number | null | undefined, currency = 'USD'
   // Show up to 4 decimals when fractional cents exist (like brokerage avg cost), else 2 decimals
   const rounded2 = Math.round(value * 100) / 100;
   const hasExtraPrecision = Math.abs(value - rounded2) > 0.0005;
-  return getMoneyFormatter(currency, hasExtraPrecision ? 4 : 2).format(value);
+  return stkGetMoneyFormatter(currency, hasExtraPrecision ? 4 : 2).format(value);
 }
 
 export function formatSignedPercent(value: number | null | undefined, digits = 2): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-  const sign = value > 0.0001 ? '+' : value < -0.0001 ? '−' : '';
-  return `${sign}${Math.abs(value).toFixed(digits)}%`;
+  const threshold = Math.pow(10, -digits) / 2;
+  const clean = Math.abs(value) < threshold ? 0 : value;
+  const sign = clean > 0 ? '+' : clean < 0 ? '−' : '';
+  return `${sign}${Math.abs(clean).toFixed(digits)}%`;
 }
 
 export function formatPercent(value: number | null | undefined, digits = 2): string {
@@ -92,7 +95,7 @@ export function formatCompactNumber(value: number | null | undefined): string {
   return `${sign}${abs.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
 }
 
-export function formatCompactMoney(value: number | null | undefined, currency = 'USD'): string {
+export function stkFormatCompactMoney(value: number | null | undefined, currency = 'USD'): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
   const sym = currency === 'GBP' ? '£' : currency === 'EUR' ? '€' : '$';
   const abs = Math.abs(value);
@@ -128,13 +131,15 @@ export function formatTimeShort(epochMs: number): string {
 }
 
 export function parseNumericInput(raw: string): number {
-  const cleaned = raw.replace(/[$,\s]/g, '');
+  const cleaned = raw
+    .replace(/−/g, '-')
+    .replace(/(?:CA|US|AU|NZ)?[$£€,\s]/gi, '');
   if (!cleaned) return NaN;
   const num = Number(cleaned);
   return Number.isFinite(num) ? num : NaN;
 }
 
-export function escapeHtml(str: string): string {
+export function stkEscapeHtml(str: string): string {
   return str
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -152,7 +157,7 @@ export function csvEscape(value: string | number | null | undefined): string {
   return str;
 }
 
-const FLAG_SVGS: Record<string, string> = {
+const STK_FLAG_SVGS: Record<string, string> = {
   US: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#fff"/><g fill="#b22234"><rect y="0" width="21" height="1.15"/><rect y="2.31" width="21" height="1.15"/><rect y="4.62" width="21" height="1.15"/><rect y="6.92" width="21" height="1.15"/><rect y="9.23" width="21" height="1.15"/><rect y="11.54" width="21" height="1.15"/><rect y="13.85" width="21" height="1.15"/></g><rect width="9" height="8.08" fill="#3c3b6e"/><g fill="#fff"><circle cx="2" cy="1.7" r=".55"/><circle cx="4.5" cy="1.7" r=".55"/><circle cx="7" cy="1.7" r=".55"/><circle cx="3.25" cy="3.2" r=".55"/><circle cx="5.75" cy="3.2" r=".55"/><circle cx="2" cy="4.7" r=".55"/><circle cx="4.5" cy="4.7" r=".55"/><circle cx="7" cy="4.7" r=".55"/><circle cx="3.25" cy="6.2" r=".55"/><circle cx="5.75" cy="6.2" r=".55"/></g></svg>`,
   CA: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#fff"/><rect width="5.2" height="15" fill="#d80621"/><rect x="15.8" width="5.2" height="15" fill="#d80621"/><path d="M10.5 3.1l.9 2.3 1.7-.7-.6 2.1 1.7.4-.9 1.3.4 1-2-.2.2 2.4h-2.8l.2-2.4-2 .2.4-1-.9-1.3 1.7-.4-.6-2.1 1.7.7z" fill="#d80621"/></svg>`,
   GB: `<svg class="flag-svg" viewBox="0 0 21 15" aria-hidden="true"><rect width="21" height="15" fill="#012169"/><path d="M0 0l21 15M21 0L0 15" stroke="#fff" stroke-width="3"/><path d="M0 0l21 15M21 0L0 15" stroke="#c8102e" stroke-width="1.4"/><path d="M10.5 0v15M0 7.5h21" stroke="#fff" stroke-width="4.4"/><path d="M10.5 0v15M0 7.5h21" stroke="#c8102e" stroke-width="2.4"/></svg>`,
@@ -175,5 +180,5 @@ const FLAG_SVGS: Record<string, string> = {
 
 export function countryFlag(countryCode: string | undefined): string {
   const code = (countryCode || 'US').toUpperCase();
-  return FLAG_SVGS[code] ?? `<span class="flag-code">${escapeHtml(code)}</span>`;
+  return STK_FLAG_SVGS[code] ?? `<span class="flag-code">${stkEscapeHtml(code)}</span>`;
 }

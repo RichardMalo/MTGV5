@@ -5,14 +5,14 @@ import {
   searchLocalCatalog
 } from '../../stocks/src/core/catalog-search.js';
 import { getLogoCandidates, toCnbcChartSymbol, toTradingViewName } from '../../stocks/src/core/market-api.js';
-import { CANADIAN_COUNT, SP500_COUNT, STOCK_CATALOG, TSX_COUNT } from '../../stocks/src/data/stock-catalog.js';
+import { STK_CANADIAN_COUNT, STK_SP500_COUNT, STK_STOCK_CATALOG, STK_TSX_COUNT } from '../../stocks/src/data/stock-catalog.js';
 
 describe('North American (US S&P 500 + Canadian TSX) Catalog & Pre-Fill Search', () => {
   it('contains 500+ S&P 500 US stocks AND 200+ Canadian TSX & dual-listed equities/ETFs', () => {
-    expect(SP500_COUNT).toBeGreaterThanOrEqual(500);
-    expect(CANADIAN_COUNT).toBeGreaterThanOrEqual(200);
-    expect(TSX_COUNT).toBeGreaterThanOrEqual(150);
-    expect(STOCK_CATALOG.length).toBeGreaterThanOrEqual(800);
+    expect(STK_SP500_COUNT).toBeGreaterThanOrEqual(500);
+    expect(STK_CANADIAN_COUNT).toBeGreaterThanOrEqual(200);
+    expect(STK_TSX_COUNT).toBeGreaterThanOrEqual(150);
+    expect(STK_STOCK_CATALOG.length).toBeGreaterThanOrEqual(800);
   });
 
   it('finds BOTH US-listed (TU) and TSX-listed (T.TO) Canadian dual-listed equities cleanly', () => {
