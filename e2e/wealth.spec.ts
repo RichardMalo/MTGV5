@@ -330,6 +330,7 @@ test.describe('TrueWealth Atelier E2E Smoke Suite', () => {
     // Switch live to Wealth via Suite popover -> luminance tone 3 persists with zero flash
     await Promise.all([page.waitForURL('**/wealth/**'), page.click('#link-suite-wealth')]);
     await expect(page.locator('h1.brand-name')).toHaveText('TRUE WEALTH');
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
     const wealthTheme = await page.evaluate(() => ({
       level: document.documentElement.getAttribute('data-theme-level'),
       theme: document.documentElement.getAttribute('data-theme'),
@@ -381,6 +382,7 @@ test.describe('TrueWealth Atelier E2E Smoke Suite', () => {
 
     await page.click('#btn-suite-menu');
     await Promise.all([page.waitForURL((u) => u.pathname === '/'), page.click('#link-suite-mortgage')]);
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
     await expect
       .poll(async () => (await page.locator('.app-header').boundingBox())!.width, { timeout: 3000 })
       .toBeGreaterThan(1635);
@@ -414,6 +416,7 @@ test.describe('TrueWealth Atelier E2E Smoke Suite', () => {
     const mtgMobBtns = await captureGeometry(mobileButtons);
     await page.click('#btn-suite-menu');
     await Promise.all([page.waitForURL('**/wealth/**'), page.click('#link-suite-wealth')]);
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
     const wltMobBtns = await captureGeometry(mobileButtons);
     for (const sel of mobileButtons) {
       expect(Math.abs(wltMobBtns[sel]!.x - mtgMobBtns[sel]!.x), `mobile ${sel} x`).toBeLessThanOrEqual(1);

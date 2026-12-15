@@ -147,6 +147,7 @@ test.describe('True Stock Tracker (/stocks/) Atelier Suite Integration & E2E', (
     // Navigate LIVE to /stocks/ via Suite menu -> Argilla (3) & meta theme-color persist seamlessly
     await Promise.all([page.waitForURL('**/stocks/**'), page.click('#link-suite-stocks')]);
     await expect(page.locator('h1.brand-name')).toHaveText('TRUE STOCK TRACKER');
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
     const stocksTheme = await page.evaluate(() => ({
       level: document.documentElement.getAttribute('data-theme-level'),
       theme: document.documentElement.getAttribute('data-theme'),
@@ -213,6 +214,7 @@ test.describe('True Stock Tracker (/stocks/) Atelier Suite Integration & E2E', (
     // Switch LIVE from Stocks -> Wealth via Suite menu -> Wide Studio + Graphite (4) stay locked
     await page.click('#btn-suite-menu');
     await Promise.all([page.waitForURL('**/wealth/**'), page.click('#link-suite-wealth')]);
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
     await expect
       .poll(async () => (await page.locator('.app-header').boundingBox())!.width, { timeout: 3000 })
       .toBeGreaterThan(1635);
@@ -231,9 +233,11 @@ test.describe('True Stock Tracker (/stocks/) Atelier Suite Integration & E2E', (
       const mtgMob = await captureGeometry(['.app-header', '#btn-suite-menu', '#btn-share', '#btn-theme', '#btn-print']);
       await page.click('#btn-suite-menu');
       await Promise.all([page.waitForURL('**/wealth/**'), page.click('#link-suite-wealth')]);
+      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
       const wltMob = await captureGeometry(['.app-header', '#btn-suite-menu', '#btn-share', '#btn-theme', '#btn-print']);
       await page.click('#btn-suite-menu');
       await Promise.all([page.waitForURL('**/stocks/**'), page.click('#link-suite-stocks')]);
+      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
       const stkMob = await captureGeometry(['.app-header', '#btn-suite-menu', '#btn-share', '#btn-theme', '#btn-print']);
 
       // Header x, y, width match across all 3 apps; at 375px single-line header height matches TrueWealth identically

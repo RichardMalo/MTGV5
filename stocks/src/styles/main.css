@@ -5179,6 +5179,16 @@ html[data-layout='wide'] .btn-layout-wide {
     text-overflow: ellipsis;
   }
 
+  .brand-name-row {
+    gap: 4px;
+  }
+
+  .brand-chevron {
+    width: 15px;
+    height: 15px;
+    padding: 2px;
+  }
+
   .brand-tag {
     font-size: 0.6rem;
   }
@@ -5265,9 +5275,9 @@ html[data-layout='wide'] .btn-layout-wide {
   }
 
   .brand-chevron {
-    width: 14px;
-    height: 14px;
-    padding: 2px;
+    width: 13px;
+    height: 13px;
+    padding: 1.5px;
   }
 
   .brand-emblem {

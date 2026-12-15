@@ -4426,8 +4426,17 @@ select:focus-visible {
     margin-top: 1px;
   }
   .brand-name {
-    font-size: 0.8rem;
-    letter-spacing: 0.05em;
+    font-size: 0.76rem;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+  .brand-name-row {
+    gap: 4px;
+  }
+  .brand-chevron {
+    width: 15px;
+    height: 15px;
+    padding: 2px;
   }
   .brand-tag {
     font-size: 0.6rem;
@@ -4526,9 +4535,9 @@ select:focus-visible {
     gap: 3px;
   }
   .brand-chevron {
-    width: 14px;
-    height: 14px;
-    padding: 2px;
+    width: 13px;
+    height: 13px;
+    padding: 1.5px;
   }
   .brand-emblem {
     width: 28px;
