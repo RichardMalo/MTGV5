@@ -2952,7 +2952,7 @@ html[data-theme='dark'] .chart-expand-btn:hover,
    ========================================================================= */
 
 .milestones-showcase-wrap {
-  margin: 14px 0 16px;
+  margin: 14px 0 14px;
   border-bottom: 1px solid var(--mtg-border-subtle);
   padding-bottom: 14px;
   container-type: inline-size;
@@ -3514,23 +3514,85 @@ html[data-theme='dark'] .milestone-pill-free {
   }
 }
 
-.schedule-table-hint {
+.schedule-table-toolbar-wrap {
+  container-type: inline-size;
+  margin: 0 0 10px;
+}
+
+.schedule-table-toolbar {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 0 0 0 2px;
+}
+
+.schedule-table-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.schedule-table-hint {
+  display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  margin: -8px 2px 8px;
+  margin-left: auto;
   font-size: 0.7rem;
   font-weight: 500;
   letter-spacing: 0.01em;
   color: var(--mtg-muted);
   user-select: none;
+  text-align: right;
 }
 
 .schedule-hint-arrow {
   font-size: 0.72rem;
   color: var(--mtg-primary);
   opacity: 0.85;
+}
+
+.schedule-switch-inline {
+  flex-shrink: 0;
+}
+
+@media screen {
+  @container (max-width: 610px) {
+    .schedule-table-toolbar {
+      row-gap: 6px;
+    }
+
+    .schedule-table-hint {
+      order: 3;
+      flex-basis: 100%;
+      margin-left: 0;
+      justify-content: flex-start;
+      text-align: left;
+    }
+
+    .schedule-switch-inline {
+      margin-left: auto;
+    }
+  }
+
+  @container (max-width: 340px) {
+    .schedule-table-heading .milestones-eye {
+      font-size: 0.63rem;
+      letter-spacing: 0.09em;
+    }
+
+    .schedule-switch-inline .schedule-switch-btn {
+      padding: 4px 10px;
+      font-size: 0.74rem;
+    }
+
+    .schedule-table-hint {
+      font-size: 0.66rem;
+    }
+  }
 }
 
 .table-wrap {
@@ -4542,6 +4604,7 @@ select:focus-visible {
   .hero-increase-bar,
   .hero-input-wrap,
   .milestone-card-foot,
+  .schedule-table-toolbar-wrap,
   .schedule-table-hint,
   .pinned-bar-actions,
   .goal-seeker,
@@ -4736,7 +4799,7 @@ select:focus-visible {
     page-break-inside: auto !important;
   }
 
-  details.schedule > :not(.schedule-actions):not(.schedule-table-hint):not([hidden]) {
+  details.schedule > :not(.schedule-actions):not(.schedule-table-hint):not(.schedule-table-toolbar-wrap):not([hidden]) {
     display: block !important;
   }
 

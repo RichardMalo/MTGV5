@@ -1097,9 +1097,20 @@
             </div>
             <div class="milestones-showcase" id="milestones-showcase" role="region" aria-label="Key mortgage milestones"></div>
           </div>
-          <div class="schedule-table-hint" id="schedule-table-hint">
-            <span>Select any row to highlight on Balance chart</span>
-            <span class="schedule-hint-arrow" aria-hidden="true">↑</span>
+          <div class="schedule-table-toolbar-wrap" id="schedule-table-toolbar-wrap">
+            <div class="schedule-table-toolbar" id="schedule-table-toolbar">
+              <div class="schedule-table-heading">
+                <span class="milestones-eye">Amortization Table</span>
+              </div>
+              <div class="schedule-table-hint" id="schedule-table-hint">
+                <span>Select any row to highlight on Balance chart</span>
+                <span class="schedule-hint-arrow" aria-hidden="true">↑</span>
+              </div>
+              <span class="schedule-switch schedule-switch-inline" id="schedule-switch-inline" role="radiogroup" aria-label="Amortization table interval">
+                <button type="button" class="schedule-switch-btn active" id="schedule-inline-btn-yearly" data-schedule-view="yearly" role="radio" aria-checked="true">Yearly</button>
+                <button type="button" class="schedule-switch-btn" id="schedule-inline-btn-period" data-schedule-view="monthly" role="radio" aria-checked="false">Monthly</button>
+              </span>
+            </div>
           </div>
           <div class="table-wrap">
             <table id="schedule-table" data-view="yearly">

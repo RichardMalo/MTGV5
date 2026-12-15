@@ -2318,17 +2318,18 @@ const mtgRender = (forceInputs = false) => {
   // Schedule table (Yearly vs Period/Monthly)
   const isMonthly = mtgScheduleView === 'monthly';
 
-  const periodBtn = mtgEl('schedule-btn-period');
-  if (periodBtn) {
-    const periodLabel =
-      inp.frequency === 'monthly'
-        ? 'Monthly'
-        : inp.frequency === 'semi-monthly'
-          ? 'Semi-mo'
-          : inp.frequency.includes('weekly') && !inp.frequency.includes('bi')
-            ? 'Weekly'
-            : 'Bi-weekly';
-    periodBtn.textContent = periodLabel;
+  const periodLabel =
+    inp.frequency === 'monthly'
+      ? 'Monthly'
+      : inp.frequency === 'semi-monthly'
+        ? 'Semi-mo'
+        : inp.frequency.includes('weekly') && !inp.frequency.includes('bi')
+          ? 'Weekly'
+          : 'Bi-weekly';
+  for (const btn of getScheduleSwitchBtns()) {
+    if (btn.dataset.scheduleView === 'monthly') {
+      btn.textContent = periodLabel;
+    }
   }
 
   if (mtgLastRenderedTheadView !== mtgScheduleView) {
@@ -2370,6 +2371,9 @@ const mtgRender = (forceInputs = false) => {
   }
 
   renderMilestonesShowcase(milestones);
+
+  const scheduleToolbarWrap = mtgEl('schedule-table-toolbar-wrap');
+  if (scheduleToolbarWrap) scheduleToolbarWrap.hidden = !hasLoan;
 
   const scheduleHint = mtgEl('schedule-table-hint');
   if (scheduleHint) scheduleHint.hidden = !hasLoan;
@@ -3389,50 +3393,53 @@ const bind = () => {
     });
   });
 
-  // Schedule view switch & lazy-open rendering
+  // Schedule view switches (header + inline table toolbar) & lazy-open rendering
   const scheduleDetailsEl = mtgEl<HTMLDetailsElement>('schedule-details');
-  document.querySelector<HTMLElement>('.schedule-switch')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-  });
-  const schedButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.schedule-switch-btn'));
-  schedButtons.forEach((btn, idx) => {
-    const selectScheduleView = (view: 'yearly' | 'monthly') => {
-      if (scheduleDetailsEl && !scheduleDetailsEl.open) {
-        scheduleDetailsEl.open = true;
-      }
-      if (view !== mtgScheduleView) {
-        mtgScheduleView = view;
-        mtgRender();
-      }
-    };
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
+  const selectScheduleView = (view: 'yearly' | 'monthly') => {
+    if (scheduleDetailsEl && !scheduleDetailsEl.open) {
+      scheduleDetailsEl.open = true;
+    }
+    if (view !== mtgScheduleView) {
+      mtgScheduleView = view;
+      mtgRender();
+    }
+  };
+  document.querySelectorAll<HTMLElement>('.schedule-switch').forEach((switchGroup) => {
+    switchGroup.addEventListener('click', (e) => {
       e.stopPropagation();
-      const view = btn.dataset.scheduleView as 'yearly' | 'monthly';
-      if (view) selectScheduleView(view);
     });
-    btn.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    const groupButtons = Array.from(switchGroup.querySelectorAll<HTMLButtonElement>('.schedule-switch-btn'));
+    groupButtons.forEach((btn, idx) => {
+      btn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const nextBtn = schedButtons[(idx + 1) % schedButtons.length];
-        const view = nextBtn?.dataset.scheduleView as 'yearly' | 'monthly' | undefined;
-        if (nextBtn && view) {
-          nextBtn.focus();
-          selectScheduleView(view);
-        }
-      } else if (e.key === ' ') {
-        e.preventDefault();
-        e.stopPropagation();
-        const view = btn.dataset.scheduleView as 'yearly' | 'monthly' | undefined;
+        const view = btn.dataset.scheduleView as 'yearly' | 'monthly';
         if (view) selectScheduleView(view);
-      }
-    });
-    btn.addEventListener('keyup', (e) => {
-      if (e.key === ' ') {
-        e.preventDefault();
-        e.stopPropagation();
-      }
+      });
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          e.stopPropagation();
+          const step = e.key === 'ArrowRight' ? 1 : -1;
+          const nextBtn = groupButtons[(idx + step + groupButtons.length) % groupButtons.length];
+          const view = nextBtn?.dataset.scheduleView as 'yearly' | 'monthly' | undefined;
+          if (nextBtn && view) {
+            nextBtn.focus();
+            selectScheduleView(view);
+          }
+        } else if (e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          const view = btn.dataset.scheduleView as 'yearly' | 'monthly' | undefined;
+          if (view) selectScheduleView(view);
+        }
+      });
+      btn.addEventListener('keyup', (e) => {
+        if (e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      });
     });
   });
   if (scheduleDetailsEl) {

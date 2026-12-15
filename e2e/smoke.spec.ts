@@ -351,6 +351,71 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await expect(balanceCanvas).not.toHaveAttribute('data-highlight-period', /.+/, { timeout: 4500 });
   });
 
+  test('Inline Yearly/Monthly toggle sits between Mortgage Horizons and Amortization Table, stays synced with header toggle, and fits mobile cleanly', async ({
+    page
+  }) => {
+    await page.goto('/');
+
+    const horizonsBox = (await page.locator('#milestones-showcase-wrap').boundingBox())!;
+    const inlineSwitch = page.locator('#schedule-switch-inline');
+    const inlineSwitchBox = (await inlineSwitch.boundingBox())!;
+    const tableBox = (await page.locator('#schedule-table').boundingBox())!;
+
+    expect(inlineSwitchBox).not.toBeNull();
+    expect(inlineSwitchBox.y).toBeGreaterThanOrEqual(horizonsBox.y + horizonsBox.height - 2);
+    expect(inlineSwitchBox.y + inlineSwitchBox.height).toBeLessThanOrEqual(tableBox.y + 2);
+
+    const headerYearly = page.locator('.schedule-summary .schedule-switch-btn[data-schedule-view="yearly"]');
+    const headerPeriod = page.locator('#schedule-btn-period');
+    const inlineYearly = page.locator('#schedule-inline-btn-yearly');
+    const inlinePeriod = page.locator('#schedule-inline-btn-period');
+
+    // Default Yearly state synchronized on both toggles
+    await expect(headerYearly).toHaveAttribute('aria-checked', 'true');
+    await expect(inlineYearly).toHaveAttribute('aria-checked', 'true');
+    await expect(headerPeriod).toHaveAttribute('aria-checked', 'false');
+    await expect(inlinePeriod).toHaveAttribute('aria-checked', 'false');
+
+    // Clicking inline Monthly switches schedule and syncs header toggle
+    await inlinePeriod.click();
+    await expect(page.locator('#schedule-table')).toHaveAttribute('data-view', 'monthly');
+    await expect(page.locator('#schedule-title')).toHaveText('Monthly schedule');
+    await expect(headerPeriod).toHaveClass(/active/);
+    await expect(headerPeriod).toHaveAttribute('aria-checked', 'true');
+    await expect(inlinePeriod).toHaveClass(/active/);
+    await expect(inlinePeriod).toHaveAttribute('aria-checked', 'true');
+    await expect(headerYearly).toHaveAttribute('aria-checked', 'false');
+    await expect(inlineYearly).toHaveAttribute('aria-checked', 'false');
+
+    // Keyboard ArrowLeft inside inline radiogroup stays focused within inline group and switches back to Yearly
+    await inlinePeriod.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(inlineYearly).toBeFocused();
+    await expect(page.locator('#schedule-table')).toHaveAttribute('data-view', 'yearly');
+    await expect(headerYearly).toHaveAttribute('aria-checked', 'true');
+    await expect(inlineYearly).toHaveAttribute('aria-checked', 'true');
+
+    // Frequency change updates period label on BOTH header and inline switches
+    await page.selectOption('#in-frequency', 'accelerated-bi-weekly');
+    await expect(headerPeriod).toHaveText('Bi-weekly');
+    await expect(inlinePeriod).toHaveText('Bi-weekly');
+
+    // Print mode cleanly hides the inline toolbar
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('#schedule-table-toolbar-wrap')).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
+    await expect(page.locator('#schedule-table-toolbar-wrap')).toBeVisible();
+
+    // Zero horizontal overflow at 375px and 320px with Bi-weekly label active
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 812 });
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+      );
+      expect(overflow, `mobile overflow at ${width}px with inline schedule toggle`).toBeLessThanOrEqual(0);
+    }
+  });
+
   test('Cross-platform polish: 320px zero overflow, >=16px mobile inputs, theme-color sync, shared URL storage safety, leading-decimal typing, and stable slider drag', async ({
     page
   }) => {
