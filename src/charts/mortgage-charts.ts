@@ -1343,7 +1343,13 @@ export class MortgageChartsManager {
     this.card.classList.toggle('expanded', this.isExpanded);
 
     if (this.expandBtn) {
-      this.expandBtn.innerHTML = this.isExpanded ? '&minus;' : '+';
+      this.expandBtn.classList.toggle('is-expanded', this.isExpanded);
+      const labelEl = this.expandBtn.querySelector<HTMLElement>('.chart-expand-label');
+      if (labelEl) {
+        labelEl.textContent = this.isExpanded ? 'Shrink' : 'Expand';
+      } else {
+        this.expandBtn.innerHTML = this.isExpanded ? '&minus;' : '+';
+      }
       this.expandBtn.title = this.isExpanded ? 'Shrink chart' : 'Enlarge chart';
       this.expandBtn.setAttribute('aria-expanded', String(this.isExpanded));
       this.expandBtn.setAttribute(

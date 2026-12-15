@@ -985,7 +985,13 @@ export class WealthChartsManager {
   public toggleExpand() {
     this.isExpanded = !this.isExpanded;
     this.card.classList.toggle('expanded', this.isExpanded);
-    this.expandBtn.textContent = this.isExpanded ? '−' : '+';
+    this.expandBtn.classList.toggle('is-expanded', this.isExpanded);
+    const labelEl = this.expandBtn.querySelector<HTMLElement>('.chart-expand-label');
+    if (labelEl) {
+      labelEl.textContent = this.isExpanded ? 'Shrink' : 'Expand';
+    } else {
+      this.expandBtn.textContent = this.isExpanded ? '−' : '+';
+    }
     this.expandBtn.title = this.isExpanded ? 'Shrink chart' : 'Enlarge chart';
     this.expandBtn.setAttribute('aria-label', this.isExpanded ? 'Shrink chart' : 'Enlarge chart');
     this.expandBtn.setAttribute('aria-expanded', String(this.isExpanded));

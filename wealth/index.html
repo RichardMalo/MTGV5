@@ -261,7 +261,22 @@
 
     <main class="layout">
       <!-- ================= INPUTS ATELIER ================= -->
-      <form class="card inputs" id="wealth-form" autocomplete="off" novalidate>
+      <form class="inputs" id="wealth-form" autocomplete="off" novalidate>
+        <div class="card input-bubble input-core">
+          <div class="menu-bubble-head">
+            <span class="menu-icon menu-icon-plan" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 19h18" opacity="0.45" />
+                <path d="M4 16.5C8.5 15.8 11.5 13 15 8.8L19.5 4.5" />
+                <polyline points="14.5 4.5 19.5 4.5 19.5 9.5" />
+              </svg>
+            </span>
+            <div class="menu-head-text">
+              <h2 class="menu-title">Investment plan</h2>
+              <p class="menu-sub">Timeline, deposits &amp; expected return</p>
+            </div>
+          </div>
+
         <!-- Horizon Mode Switcher -->
         <div class="segmented" role="radiogroup" aria-label="Timeline mode">
           <button type="button" class="seg-btn active" data-mode="age" role="radio" aria-checked="true">By Age</button>
@@ -410,10 +425,34 @@
           </div>
           <p class="hint" id="return-hint"></p>
         </div>
+        </div>
 
         <!-- Accelerate Your Wealth -->
-        <details class="section" open>
-          <summary>Accelerate your wealth <span class="optional">step-ups · raises · lump sums</span></summary>
+        <details class="card section section-bubble section-featured" id="accelerate-section" open>
+          <summary class="section-summary">
+            <span class="section-summary-lead">
+              <span class="menu-icon menu-icon-accelerate" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                </svg>
+              </span>
+              <span class="menu-head-text">
+                <span class="menu-title-row">
+                  <span class="menu-title">Accelerate your wealth</span>
+                  <span class="section-status-pill is-active" id="accelerate-status-pill" hidden>Active</span>
+                </span>
+                <span class="menu-sub">Step-ups, raises &amp; lump sums · optional</span>
+              </span>
+            </span>
+            <span class="expand-pill" aria-hidden="true">
+              <span class="expand-pill-open">Expand</span>
+              <span class="expand-pill-close">Hide</span>
+              <svg class="expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </span>
+          </summary>
+          <div class="section-body">
 
           <!-- Toggle 1: Step Up Deposits by Age -->
           <div class="stepup-card" id="age-step-card">
@@ -446,7 +485,11 @@
 
               <div class="age-step-foot">
                 <button type="button" class="stepup-add-btn" id="btn-add-age-step">
-                  <span aria-hidden="true">+</span> Add age step
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true">
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                  <span>Add age step</span>
                 </button>
                 <span class="stepup-trail" id="age-step-trail"></span>
               </div>
@@ -564,14 +607,53 @@
           <p class="hint">Increasing deposits by just 3%–5% each year as your career grows quietly adds hundreds of thousands in compounding.</p>
 
           <button type="button" class="goal-trigger-link" id="btn-open-goal-form">
-            <span>Set target wealth goal</span>
-            <span aria-hidden="true">→</span>
+            <span class="goal-trigger-lead">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="12" r="5" />
+                <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+              </svg>
+              <span>Set target wealth goal</span>
+            </span>
+            <span class="goal-trigger-arrow" aria-hidden="true">→</span>
           </button>
+          </div>
         </details>
 
         <!-- Real-World Precision & Assumptions -->
-        <details class="section" id="assumptions-section">
-          <summary>Real-world precision <span class="optional">inflation · fees · currency</span></summary>
+        <details class="card section section-bubble section-assumptions" id="assumptions-section">
+          <summary class="section-summary">
+            <span class="section-summary-lead">
+              <span class="menu-icon menu-icon-precision" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="4" y1="21" x2="4" y2="14" />
+                  <line x1="4" y1="10" x2="4" y2="3" />
+                  <line x1="12" y1="21" x2="12" y2="12" />
+                  <line x1="12" y1="8" x2="12" y2="3" />
+                  <line x1="20" y1="21" x2="20" y2="16" />
+                  <line x1="20" y1="12" x2="20" y2="3" />
+                  <line x1="1" y1="14" x2="7" y2="14" />
+                  <line x1="9" y1="8" x2="15" y2="8" />
+                  <line x1="17" y1="16" x2="23" y2="16" />
+                </svg>
+              </span>
+              <span class="menu-head-text">
+                <span class="menu-title-row">
+                  <span class="menu-title">Real-world precision</span>
+                  <span class="section-status-pill is-active" id="assumptions-status-pill" hidden>Custom</span>
+                </span>
+                <span class="menu-sub">Inflation, fees, currency &amp; compounding</span>
+              </span>
+            </span>
+            <span class="expand-pill" aria-hidden="true">
+              <span class="expand-pill-open">Expand</span>
+              <span class="expand-pill-close">Hide</span>
+              <svg class="expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </span>
+          </summary>
+          <div class="section-body">
           <div class="row-2">
             <div class="field grow">
               <label for="in-inflation">Inflation rate</label>
@@ -636,6 +718,7 @@
             </div>
           </div>
           <p class="hint">Annual CAGR ensures a 10.2% rate yields exactly 10.2% per year across weekly, bi-weekly, monthly, or yearly deposits.</p>
+          </div>
         </details>
       </form>
 
@@ -779,7 +862,21 @@
                 <button type="button" class="chart-tab-btn" id="chart-tab-7" role="tab" aria-selected="false" aria-controls="chart-slide-7" data-tab="7">Breakdown</button>
               </div>
             </div>
-            <button type="button" class="chart-expand-btn" id="chart-expand-btn" title="Enlarge chart" aria-label="Enlarge chart" aria-expanded="false">+</button>
+            <button type="button" class="chart-expand-btn" id="chart-expand-btn" title="Enlarge chart" aria-label="Enlarge chart" aria-expanded="false">
+              <svg class="chart-expand-icon icon-expand" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 3 21 3 21 9" />
+                <polyline points="9 21 3 21 3 15" />
+                <line x1="21" y1="3" x2="14" y2="10" />
+                <line x1="3" y1="21" x2="10" y2="14" />
+              </svg>
+              <svg class="chart-expand-icon icon-shrink" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="4 14 10 14 10 20" />
+                <polyline points="20 10 14 10 14 4" />
+                <line x1="14" y1="10" x2="21" y2="3" />
+                <line x1="3" y1="21" x2="10" y2="14" />
+              </svg>
+              <span class="chart-expand-label">Expand</span>
+            </button>
           </div>
 
           <div class="chart-carousel-viewport" id="chart-carousel-viewport" tabindex="0" aria-label="Interactive wealth charts (use Left/Right arrows to switch charts, Up/Down arrows to inspect values, Enter to apply)">
@@ -918,6 +1015,12 @@
           <summary class="card-title schedule-summary">
             <span class="schedule-summary-content">
               <span class="schedule-summary-title">
+                <span class="schedule-chevron-pill" aria-hidden="true">
+                  <svg class="expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                  <span class="schedule-expand-cue">Expand</span>
+                </span>
                 <span id="schedule-title">Yearly schedule</span>
               </span>
               <span class="schedule-switch" role="radiogroup" aria-label="Schedule interval">

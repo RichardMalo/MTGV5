@@ -275,8 +275,23 @@
 
     <main class="layout">
       <!-- ================= INPUTS ================= -->
-      <form class="card inputs" id="mortgage-form" autocomplete="off" novalidate>
-        <div class="field">
+      <form class="inputs" id="mortgage-form" autocomplete="off" novalidate>
+        <div class="card input-bubble input-core">
+          <div class="menu-bubble-head">
+            <span class="menu-icon menu-icon-loan" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 10.5L12 3l9 7.5" />
+                <path d="M5 9.5V20a1 1 0 001 1h12a1 1 0 001-1V9.5" />
+                <path d="M9 21V12h6v9" />
+              </svg>
+            </span>
+            <div class="menu-head-text">
+              <h2 class="menu-title">Mortgage details</h2>
+              <p class="menu-sub">Home price, interest rate &amp; payment rhythm</p>
+            </div>
+          </div>
+
+          <div class="field">
           <label for="in-country">Country</label>
           <select id="in-country" data-key="country">
             <option value="CA">Canada</option>
@@ -403,9 +418,33 @@
             <input id="in-start" data-key="startDate" type="date" />
           </div>
         </div>
+        </div>
 
-        <details class="section" open>
-          <summary>Pay it off faster <span class="optional">optional</span></summary>
+        <details class="card section section-bubble section-featured" id="payoff-section" open>
+          <summary class="section-summary">
+            <span class="section-summary-lead">
+              <span class="menu-icon menu-icon-payoff" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                </svg>
+              </span>
+              <span class="menu-head-text">
+                <span class="menu-title-row">
+                  <span class="menu-title">Pay it off faster</span>
+                  <span class="section-status-pill is-active" id="payoff-status-pill" hidden>Active</span>
+                </span>
+                <span class="menu-sub">Extra payments &amp; lump sums · optional</span>
+              </span>
+            </span>
+            <span class="expand-pill" aria-hidden="true">
+              <span class="expand-pill-open">Expand</span>
+              <span class="expand-pill-close">Hide</span>
+              <svg class="expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </span>
+          </summary>
+          <div class="section-body">
           <div class="field">
             <label for="in-extra">Extra each month</label>
             <div class="input-wrap">
@@ -457,7 +496,13 @@
                   <label for="in-onetime-date" id="label-onetime-date">Lump sum date</label>
                   <div class="stepper-micro lump-entry-actions">
                     <button type="button" class="stepper-btn lump-btn-remove" id="btn-lump-remove-0" data-lump-remove="0" title="Remove lump sum" aria-label="Remove lump sum" hidden>−</button>
-                    <button type="button" class="stepper-btn lump-btn-add" id="btn-lump-add" data-lump-add title="Add another lump sum" aria-label="Add another lump sum">+</button>
+                    <button type="button" class="lump-btn-add" id="btn-lump-add" data-lump-add title="Add another lump sum by date" aria-label="Add another lump sum">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.9" stroke-linecap="round" aria-hidden="true">
+                        <line x1="12" y1="5" x2="12" y2="19" />
+                        <line x1="5" y1="12" x2="19" y2="12" />
+                      </svg>
+                      <span>Add</span>
+                    </button>
                   </div>
                 </div>
                 <input id="in-onetime-date" data-key="oneTimeLumpSumDate" type="date" aria-label="One-time lump sum date" />
@@ -479,13 +524,47 @@
           <p class="hint" id="lump-sum-hint">Extra payments go straight to principal. Extra monthly payments are applied at the end of each month (with each payment). The yearly lump sum is applied at the end of each loan year (on each loan anniversary).</p>
 
           <button type="button" class="goal-trigger-link" id="btn-open-goal-form">
-            <span>Set target payoff date</span>
-            <span aria-hidden="true">→</span>
+            <span class="goal-trigger-lead">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="12" r="5" />
+                <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+              </svg>
+              <span>Set target payoff date</span>
+            </span>
+            <span class="goal-trigger-arrow" aria-hidden="true">→</span>
           </button>
+          </div>
         </details>
 
-        <details class="section" id="costs-section">
-          <summary>Other housing costs <span class="optional">optional</span></summary>
+        <details class="card section section-bubble section-costs" id="costs-section">
+          <summary class="section-summary">
+            <span class="section-summary-lead">
+              <span class="menu-icon menu-icon-costs" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" />
+                  <path d="M8 7h8" />
+                  <path d="M8 11h8" />
+                  <path d="M8 15h5" />
+                </svg>
+              </span>
+              <span class="menu-head-text">
+                <span class="menu-title-row">
+                  <span class="menu-title">Other housing costs</span>
+                  <span class="section-status-pill is-active" id="costs-status-pill" hidden>Active</span>
+                </span>
+                <span class="menu-sub">Tax, insurance &amp; fees · optional</span>
+              </span>
+            </span>
+            <span class="expand-pill" aria-hidden="true">
+              <span class="expand-pill-open">Expand</span>
+              <span class="expand-pill-close">Hide</span>
+              <svg class="expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </span>
+          </summary>
+          <div class="section-body">
           <div class="row-2">
             <div class="field grow">
               <label for="in-tax"><span data-label="tax">Property tax</span> / year</label>
@@ -519,6 +598,7 @@
             </div>
           </div>
           <p class="hint">Used only to estimate your total monthly housing cost.</p>
+          </div>
         </details>
       </form>
 
@@ -631,7 +711,9 @@
             <span class="starter-guide-cta" aria-hidden="true">
               <span class="starter-cta-open">4 quick ideas</span>
               <span class="starter-cta-close">Hide ideas</span>
-              <span class="starter-chevron">▾</span>
+              <svg class="starter-chevron expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
             </span>
           </summary>
           <div class="starter-guide-body">
@@ -827,7 +909,21 @@
                 <button type="button" class="chart-tab-btn" id="chart-tab-7" role="tab" aria-selected="false" aria-controls="chart-slide-7" data-tab="7">Lifetime</button>
               </div>
             </div>
-            <button type="button" class="chart-expand-btn" id="chart-expand-btn" title="Enlarge chart" aria-label="Enlarge chart" aria-expanded="false">+</button>
+            <button type="button" class="chart-expand-btn" id="chart-expand-btn" title="Enlarge chart" aria-label="Enlarge chart" aria-expanded="false">
+              <svg class="chart-expand-icon icon-expand" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 3 21 3 21 9" />
+                <polyline points="9 21 3 21 3 15" />
+                <line x1="21" y1="3" x2="14" y2="10" />
+                <line x1="3" y1="21" x2="10" y2="14" />
+              </svg>
+              <svg class="chart-expand-icon icon-shrink" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="4 14 10 14 10 20" />
+                <polyline points="20 10 14 10 14 4" />
+                <line x1="14" y1="10" x2="21" y2="3" />
+                <line x1="3" y1="21" x2="10" y2="14" />
+              </svg>
+              <span class="chart-expand-label">Expand</span>
+            </button>
           </div>
 
           <div class="chart-carousel-viewport" id="chart-carousel-viewport" tabindex="0" aria-label="Interactive mortgage charts (use Left/Right arrows to switch charts, Up/Down arrows to inspect values, Enter to apply)">
@@ -977,6 +1073,12 @@
           <summary class="card-title schedule-summary">
             <span class="schedule-summary-content">
               <span class="schedule-summary-title">
+                <span class="schedule-chevron-pill" aria-hidden="true">
+                  <svg class="expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                  <span class="schedule-expand-cue">Expand</span>
+                </span>
                 <span id="schedule-title">Yearly schedule</span>
               </span>
               <span class="schedule-switch" role="radiogroup" aria-label="Schedule interval">

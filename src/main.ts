@@ -2382,6 +2382,27 @@ const mtgRender = (forceInputs = false) => {
     mtgScheduleDirty = true;
   }
 
+  // Sync live Active status pills on collapsible sidebar menu bubbles
+  const payoffPill = mtgEl('payoff-status-pill');
+  if (payoffPill) {
+    const hasPayoffExtras =
+      inp.extraMonthly > 0 ||
+      inp.annualLumpSum > 0 ||
+      collectOneTimeLumpSums(inp).length > 0 ||
+      ((inp.country === 'AU' || inp.country === 'NZ') && inp.offsetBalance > 0);
+    payoffPill.hidden = !hasPayoffExtras;
+  }
+
+  const costsPill = mtgEl('costs-status-pill');
+  if (costsPill) {
+    const hasHousingCosts =
+      inp.propertyTaxYearly > 0 ||
+      inp.homeInsuranceYearly > 0 ||
+      inp.feesMonthly > 0 ||
+      (a.insurance.kind === 'pmi' && a.insurance.pmiMonthly > 0);
+    costsPill.hidden = !hasHousingCosts;
+  }
+
   scheduleSrAnnouncement(a, hasLoan);
 };
 

@@ -1607,6 +1607,32 @@ const wlthRender = (forceInputs = false) => {
   renderMilestones(analysis, milestones);
   renderSchedule(analysis, milestones);
   wlthChartsManager?.render(analysis, wlthPinnedAnalysis, milestones);
+
+  // Sync live Active / Custom status pills on collapsible sidebar bubbles
+  const accelPill = document.getElementById('accelerate-status-pill');
+  if (accelPill) {
+    const inp = analysis.inputs;
+    const hasAccel =
+      (inp.ageStepEnabled && inp.ageStepMilestones.length > 0) ||
+      (inp.intervalStepEnabled && inp.intervalStepAmount > 0) ||
+      inp.annualEscalation > 0 ||
+      inp.annualLumpSum > 0 ||
+      inp.oneTimeBoost > 0;
+    accelPill.hidden = !hasAccel;
+  }
+
+  const assumePill = document.getElementById('assumptions-status-pill');
+  if (assumePill) {
+    const inp = analysis.inputs;
+    const isCustom =
+      Math.abs(inp.feeRate - WLTH_DEFAULT_INPUTS.feeRate) > 0.001 ||
+      Math.abs(inp.inflationRate - WLTH_DEFAULT_INPUTS.inflationRate) > 0.01 ||
+      inp.currency !== WLTH_DEFAULT_INPUTS.currency ||
+      Math.abs(inp.safeWithdrawalRate - WLTH_DEFAULT_INPUTS.safeWithdrawalRate) > 0.01 ||
+      inp.compounding !== WLTH_DEFAULT_INPUTS.compounding ||
+      inp.contributionTiming !== WLTH_DEFAULT_INPUTS.contributionTiming;
+    assumePill.hidden = !isCustom;
+  }
 };
 
 // ---------- Event Wiring ----------

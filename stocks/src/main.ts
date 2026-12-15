@@ -1051,7 +1051,7 @@ function renderPortfolioTabsBar(): void {
     id="btn-tab-add"
     title="Add Portfolio Tab ${stkState.tabs.length + 1}"
     aria-label="Add Portfolio Tab ${stkState.tabs.length + 1}"
-  >+</button>`;
+  ><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg></button>`;
 
   stkEl('btn-tab-rename').hidden = inPreview;
   stkEl('btn-tab-delete').hidden = inPreview || stkState.tabs.length <= 1;
@@ -1781,12 +1781,12 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
         : `<span class="val-muted">—</span>`;
 
     htmlParts.push(`
-      <tr class="holding-row${isExpanded ? ' is-expanded' : ''}${flashCls}" data-symbol="${stkEscapeHtml(sym)}" tabindex="0" aria-expanded="${isExpanded ? 'true' : 'false'}">
+      <tr class="holding-row${isExpanded ? ' is-expanded' : ''}${flashCls}" data-symbol="${stkEscapeHtml(sym)}" tabindex="0" aria-expanded="${isExpanded ? 'true' : 'false'}" title="${isExpanded ? 'Click to collapse chart & fundamentals' : 'Click to expand chart & fundamentals'}">
         <td class="col-name">
           <div class="cell-identity">
             <span class="expand-caret" aria-hidden="true">
-              <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor">
-                <path d="M3 1.8l6.8 4.2L3 10.2V1.8z" />
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 6 15 12 9 18" />
               </svg>
             </span>
             ${renderMicroLogoHtml(sym, 'md')}
@@ -2104,7 +2104,12 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
             </div>
             <div class="detail-header-actions">
               <button type="button" class="btn-subtle" data-drawer-adjust="${stkEscapeHtml(sym)}">Adjust Shares (+/−)</button>
-              <button type="button" class="btn-subtle" data-drawer-close="1" aria-label="Collapse stock details">Close</button>
+              <button type="button" class="btn-subtle btn-drawer-collapse" data-drawer-close="1" aria-label="Collapse stock details">
+                <span>Collapse</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="18 15 12 9 6 15" />
+                </svg>
+              </button>
             </div>
           </div>
 
@@ -3376,22 +3381,30 @@ function stkBindEvents(): void {
   });
 
   // Optional Data Source Config Drawer
-  stkEl('btn-open-settings').addEventListener('click', () => {
+  const setDataSourceOpen = (open: boolean) => {
     const drawer = stkEl('datasource-drawer');
-    drawer.hidden = !drawer.hidden;
-    if (!drawer.hidden) {
+    const toggleBtn = stkEl('btn-open-settings');
+    drawer.hidden = !open;
+    toggleBtn.setAttribute('aria-expanded', String(open));
+    toggleBtn.classList.toggle('is-open', open);
+    if (open) {
       stkEl<HTMLInputElement>('in-api-base').value = getApiBase();
     }
+  };
+
+  stkEl('btn-open-settings').addEventListener('click', () => {
+    const drawer = stkEl('datasource-drawer');
+    setDataSourceOpen(drawer.hidden);
   });
 
   stkEl('btn-close-settings').addEventListener('click', () => {
-    stkEl('datasource-drawer').hidden = true;
+    setDataSourceOpen(false);
   });
 
   stkEl('btn-save-api-base').addEventListener('click', () => {
     const val = stkEl<HTMLInputElement>('in-api-base').value;
     setApiBaseOverride(val);
-    stkEl('datasource-drawer').hidden = true;
+    setDataSourceOpen(false);
     stkShowToast(val.trim() ? 'Saved custom market proxy URL.' : 'Reset to local market proxy.');
     void refreshPortfolioQuotes(true);
   });
