@@ -254,8 +254,15 @@ export const mtgBuildExecutiveSummary = (
   if (inp.mode === 'purchase') {
     const downPct = inp.homePrice > 0 ? ((inp.downPayment / inp.homePrice) * 100).toFixed(1) : '0.0';
     const ltv = inp.homePrice > 0 ? (((inp.homePrice - inp.downPayment) / inp.homePrice) * 100).toFixed(1) : '0.0';
+    const downHeading = region.downPaymentLabel === 'Deposit' ? 'Deposit' : 'Down Payment';
+    const insuranceTag =
+      a.insurance.kind === 'cmhc'
+        ? ` | CMHC: ${money(a.insurance.premium)}`
+        : a.insurance.kind === 'lmi'
+          ? ` | LMI: ${money(a.insurance.premium)}`
+          : '';
     lines.push(
-      `Home Price: ${money(inp.homePrice)} | Down Payment: ${money(inp.downPayment)} (${downPct}%, ${ltv}% LTV)`
+      `Home Price: ${money(inp.homePrice)} | ${downHeading}: ${money(inp.downPayment)} (${downPct}%, ${ltv}% ${region.ltvLabel})${insuranceTag}`
     );
   } else {
     lines.push(`Current Balance: ${money(inp.currentBalance)}`);

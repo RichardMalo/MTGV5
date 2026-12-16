@@ -6,27 +6,105 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <title>True Mortgage Math — Atelier Mortgage Calculator</title>
+    <title>True Mortgage Math — Private Mortgage &amp; Prepayment Calculator</title>
     <meta
       name="description"
-      content="A bespoke, private mortgage calculator. Architectural precision, amortization schedules, prepayment privileges, and real calendar savings. 100% client-side."
+      content="Compare prepayment strategies, renewal shocks, offset accounts, and true lifetime interest across Canada, the US, UK, Australia, and New Zealand — 100% private in your browser."
     />
     <link rel="canonical" href="https://truemortgagemath.com/" />
+    <meta property="og:site_name" content="True Mortgage Math" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="True Mortgage Math — Atelier Mortgage Calculator" />
+    <meta property="og:title" content="True Mortgage Math — Private Mortgage &amp; Prepayment Calculator" />
     <meta
       property="og:description"
-      content="A bespoke, private mortgage calculator. Architectural precision, amortization schedules, prepayment privileges, and real calendar savings. 100% client-side."
+      content="Compare prepayment strategies, renewal shocks, offset accounts, and true lifetime interest — 100% private in your browser with zero tracking or server storage."
     />
     <meta property="og:url" content="https://truemortgagemath.com/" />
     <meta property="og:image" content="https://truemortgagemath.com/assets/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1024" />
+    <meta property="og:image:height" content="1024" />
+    <meta
+      property="og:image:alt"
+      content="True Mortgage Math — Private mortgage prepayment, renewal stress-test, and amortization calculator"
+    />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="True Mortgage Math — Atelier Mortgage Calculator" />
+    <meta name="twitter:title" content="True Mortgage Math — Private Mortgage &amp; Prepayment Calculator" />
     <meta
       name="twitter:description"
-      content="A bespoke, private mortgage calculator. Architectural precision, amortization schedules, prepayment privileges, and real calendar savings. 100% client-side."
+      content="Compare prepayment strategies, renewal shocks, and true lifetime interest — 100% private in your browser."
     />
     <meta name="twitter:image" content="https://truemortgagemath.com/assets/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="True Mortgage Math — Private mortgage prepayment, renewal stress-test, and amortization calculator"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "name": "True Mortgage Math",
+            "url": "https://truemortgagemath.com/",
+            "applicationCategory": "FinanceApplication",
+            "operatingSystem": "Any",
+            "description": "Compare mortgage prepayment strategies, renewal rate shocks, offset accounts, and true lifetime interest — 100% private in your browser.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "How do mortgage compounding rules differ by country?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Canadian fixed-rate mortgages compound semi-annually by law, converting the quoted nominal rate r to a periodic rate of (1 + r/2)^(2/m) - 1 for m payments per year. Mortgages in the US, UK, Australia, and New Zealand compound monthly (r/12 per month, or the effective-rate equivalent for bi-weekly and weekly schedules)."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do accelerated bi-weekly and weekly payments save interest?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Accelerated bi-weekly divides your standard monthly payment by 2 and pays it 26 times per year (equivalent to 13 monthly payments a year instead of 12). Accelerated weekly divides the monthly payment by 4 across 52 weeks. That extra monthly payment equivalent goes directly to principal every year, shaving years off amortization."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does renewal stress-testing work?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "When your fixed term is shorter than your full amortization (such as 2-, 3-, or 5-year fixed terms in Canada, the UK, and New Zealand, or 5/7/10-year US ARM locks), the Renewal Stress-Test projects your remaining balance at term end and recalculates payments over the remaining amortization under rate shocks, showing how today's prepayments shrink future renewal shocks."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do offset accounts reduce mortgage interest?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "In Australia and New Zealand, an offset account links liquid cash to your loan so interest each period is charged only on max(0, balance - offset). Your regular contractual payment stays unchanged, so every dollar of interest avoided automatically reduces principal faster while your cash remains accessible."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is my mortgage scenario saved on a server when I share a link?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. True Mortgage Math runs 100% client-side in your browser with zero accounts, cookies, analytics, or backend storage. Your inputs stay in local browser storage on your device, and Share links encode your scenario directly in the URL query string."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#090b10" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#ccced2" media="(prefers-color-scheme: light)" />
@@ -176,21 +254,33 @@
           </svg>
           <span class="btn-text" id="btn-pin-text">Pin to compare</span>
         </button>
-        <button id="btn-share" class="btn-header" type="button" title="Share mortgage plan link" aria-label="Share plan">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-            <polyline points="16 6 12 2 8 6" />
-            <line x1="12" y1="2" x2="12" y2="15" />
-          </svg>
-          <span class="btn-text">Share</span>
-        </button>
+        <div class="share-control" id="share-control">
+          <button
+            id="btn-share"
+            class="btn-header"
+            type="button"
+            title="Encodes your scenario in the link — nothing is saved on a server."
+            aria-label="Share plan"
+            aria-describedby="share-tooltip"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+              <polyline points="16 6 12 2 8 6" />
+              <line x1="12" y1="2" x2="12" y2="15" />
+            </svg>
+            <span class="btn-text">Share</span>
+          </button>
+          <span class="share-tooltip" id="share-tooltip" role="tooltip">
+            Encodes your scenario in the link — nothing is saved on a server.
+          </span>
+        </div>
         <div class="theme-control" id="theme-control">
           <button
             id="btn-theme"
-            class="btn-header icon-only"
+            class="btn-header btn-header-utility icon-only"
             type="button"
-            title="Select luminance tone (1–5)"
-            aria-label="Select luminance tone"
+            title="Appearance &amp; luminance (1–5)"
+            aria-label="Appearance and luminance menu"
             aria-haspopup="true"
             aria-expanded="false"
             aria-controls="theme-popover"
@@ -210,39 +300,11 @@
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
             </svg>
           </button>
-          <div class="theme-popover" id="theme-popover" role="region" aria-label="Luminance tone selector" hidden>
-            <div class="theme-popover-head">
-              <span class="theme-popover-eye">Luminance</span>
-              <span class="theme-popover-active" id="theme-popover-label">2 · Pietra</span>
-            </div>
-            <div class="theme-scale" id="theme-scale" role="radiogroup" aria-label="Light to dark scale (1 to 5)">
-              <span class="theme-scale-rail" aria-hidden="true"></span>
-              <button type="button" class="theme-dot" data-theme-opt="1" data-tone-name="Alabaster" role="radio" aria-checked="false" aria-label="Scale 1: Alabaster" title="1 · Alabaster">
-                <span class="theme-swatch swatch-tone-1" aria-hidden="true"></span>
-                <span class="theme-num">1</span>
-              </button>
-              <button type="button" class="theme-dot" data-theme-opt="2" data-tone-name="Pietra" role="radio" aria-checked="false" aria-label="Scale 2: Pietra" title="2 · Pietra">
-                <span class="theme-swatch swatch-tone-2" aria-hidden="true"></span>
-                <span class="theme-num">2</span>
-              </button>
-              <button type="button" class="theme-dot" data-theme-opt="3" data-tone-name="Argilla" role="radio" aria-checked="false" aria-label="Scale 3: Argilla" title="3 · Argilla">
-                <span class="theme-swatch swatch-tone-3" aria-hidden="true"></span>
-                <span class="theme-num">3</span>
-              </button>
-              <button type="button" class="theme-dot" data-theme-opt="4" data-tone-name="Graphite" role="radio" aria-checked="false" aria-label="Scale 4: Graphite" title="4 · Graphite">
-                <span class="theme-swatch swatch-tone-4" aria-hidden="true"></span>
-                <span class="theme-num">4</span>
-              </button>
-              <button type="button" class="theme-dot" data-theme-opt="5" data-tone-name="Obsidian" role="radio" aria-checked="false" aria-label="Scale 5: Obsidian" title="5 · Obsidian">
-                <span class="theme-swatch swatch-tone-5" aria-hidden="true"></span>
-                <span class="theme-num">5</span>
-              </button>
-            </div>
-          </div>
+          <div class="theme-popover" id="theme-popover" role="region" aria-label="Luminance tone selector" aria-hidden="true" hidden></div>
         </div>
         <button
           id="btn-layout-wide"
-          class="btn-header icon-only btn-layout-wide"
+          class="btn-header btn-header-utility icon-only btn-layout-wide"
           type="button"
           title="Switch to wide studio layout"
           aria-label="Switch to wide studio layout"
@@ -262,7 +324,7 @@
             <line x1="14" y1="12" x2="19" y2="12" />
           </svg>
         </button>
-        <button id="btn-print" class="btn-header icon-only" type="button" title="Print executive client statement" aria-label="Print statement">
+        <button id="btn-print" class="btn-header btn-header-utility icon-only" type="button" title="Print executive client statement" aria-label="Print statement">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="6 9 6 2 18 2 18 9" />
             <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
@@ -318,7 +380,7 @@
 
           <div class="field">
             <div class="field-header">
-              <label for="in-down">Down payment</label>
+              <label for="in-down"><span data-label="down">Down payment</span></label>
               <span class="ltv-tag" id="ltv-badge">—</span>
             </div>
             <div class="row-2">
@@ -374,7 +436,7 @@
           </div>
           <div class="field grow">
             <div class="field-header">
-              <label for="in-amort"><span data-show="purchase">Amortization</span><span data-show="existing">Years left</span></label>
+              <label for="in-amort"><span data-show="purchase" data-label="amort">Amortization</span><span data-show="existing">Years left</span></label>
             </div>
             <div class="input-wrap">
               <input id="in-amort" data-key="amortizationYears" type="number" inputmode="decimal" min="0.5" max="40" step="any" />
@@ -393,10 +455,12 @@
         </div>
 
         <div class="quick-pills term-pills" role="group" aria-label="Fixed term length">
-          <span class="quick-pill-label">Term</span>
-          <button type="button" class="micro-pill" data-term="2">2y</button>
-          <button type="button" class="micro-pill" data-term="3">3y</button>
+          <span class="quick-pill-label" data-label="term">Term</span>
+          <button type="button" class="micro-pill" data-term="2" data-show-country="CA,UK,AU,NZ">2y</button>
+          <button type="button" class="micro-pill" data-term="3" data-show-country="CA,UK,AU,NZ">3y</button>
           <button type="button" class="micro-pill" data-term="5">5y</button>
+          <button type="button" class="micro-pill" data-term="7" data-show-country="US" hidden>7y</button>
+          <button type="button" class="micro-pill" data-term="10" data-show-country="US" hidden>10y</button>
           <button type="button" class="micro-pill" data-term="0">Full</button>
         </div>
         <p class="hint" id="compounding-hint"></p>
@@ -553,7 +617,7 @@
                   <span class="menu-title">Other housing costs</span>
                   <span class="section-status-pill is-active" id="costs-status-pill" hidden>Active</span>
                 </span>
-                <span class="menu-sub">Tax, insurance &amp; fees · optional</span>
+                <span class="menu-sub" id="costs-section-sub">Tax, insurance, condo &amp; CMHC · optional</span>
               </span>
             </span>
             <span class="expand-pill" aria-hidden="true">
@@ -574,7 +638,7 @@
               </div>
             </div>
             <div class="field grow">
-              <label for="in-ins">Home insurance / year</label>
+              <label for="in-ins"><span data-label="ins">Home insurance</span> / year</label>
               <div class="input-wrap">
                 <span class="prefix" data-currency>$</span>
                 <input id="in-ins" data-key="homeInsuranceYearly" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
@@ -589,15 +653,28 @@
                 <input id="in-fees" data-key="feesMonthly" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
               </div>
             </div>
-            <div class="field grow" data-show-country="US" data-show="purchase">
+            <div class="field grow" data-show-country="US" data-show="purchase" hidden>
               <label for="in-pmi">PMI rate / year</label>
               <div class="input-wrap">
                 <input id="in-pmi" data-key="pmiRate" type="number" inputmode="decimal" min="0" max="5" step="0.05" />
                 <span class="suffix">%</span>
               </div>
             </div>
+            <div class="field grow" data-show-country="CA" data-show="purchase">
+              <label for="out-cmhc-field">Mortgage Default Insurance (CMHC)</label>
+              <div class="input-wrap is-readonly" title="Calculated automatically from statutory CMHC LTV tiers and added to your loan when down payment is under 20%">
+                <input id="out-cmhc-field" type="text" readonly value="0% · Not required" aria-label="Mortgage Default Insurance CMHC status" />
+              </div>
+            </div>
+            <div class="field grow" data-show-country="AU" data-show="purchase" hidden>
+              <label for="in-lmi">LMI rate (one-time)</label>
+              <div class="input-wrap" title="Lenders Mortgage Insurance — one-time premium added to your loan when deposit is under 20% (>80% LVR). Set to 0% if waived.">
+                <input id="in-lmi" data-key="lmiRate" type="number" inputmode="decimal" min="0" max="10" step="0.1" />
+                <span class="suffix">%</span>
+              </div>
+            </div>
           </div>
-          <p class="hint">Used only to estimate your total monthly housing cost.</p>
+          <p class="hint" id="costs-hint">Used only to estimate your total monthly housing cost (CMHC/LMI premiums are added to your loan when &lt;20% down).</p>
           </div>
         </details>
       </form>
@@ -606,6 +683,10 @@
       <section class="results">
         <!-- Dedicated concise live region so screen readers get calm summaries instead of table chatter -->
         <div id="sr-summary" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+        <p class="app-subtitle" id="app-hero-subtitle">
+          Compare prepayment strategies, renewal shocks, and true lifetime interest — 100% private in your browser.
+        </p>
 
         <!-- Pinned Plan A Context Bar (only visible when a scenario is pinned) -->
         <div class="pinned-bar" id="pinned-bar" hidden>
@@ -624,7 +705,7 @@
         <div class="card hero">
           <div class="hero-top">
             <div class="hero-label">YOUR MORTGAGE PAYMENT</div>
-            <label class="hero-toggle" for="toggle-payment-increase" title="TD Payment Increase / RBC Double-Up privilege">
+            <label class="hero-toggle" id="hero-toggle-label" for="toggle-payment-increase" title="TD Payment Increase / RBC Double-Up privilege">
               <span class="hero-toggle-text">Increase payment</span>
               <input type="checkbox" id="toggle-payment-increase" role="switch" aria-label="Increase payment up to double" />
               <span class="hero-toggle-track" aria-hidden="true">
@@ -661,7 +742,7 @@
             <div class="hero-range-hint">
               <span>Base: <strong id="hero-min-payment">—</strong></span>
               <span class="range-sep" aria-hidden="true">·</span>
-              <span>Max: <strong id="hero-max-payment">—</strong> <span class="badge-double">2× Double-Up</span></span>
+              <span>Max: <strong id="hero-max-payment">—</strong> <span class="badge-double" id="hero-double-badge">2× Double-Up</span></span>
             </div>
             <div class="hero-quick-chips">
               <button type="button" class="hero-chip" id="chip-base" title="Reset to calculated base payment">Base</button>
@@ -1152,18 +1233,130 @@
             </button>
           </div>
         </details>
-
-        <footer class="disclaimer">
-          <p>
-            Estimates only. Your lender's figures may differ slightly due to rounding, fees, and rate changes at renewal.
-            Everything runs in your browser — zero tracking or cloud storage.
-          </p>
-          <p class="disclaimer-legal">
-            True Mortgage Math is an independent educational calculator and is not a mortgage lender, broker, or affiliated with any financial institution.
-          </p>
-        </footer>
       </section>
     </main>
+
+    <!-- ================= HOW THE MATH WORKS & FAQ (Below the Fold) ================= -->
+    <section class="math-faq-section" id="math-faq-section" aria-labelledby="math-faq-heading">
+      <details class="card math-faq-card" id="math-faq-details">
+        <summary class="math-faq-summary">
+          <span class="math-faq-lead">
+            <span class="math-faq-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+              </svg>
+            </span>
+            <span class="math-faq-headline">
+              <h2 class="math-faq-title" id="math-faq-heading">How the Math Works &amp; FAQ</h2>
+              <span class="math-faq-sub">Compounding rules by country, accelerated payments, renewal stress-testing &amp; offset accounts</span>
+            </span>
+          </span>
+          <span class="expand-pill" aria-hidden="true">
+            <span class="expand-pill-open">Read guide</span>
+            <span class="expand-pill-close">Hide guide</span>
+            <svg class="expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </span>
+        </summary>
+
+        <div class="math-faq-body">
+          <div class="math-grid">
+            <article class="math-topic-card">
+              <div class="math-topic-eyebrow">01 · Regional Compounding</div>
+              <h3 class="math-topic-title">Compounding rules by country</h3>
+              <p class="math-topic-copy">
+                Not every 5.00% mortgage rate costs the same. We apply each country's statutory compounding convention automatically:
+              </p>
+              <ul class="math-topic-list">
+                <li><strong>Canada (Semi-Annual):</strong> Fixed rates compound twice a year by law. For <em>m</em> payments/year, the exact periodic rate is <code>(1 + r/2)^(2/m) − 1</code> (~5.06% effective annual rate on a 5% quoted rate).</li>
+                <li><strong>US, UK, Australia &amp; New Zealand (Monthly):</strong> Quoted rates compound monthly (<code>r/12</code> per month, or the effective-rate equivalent <code>(1 + r/12)^(12/m) − 1</code> for bi-weekly and weekly schedules — ~5.12% EAR on 5%).</li>
+              </ul>
+            </article>
+
+            <article class="math-topic-card">
+              <div class="math-topic-eyebrow">02 · Payment Rhythm</div>
+              <h3 class="math-topic-title">Accelerated vs. regular bi-weekly &amp; weekly</h3>
+              <p class="math-topic-copy">
+                Regular bi-weekly simply spreads 12 monthly payments across 26 dates — saving minimal timing interest.
+              </p>
+              <ul class="math-topic-list">
+                <li><strong>Accelerated bi-weekly:</strong> Pays <em>Monthly ÷ 2</em> every 2 weeks (26 times/year = <strong>13 full monthly payments/year</strong>).</li>
+                <li><strong>Accelerated weekly:</strong> Pays <em>Monthly ÷ 4</em> across 52 weeks (also 13 monthly payments/year).</li>
+                <li>That extra "13th payment" goes 100% straight to principal, often cutting 3–5 years off a 25–30 year loan.</li>
+              </ul>
+            </article>
+
+            <article class="math-topic-card">
+              <div class="math-topic-eyebrow">03 · Rate-Reset Protection</div>
+              <h3 class="math-topic-title">Renewal stress-testing &amp; fixed terms</h3>
+              <p class="math-topic-copy">
+                In Canada, the UK, and New Zealand, most borrowers lock in 2-, 3-, or 5-year fixed terms while amortizing over 25–30 years. US borrowers typically choose 30-year full-term fixed loans (hiding renewal shocks unless a 5y, 7y, or 10y ARM lock is selected).
+              </p>
+              <ul class="math-topic-list">
+                <li><strong>Rate shock projection:</strong> Simulates your exact remaining balance at term end and re-amortizes it over the remaining years at your shocked rate.</li>
+                <li><strong>Prepayment Renewal Cushion:</strong> Quantifies how much today's extra payments shrink your renewal balance and lower future monthly payments.</li>
+              </ul>
+            </article>
+
+            <article class="math-topic-card">
+              <div class="math-topic-eyebrow">04 · Liquidity + Interest Savings</div>
+              <h3 class="math-topic-title">Offset accounts &amp; high-LTV insurance</h3>
+              <ul class="math-topic-list">
+                <li><strong>Offset accounts (Australia &amp; New Zealand):</strong> Each period, interest is charged only on <code>max(0, balance − offset)</code>. Your regular payment stays unchanged, redirecting every dollar of saved interest into principal while your cash stays accessible.</li>
+                <li><strong>Canada (CMHC):</strong> Mandatory Mortgage Default Insurance with &lt;20% down on homes under $1.5M (2.80%–4.00% tiers, +0.20% over 25 yrs), capitalized into the loan.</li>
+                <li><strong>United States (PMI):</strong> Monthly fee under 20% down; requestable for removal at 80% LTV and auto-cancelled at 78% LTV on the original schedule under federal HPA rules.</li>
+                <li><strong>Australia (LMI) &amp; New Zealand (LEM):</strong> Above 80% LVR, Australian lenders typically capitalize a one-time Lenders Mortgage Insurance premium (editable or set to 0% if waived), while NZ lenders typically add a Low Equity Margin to the rate.</li>
+              </ul>
+            </article>
+          </div>
+
+          <div class="faq-block">
+            <h3 class="faq-heading">Frequently Asked Questions</h3>
+            <div class="faq-list">
+              <details class="faq-item">
+                <summary class="faq-question">How accurate are these numbers compared to my lender?</summary>
+                <p class="faq-answer">
+                  Every schedule is computed period-by-period with cent-level rounding, true calendar dates, and regional compounding rules. Minor differences with a lender statement typically come from odd-days closing interest, mid-period rate adjustments, or lender-specific rounding conventions.
+                </p>
+              </details>
+
+              <details class="faq-item">
+                <summary class="faq-question">How does beginning vs. end of month/year timing affect extra payments?</summary>
+                <p class="faq-answer">
+                  Applying an extra monthly payment at the beginning of each month (or a yearly lump sum at the start of each loan year) reduces principal before that period's interest accrues — compounding slightly larger savings over decades than applying it at period end.
+                </p>
+              </details>
+
+              <details class="faq-item">
+                <summary class="faq-question">What does "guaranteed tax-free return" mean when prepaying?</summary>
+                <p class="faq-answer">
+                  Every extra dollar paid toward principal permanently avoids future interest at your loan's effective annual rate (EAR). Because avoided interest isn't taxed like bond or GIC/CD yields, we also show the equivalent pre-tax investment return needed across typical 35%–47% marginal brackets to match it risk-free.
+                </p>
+              </details>
+
+              <details class="faq-item">
+                <summary class="faq-question">Is my data saved on a server? How do Share links work?</summary>
+                <p class="faq-answer">
+                  Never. Everything runs 100% locally in your browser with zero accounts, cookies, trackers, or backend servers. Your numbers are saved only to your device's browser storage, and clicking <strong>Share</strong> encodes your scenario parameters directly into the URL — nothing is uploaded or stored on any server.
+                </p>
+              </details>
+            </div>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <footer class="disclaimer">
+      <p>
+        Estimates only. Your lender's figures may differ slightly due to rounding, fees, and rate changes at renewal.
+        Everything runs in your browser — zero tracking or cloud storage.
+      </p>
+      <p class="disclaimer-legal">
+        True Mortgage Math is an independent educational calculator and is not a mortgage lender, broker, or affiliated with any financial institution.
+      </p>
+    </footer>
 
     <!-- Floating Toast Notification -->
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

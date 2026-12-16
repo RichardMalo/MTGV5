@@ -19,7 +19,14 @@ import {
   mtgSerializeUrlInputs,
   simulateScheduleSummary
 } from './core/mortgage.js';
-import { MTG_DEFAULT_INPUTS, MTG_FREQUENCIES, MTG_REGIONS, mtgDefaultStartDate, detectCountry } from './core/regions.js';
+import {
+  MTG_CMHC_MAX_PRICE,
+  MTG_DEFAULT_INPUTS,
+  MTG_FREQUENCIES,
+  MTG_REGIONS,
+  mtgDefaultStartDate,
+  detectCountry
+} from './core/regions.js';
 import {
   mtgBuildCsvFilename,
   mtgBuildExecutiveSummary,
@@ -221,6 +228,10 @@ let mtgLumpTimingButtons: HTMLButtonElement[] | null = null;
 let mtgCurrencyEls: HTMLElement[] | null = null;
 let mtgTaxLabelEls: HTMLElement[] | null = null;
 let mtgFeesLabelEls: HTMLElement[] | null = null;
+let mtgDownLabelEls: HTMLElement[] | null = null;
+let mtgAmortLabelEls: HTMLElement[] | null = null;
+let mtgTermLabelEls: HTMLElement[] | null = null;
+let mtgInsLabelEls: HTMLElement[] | null = null;
 let mtgScheduleSwitchBtns: HTMLButtonElement[] | null = null;
 
 const getDownPctPills = () =>
@@ -249,6 +260,14 @@ const getTaxLabelEls = () =>
   (mtgTaxLabelEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-label="tax"]')));
 const getFeesLabelEls = () =>
   (mtgFeesLabelEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-label="fees"]')));
+const getDownLabelEls = () =>
+  (mtgDownLabelEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-label="down"]')));
+const getAmortLabelEls = () =>
+  (mtgAmortLabelEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-label="amort"]')));
+const getTermLabelEls = () =>
+  (mtgTermLabelEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-label="term"]')));
+const getInsLabelEls = () =>
+  (mtgInsLabelEls ??= Array.from(document.querySelectorAll<HTMLElement>('[data-label="ins"]')));
 const getScheduleSwitchBtns = () =>
   (mtgScheduleSwitchBtns ??= Array.from(document.querySelectorAll<HTMLButtonElement>('.schedule-switch-btn')));
 
@@ -370,6 +389,9 @@ const mtgGetActiveThemeLevel = (): MtgThemeLevel => {
   return mtgGetSystemDefaultThemeLevel();
 };
 
+const MTG_THEME_LEVELS: readonly MtgThemeLevel[] = [1, 2, 3, 4, 5];
+let mtgThemePopoverHydrated = false;
+
 const mtgSetThemePopoverLabel = (level: MtgThemeLevel) => {
   const labelEl = mtgEl('theme-popover-label');
   if (labelEl) {
@@ -379,6 +401,11 @@ const mtgSetThemePopoverLabel = (level: MtgThemeLevel) => {
 
 const mtgSyncThemePickerUI = () => {
   const active = mtgGetActiveThemeLevel();
+  const trigger = mtgEl('btn-theme');
+  if (trigger) {
+    trigger.title = `Appearance & luminance (${active} · ${MTG_THEME_SCALE_META[active].name})`;
+  }
+  if (!mtgThemePopoverHydrated) return;
   mtgSetThemePopoverLabel(active);
   document.querySelectorAll<HTMLButtonElement>('.theme-dot[data-theme-opt]').forEach((btn) => {
     const opt = Number(btn.dataset.themeOpt) as MtgThemeLevel;
@@ -386,6 +413,69 @@ const mtgSyncThemePickerUI = () => {
     btn.classList.toggle('active', isActive);
     btn.setAttribute('aria-checked', String(isActive));
     btn.tabIndex = isActive ? 0 : -1;
+  });
+};
+
+const mtgEnsureThemePopoverDOM = () => {
+  if (mtgThemePopoverHydrated) return;
+  const popover = mtgEl('theme-popover');
+  if (!popover) return;
+  const active = mtgGetActiveThemeLevel();
+  const dotsHtml = MTG_THEME_LEVELS.map((lvl) => {
+    const name = MTG_THEME_SCALE_META[lvl].name;
+    return `<button type="button" class="theme-dot" data-theme-opt="${lvl}" data-tone-name="${name}" role="radio" aria-checked="false" aria-label="Scale ${lvl}: ${name}" title="${lvl} · ${name}">
+      <span class="theme-swatch swatch-tone-${lvl}" aria-hidden="true"></span>
+      <span class="theme-num">${lvl}</span>
+    </button>`;
+  }).join('');
+  popover.innerHTML = `<div class="theme-popover-head">
+      <span class="theme-popover-eye">Luminance</span>
+      <span class="theme-popover-active" id="theme-popover-label">${active} · ${MTG_THEME_SCALE_META[active].name}</span>
+    </div>
+    <div class="theme-scale" id="theme-scale" role="radiogroup" aria-label="Light to dark scale (1 to 5)">
+      <span class="theme-scale-rail" aria-hidden="true"></span>
+      ${dotsHtml}
+    </div>`;
+  mtgThemePopoverHydrated = true;
+
+  const scale = mtgEl('theme-scale');
+  if (!scale) return;
+
+  const dots = Array.from(scale.querySelectorAll<HTMLButtonElement>('.theme-dot[data-theme-opt]'));
+  dots.forEach((dot) => {
+    const lvl = Number(dot.dataset.themeOpt) as MtgThemeLevel;
+    dot.addEventListener('click', () => {
+      mtgApplyThemeLevel(lvl, true);
+    });
+    dot.addEventListener('mouseenter', () => mtgSetThemePopoverLabel(lvl));
+    dot.addEventListener('focus', () => mtgSetThemePopoverLabel(lvl));
+  });
+
+  scale.addEventListener('mouseleave', () => mtgSetThemePopoverLabel(mtgGetActiveThemeLevel()));
+
+  scale.addEventListener('keydown', (e) => {
+    const cur = mtgGetActiveThemeLevel();
+    let next: MtgThemeLevel | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+      next = (cur === 5 ? 1 : cur + 1) as MtgThemeLevel;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+      next = (cur === 1 ? 5 : cur - 1) as MtgThemeLevel;
+    } else if (e.key === 'Home') {
+      next = 1;
+    } else if (e.key === 'End') {
+      next = 5;
+    } else if (e.key >= '1' && e.key <= '5') {
+      next = Number(e.key) as MtgThemeLevel;
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      mtgSetThemePopoverOpen(false, { returnFocus: true });
+      return;
+    }
+    if (next !== null) {
+      e.preventDefault();
+      mtgApplyThemeLevel(next, true);
+      scale.querySelector<HTMLButtonElement>(`.theme-dot[data-theme-opt="${next}"]`)?.focus();
+    }
   });
 };
 
@@ -422,7 +512,11 @@ const mtgSetThemePopoverOpen = (open: boolean, options?: { focusActive?: boolean
   const popover = mtgEl('theme-popover');
   const trigger = mtgEl('btn-theme');
   if (!popover || !trigger) return;
+  if (open) {
+    mtgEnsureThemePopoverDOM();
+  }
   popover.hidden = !open;
+  popover.setAttribute('aria-hidden', String(!open));
   trigger.setAttribute('aria-expanded', String(open));
   if (open) {
     mtgSetSuitePopoverOpen(false);
@@ -607,8 +701,7 @@ const mtgBindThemePopover = () => {
   const control = mtgEl('theme-control');
   const trigger = mtgEl('btn-theme');
   const popover = mtgEl('theme-popover');
-  const scale = mtgEl('theme-scale');
-  if (!control || !trigger || !popover || !scale) return;
+  if (!control || !trigger || !popover) return;
 
   trigger.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -621,43 +714,6 @@ const mtgBindThemePopover = () => {
         e.preventDefault();
         mtgSetThemePopoverOpen(true, { focusActive: true });
       }
-    }
-  });
-
-  const dots = Array.from(scale.querySelectorAll<HTMLButtonElement>('.theme-dot[data-theme-opt]'));
-  dots.forEach((dot) => {
-    const lvl = Number(dot.dataset.themeOpt) as MtgThemeLevel;
-    dot.addEventListener('click', () => {
-      mtgApplyThemeLevel(lvl, true);
-    });
-    dot.addEventListener('mouseenter', () => mtgSetThemePopoverLabel(lvl));
-    dot.addEventListener('focus', () => mtgSetThemePopoverLabel(lvl));
-  });
-
-  scale.addEventListener('mouseleave', () => mtgSetThemePopoverLabel(mtgGetActiveThemeLevel()));
-
-  scale.addEventListener('keydown', (e) => {
-    const cur = mtgGetActiveThemeLevel();
-    let next: MtgThemeLevel | null = null;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
-      next = (cur === 5 ? 1 : cur + 1) as MtgThemeLevel;
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
-      next = (cur === 1 ? 5 : cur - 1) as MtgThemeLevel;
-    } else if (e.key === 'Home') {
-      next = 1;
-    } else if (e.key === 'End') {
-      next = 5;
-    } else if (e.key >= '1' && e.key <= '5') {
-      next = Number(e.key) as MtgThemeLevel;
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      mtgSetThemePopoverOpen(false, { returnFocus: true });
-      return;
-    }
-    if (next !== null) {
-      e.preventDefault();
-      mtgApplyThemeLevel(next, true);
-      scale.querySelector<HTMLButtonElement>(`.theme-dot[data-theme-opt="${next}"]`)?.focus();
     }
   });
 
@@ -906,7 +962,8 @@ const syncCostsSectionOpen = () => {
     mtgState.propertyTaxYearly > 0 ||
     mtgState.homeInsuranceYearly > 0 ||
     mtgState.feesMonthly > 0 ||
-    (mtgState.country === 'US' && mtgState.mode === 'purchase' && mtgState.pmiRate !== MTG_DEFAULT_INPUTS.pmiRate);
+    (mtgState.country === 'US' && mtgState.mode === 'purchase' && mtgState.pmiRate !== MTG_DEFAULT_INPUTS.pmiRate) ||
+    (mtgState.country === 'AU' && mtgState.mode === 'purchase' && mtgState.lmiRate !== MTG_DEFAULT_INPUTS.lmiRate);
   if (hasCustomCosts) {
     const costsSection = mtgEl<HTMLDetailsElement>('costs-section');
     if (costsSection) costsSection.open = true;
@@ -956,10 +1013,45 @@ const syncVisibility = () => {
   for (const el of getCurrencyEls()) el.textContent = symbol;
   for (const el of getTaxLabelEls()) el.textContent = region.propertyTaxLabel;
   for (const el of getFeesLabelEls()) el.textContent = region.feesLabel;
+  for (const el of getDownLabelEls()) el.textContent = region.downPaymentLabel;
+  for (const el of getAmortLabelEls()) el.textContent = region.amortizationLabel;
+  for (const el of getTermLabelEls()) el.textContent = region.termLabel;
+  for (const el of getInsLabelEls()) el.textContent = region.homeInsuranceLabel;
+
+  const costsSub = mtgEl('costs-section-sub');
+  if (costsSub) costsSub.textContent = region.costsSubLabel;
+
+  const costsHint = mtgEl('costs-hint');
+  if (costsHint) {
+    if (mtgState.mode === 'purchase' && mtgState.country === 'CA') {
+      costsHint.textContent =
+        'Used to estimate monthly housing cost. CMHC default insurance is added to your loan automatically under 20% down.';
+    } else if (mtgState.mode === 'purchase' && mtgState.country === 'US') {
+      costsHint.textContent =
+        'Used to estimate monthly housing cost. PMI applies under 20% down and cancels automatically at 78% LTV.';
+    } else if (mtgState.mode === 'purchase' && mtgState.country === 'AU') {
+      costsHint.textContent =
+        'Used to estimate monthly housing cost. LMI is added to your loan under 20% deposit (set to 0% if waived).';
+    } else {
+      costsHint.textContent = 'Used only to estimate your total monthly housing cost.';
+    }
+  }
+
+  const isCA = mtgState.country === 'CA';
+  const heroToggleLabel = mtgEl('hero-toggle-label');
+  if (heroToggleLabel) {
+    heroToggleLabel.title = isCA
+      ? 'TD Payment Increase / RBC Double-Up privilege'
+      : 'Increase your regular payment up to 2× base';
+  }
+  const doubleBadge = mtgEl('hero-double-badge');
+  if (doubleBadge) doubleBadge.textContent = isCA ? '2× Double-Up' : '2× Max';
+  const chipDouble = mtgEl('chip-double');
+  if (chipDouble) chipDouble.textContent = isCA ? 'Double-Up (2×)' : 'Double (2×)';
 
   const hints: string[] = [];
-  if (region.compounding === 'semi-annual') {
-    hints.push('Canadian fixed rates compound semi-annually — applied automatically.');
+  if (region.compoundingNote) {
+    hints.push(region.compoundingNote);
   }
   if (mtgState.frequency.startsWith('accelerated')) {
     hints.push(
@@ -1348,7 +1440,7 @@ const renderRenewalCard = (a: Analysis, hasLoan: boolean) => {
   const money = (x: number, cents = false) => mtgFormatMoney(x, c, cents);
   const freqNoun = MTG_FREQUENCIES[a.inputs.frequency].noun;
 
-  mtgEl('renewal-title').textContent = `Year-${res.termYears} Renewal Stress-Test`;
+  mtgEl('renewal-title').textContent = `Year-${res.termYears} ${MTG_REGIONS[c].renewalTitleNoun} Stress-Test`;
   mtgEl('renewal-meta').textContent = res.paidOffBeforeRenewal
     ? `Retired before Year ${res.termYears}`
     : `${mtgFormatMonthYear(res.renewalDate, c)} · ${res.remainingAmortYears} yrs remaining`;
@@ -1988,22 +2080,38 @@ const mtgRender = (forceInputs = false) => {
   syncTermPills();
 
   // LTV / LVR Badge
+  const region = MTG_REGIONS[c];
   const ltvBadge = mtgEl('ltv-badge');
   if (ltvBadge) {
     if (inp.mode === 'purchase' && inp.homePrice > 0) {
       const ltv = ((inp.homePrice - inp.downPayment) / inp.homePrice) * 100;
-      const ratioLabel = c === 'AU' || c === 'NZ' ? 'LVR' : 'LTV';
+      const ratioLabel = region.ltvLabel;
       let status = c === 'AU' || c === 'NZ' ? 'Standard' : 'Conventional';
       if (ltv > 80 + 1e-7) {
         if (c === 'CA' && inp.downPayment + 0.5 < canadianMinimumDown(inp.homePrice)) status = 'Below Min Down';
         else if (a.insurance.kind === 'cmhc') status = 'Insured (CMHC)';
         else if (a.insurance.kind === 'pmi') status = 'PMI Required';
+        else if (a.insurance.kind === 'lmi') status = 'LMI Required';
         else if (c === 'NZ') status = 'Low Equity (LEM)';
         else status = c === 'AU' ? 'High LVR' : 'High LTV';
       }
       ltvBadge.textContent = `${ltv.toFixed(1)}% ${ratioLabel} · ${status}`;
     } else {
       ltvBadge.textContent = '';
+    }
+  }
+
+  // Live CMHC readout field in Other Housing Costs (Canada purchase mode)
+  const cmhcField = mtgEl<HTMLInputElement>('out-cmhc-field');
+  if (cmhcField && c === 'CA' && inp.mode === 'purchase') {
+    if (a.insurance.kind === 'cmhc' && a.insurance.premium > 0) {
+      cmhcField.value = `${(a.insurance.premiumRate * 100).toFixed(2)}% · +${money(a.insurance.premium)}`;
+    } else if (inp.homePrice >= MTG_CMHC_MAX_PRICE && inp.downPayment < inp.homePrice * 0.2) {
+      cmhcField.value = 'Min. 20% down ($1.5M+)';
+    } else if (inp.homePrice > 0 && inp.downPayment + 0.5 < canadianMinimumDown(inp.homePrice)) {
+      cmhcField.value = 'Below min. down';
+    } else {
+      cmhcField.value = '0% · Not required';
     }
   }
 
@@ -2092,14 +2200,17 @@ const mtgRender = (forceInputs = false) => {
     const metaParts: string[] = [];
     if (inp.mode === 'purchase') {
       const downPct = inp.homePrice > 0 ? ((inp.downPayment / inp.homePrice) * 100).toFixed(1) : '0';
-      metaParts.push(`Home price: ${money(inp.homePrice)}`, `Down payment: ${money(inp.downPayment)} (${downPct}%)`);
+      metaParts.push(
+        `Home price: ${money(inp.homePrice)}`,
+        `${region.downPaymentLabel}: ${money(inp.downPayment)} (${downPct}%)`
+      );
     } else {
       metaParts.push(`Balance: ${money(inp.currentBalance)}`);
     }
     metaParts.push(
-      `Rate: ${inp.annualRate}% (${MTG_REGIONS[c].compounding})`,
-      `Amortization: ${inp.amortizationYears} yrs`,
-      ...(inp.termYears > 0 ? [`Term: ${inp.termYears} yrs`] : []),
+      `Rate: ${inp.annualRate}% (${region.compounding})`,
+      `${region.amortizationLabel}: ${inp.amortizationYears} yrs`,
+      ...(inp.termYears > 0 ? [`${region.termLabel}: ${inp.termYears} yrs`] : []),
       `Frequency: ${MTG_FREQUENCIES[inp.frequency].label}`,
       `Start: ${inp.startDate}`
     );
@@ -2134,10 +2245,13 @@ const mtgRender = (forceInputs = false) => {
   if (loanSub) {
     if (inp.mode === 'purchase') {
       const baseLtv = inp.homePrice > 0 ? (((inp.homePrice - inp.downPayment) / inp.homePrice) * 100).toFixed(0) : '0';
-      const ratioTerm = c === 'AU' || c === 'NZ' ? 'LVR' : 'LTV';
-      const downNoun = c === 'NZ' ? 'deposit' : 'down';
-      const cmhcSuffix = a.insurance.kind === 'cmhc' ? ` + ${money(a.insurance.premium)} CMHC` : '';
-      loanSub.textContent = `${baseLtv}% ${ratioTerm} · ${money(inp.downPayment)} ${downNoun}${cmhcSuffix}`;
+      const insuranceSuffix =
+        a.insurance.kind === 'cmhc'
+          ? ` + ${money(a.insurance.premium)} CMHC`
+          : a.insurance.kind === 'lmi'
+            ? ` + ${money(a.insurance.premium)} LMI`
+            : '';
+      loanSub.textContent = `${baseLtv}% ${region.ltvLabel} · ${money(inp.downPayment)} ${region.downPaymentNoun}${insuranceSuffix}`;
     } else {
       loanSub.textContent = 'Existing balance';
     }
@@ -2278,9 +2392,9 @@ const mtgRender = (forceInputs = false) => {
   const costRows: Array<[string, number]> = [
     ['Mortgage payment', a.monthlyEquivalent],
     ['Extra monthly payment', inp.extraMonthly],
-    [MTG_REGIONS[c].propertyTaxLabel, inp.propertyTaxYearly / 12],
-    ['Home insurance', inp.homeInsuranceYearly / 12],
-    [MTG_REGIONS[c].feesLabel, inp.feesMonthly],
+    [region.propertyTaxLabel, inp.propertyTaxYearly / 12],
+    [region.homeInsuranceLabel, inp.homeInsuranceYearly / 12],
+    [region.feesLabel, inp.feesMonthly],
     ['PMI (until it cancels)', a.insurance.pmiMonthly]
   ];
   const hasCosts = hasLoan && costRows.slice(2).some(([, v]) => v > 0);
@@ -2403,7 +2517,8 @@ const mtgRender = (forceInputs = false) => {
       inp.propertyTaxYearly > 0 ||
       inp.homeInsuranceYearly > 0 ||
       inp.feesMonthly > 0 ||
-      (a.insurance.kind === 'pmi' && a.insurance.pmiMonthly > 0);
+      (a.insurance.kind === 'pmi' && a.insurance.pmiMonthly > 0) ||
+      ((a.insurance.kind === 'cmhc' || a.insurance.kind === 'lmi') && a.insurance.premium > 0);
     costsPill.hidden = !hasHousingCosts;
   }
 
@@ -2522,11 +2637,11 @@ const sharePlan = () => {
 const copyUrlFallback = (shareUrl: string) => {
   copyTextWithFallback(
     shareUrl,
-    () => mtgShowToast('Mortgage plan link copied to clipboard'),
+    () => mtgShowToast('Link copied — scenario encoded in link, nothing saved on a server'),
     () => {
       try {
         window.history.replaceState(null, '', shareUrl);
-        mtgShowToast('Plan link updated in address bar');
+        mtgShowToast('Scenario encoded in address bar — nothing saved on a server');
       } catch {
         mtgShowToast('Could not copy link to clipboard');
       }
@@ -3603,7 +3718,14 @@ const bind = () => {
 
   // Header & schedule actions
   mtgBindSuiteSwitcher();
-  mtgEl('btn-share')?.addEventListener('click', sharePlan);
+  const shareControl = mtgEl('share-control');
+  const shareBtn = mtgEl('btn-share');
+  shareBtn?.addEventListener('click', sharePlan);
+  shareBtn?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') shareControl?.classList.add('tooltip-dismissed');
+  });
+  shareBtn?.addEventListener('blur', () => shareControl?.classList.remove('tooltip-dismissed'));
+  shareControl?.addEventListener('mouseleave', () => shareControl.classList.remove('tooltip-dismissed'));
   mtgBindThemePopover();
   mtgEl('btn-layout-wide')?.addEventListener('click', () => {
     const nextWide = !mtgIsWideLayout();

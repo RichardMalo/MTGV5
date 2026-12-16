@@ -78,6 +78,8 @@ export interface MortgageInputs {
   feesMonthly: number;
   /** US private mortgage insurance, % of the loan per year. */
   pmiRate: number;
+  /** Australia lenders mortgage insurance (LMI), one-time % of the loan added when LVR > 80%. */
+  lmiRate: number;
 }
 
 export interface PaymentRow {
@@ -129,10 +131,10 @@ export interface MtgNote {
 }
 
 export interface MortgageInsurance {
-  kind: 'none' | 'cmhc' | 'pmi';
-  /** CMHC: one-time premium added to the loan. */
+  kind: 'none' | 'cmhc' | 'pmi' | 'lmi';
+  /** CMHC / LMI: one-time premium added to the loan. */
   premium: number;
-  /** CMHC premium rate (fraction). */
+  /** CMHC / LMI premium rate (fraction). */
   premiumRate: number;
   /** PMI: cost per month while active. */
   pmiMonthly: number;

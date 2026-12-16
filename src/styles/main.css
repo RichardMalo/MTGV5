@@ -820,6 +820,73 @@ body {
   gap: 6px;
 }
 
+.share-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.share-tooltip {
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  width: max-content;
+  max-width: min(268px, calc(100vw - 24px));
+  padding: 7px 11px;
+  border-radius: var(--mtg-radius-sm);
+  background: var(--mtg-card-elevated);
+  border: 1px solid var(--mtg-border-hover);
+  box-shadow: var(--mtg-shadow-md);
+  color: var(--mtg-text-secondary);
+  font-size: 0.73rem;
+  font-weight: 500;
+  line-height: 1.38;
+  text-align: left;
+  white-space: normal;
+  z-index: 58;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.16s ease;
+}
+
+.share-tooltip::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  right: 18px;
+  width: 8px;
+  height: 8px;
+  background: var(--mtg-card-elevated);
+  border-top: 1px solid var(--mtg-border-hover);
+  border-left: 1px solid var(--mtg-border-hover);
+  transform: rotate(45deg);
+}
+
+.share-control:not(.tooltip-dismissed):hover .share-tooltip,
+.share-control:not(.tooltip-dismissed):focus-within .share-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .share-control:hover .share-tooltip {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+.app-subtitle {
+  margin: -4px 0 -4px;
+  padding: 0 2px;
+  font-size: 0.83rem;
+  line-height: 1.4;
+  color: var(--mtg-muted);
+  letter-spacing: -0.005em;
+}
+
 /* 5-Scale Atelier Luminance Selector Popover */
 .theme-control {
   position: relative;
@@ -831,6 +898,11 @@ body {
   color: var(--mtg-text);
   border-color: var(--mtg-border-hover);
   background: var(--mtg-card-subtle);
+  box-shadow: var(--mtg-shadow-sm);
+}
+
+.theme-popover[hidden] {
+  display: none;
 }
 
 .theme-popover {
@@ -1038,6 +1110,26 @@ body {
   justify-content: center;
 }
 
+.btn-header.btn-header-utility {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--mtg-muted);
+}
+
+.btn-header.btn-header-utility:hover {
+  color: var(--mtg-text);
+  background: var(--mtg-card);
+  border-color: var(--mtg-border);
+  box-shadow: var(--mtg-shadow-sm);
+}
+
+.btn-header.btn-header-utility[aria-pressed='true'] {
+  color: var(--mtg-primary);
+  background: var(--mtg-card);
+  border-color: color-mix(in srgb, var(--mtg-primary) 35%, var(--mtg-border));
+}
+
 .icon-sun {
   display: block;
 }
@@ -1086,7 +1178,7 @@ html[data-theme='dark'] .icon-moon {
   width: 100%;
   max-width: 1140px;
   margin: 0 auto;
-  padding: 12px 24px 48px;
+  padding: 12px 24px 28px;
   display: grid;
   grid-template-columns: clamp(344px, 34vw, 396px) minmax(0, 1fr);
   gap: 24px;
@@ -1099,9 +1191,15 @@ html[data-theme='dark'] .icon-moon {
   body {
     overflow-x: hidden;
   }
+  .math-faq-section {
+    padding: 0 12px 14px;
+  }
+  .disclaimer {
+    padding: 6px 12px 32px;
+  }
   .layout {
     grid-template-columns: 1fr;
-    padding: 8px 12px 36px;
+    padding: 8px 12px 20px;
     gap: 16px;
   }
   input:not(.hero-payment-input),
@@ -1319,6 +1417,20 @@ html[data-theme='dark'] .input-bubble,
 .input-wrap.pct {
   width: 96px;
   flex: none;
+}
+
+.input-wrap.is-readonly {
+  background: var(--mtg-card-subtle);
+  border-style: dashed;
+  border-color: var(--mtg-border);
+}
+
+.input-wrap.is-readonly input {
+  color: var(--mtg-text-secondary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: default;
+  text-overflow: ellipsis;
 }
 
 .prefix,
@@ -4026,11 +4138,289 @@ td.col-balance {
   background: var(--mtg-input);
 }
 
+/* =========================================================================
+   Below-the-Fold Editorial Guide ("How the Math Works" & FAQ)
+   ========================================================================= */
+
+.math-faq-section {
+  width: 100%;
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 0 24px 16px;
+}
+
+.math-faq-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.math-faq-card[open] {
+  border-color: var(--mtg-border-hover);
+}
+
+.math-faq-summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  user-select: none;
+  transition: background-color 0.16s ease;
+}
+
+.math-faq-summary::-webkit-details-marker {
+  display: none;
+}
+
+.math-faq-summary:hover {
+  background: var(--mtg-card-subtle);
+}
+
+.math-faq-summary:focus-visible {
+  outline: 2px solid var(--mtg-border-focus);
+  outline-offset: -2px;
+  border-radius: var(--mtg-radius-lg);
+}
+
+.math-faq-lead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.math-faq-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--mtg-radius-sm);
+  display: grid;
+  place-items: center;
+  color: var(--mtg-primary);
+  background: var(--mtg-primary-soft);
+  border: 1px solid color-mix(in srgb, var(--mtg-primary) 24%, var(--mtg-border));
+}
+
+.math-faq-headline {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.math-faq-title {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--mtg-text);
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+.math-faq-sub {
+  font-size: 0.78rem;
+  color: var(--mtg-muted);
+  line-height: 1.35;
+}
+
+.math-faq-card[open] .expand-pill-open {
+  display: none;
+}
+
+.math-faq-card[open] .expand-pill-close {
+  display: inline;
+}
+
+.math-faq-card[open] .expand-pill-chevron {
+  transform: rotate(180deg);
+}
+
+.math-faq-body {
+  padding: 20px;
+  border-top: 1px solid var(--mtg-border-subtle);
+  background: var(--mtg-card-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.math-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.math-topic-card {
+  padding: 16px 18px;
+  border-radius: var(--mtg-radius-md);
+  background: var(--mtg-card);
+  border: 1px solid var(--mtg-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.math-topic-eyebrow {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--mtg-primary);
+}
+
+.math-topic-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--mtg-text);
+  letter-spacing: -0.01em;
+}
+
+.math-topic-copy {
+  margin: 0;
+  font-size: 0.81rem;
+  line-height: 1.5;
+  color: var(--mtg-text-secondary);
+}
+
+.math-topic-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.8rem;
+  line-height: 1.48;
+  color: var(--mtg-text-secondary);
+}
+
+.math-topic-list strong {
+  color: var(--mtg-text);
+}
+
+.math-topic-list code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.76rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--mtg-input);
+  border: 1px solid var(--mtg-border-subtle);
+  color: var(--mtg-text);
+}
+
+.faq-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.faq-heading {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mtg-muted);
+}
+
+.faq-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.faq-item {
+  border-radius: var(--mtg-radius-md);
+  background: var(--mtg-card);
+  border: 1px solid var(--mtg-border);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.faq-item[open] {
+  border-color: var(--mtg-border-hover);
+}
+
+.faq-question {
+  list-style: none;
+  cursor: pointer;
+  padding: 12px 14px;
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--mtg-text);
+  line-height: 1.38;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  user-select: none;
+}
+
+.faq-question::-webkit-details-marker {
+  display: none;
+}
+
+.faq-question::after {
+  content: '+';
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--mtg-muted);
+  background: var(--mtg-input);
+  border: 1px solid var(--mtg-border-subtle);
+  transition: transform 0.16s ease, color 0.16s ease;
+}
+
+.faq-item[open] .faq-question::after {
+  content: '−';
+  color: var(--mtg-primary);
+}
+
+.faq-question:hover {
+  background: var(--mtg-card-subtle);
+}
+
+.faq-question:focus-visible {
+  outline: 2px solid var(--mtg-border-focus);
+  outline-offset: -2px;
+}
+
+.faq-answer {
+  margin: 0;
+  padding: 0 14px 13px;
+  font-size: 0.8rem;
+  line-height: 1.52;
+  color: var(--mtg-text-secondary);
+}
+
+.faq-answer strong {
+  color: var(--mtg-text);
+}
+
+@media screen and (max-width: 760px) {
+  .math-grid,
+  .faq-list {
+    grid-template-columns: 1fr;
+  }
+}
+
 .disclaimer {
+  width: 100%;
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 6px 24px 40px;
   font-size: 0.78rem;
   color: var(--mtg-muted);
   text-align: center;
-  margin: 4px 0 0;
   line-height: 1.45;
 }
 
@@ -4167,9 +4557,31 @@ select:focus-visible {
   .brand-tag {
     font-size: 0.6rem;
   }
+  .app-subtitle {
+    margin: 0;
+    font-size: 0.78rem;
+  }
   .layout {
-    padding: 8px 10px 32px;
+    padding: 8px 10px 18px;
     gap: 14px;
+  }
+  .math-faq-section {
+    padding: 0 10px 12px;
+  }
+  .math-faq-summary {
+    padding: 13px 14px;
+    flex-wrap: wrap;
+  }
+  .math-faq-body {
+    padding: 14px;
+    gap: 14px;
+  }
+  .math-grid,
+  .faq-list {
+    grid-template-columns: 1fr;
+  }
+  .disclaimer {
+    padding: 6px 10px 28px;
   }
   .card {
     padding: 16px 10px;
@@ -4613,6 +5025,9 @@ select:focus-visible {
   .note-action-btn,
   .starter-guide,
   .suite-popover,
+  .share-tooltip,
+  .math-faq-section,
+  .app-subtitle,
   .brand-chevron {
     display: none !important;
   }
@@ -5905,12 +6320,16 @@ html[data-layout='wide'] .btn-layout-wide {
   }
 
   .app-header,
-  .layout {
+  .layout,
+  .math-faq-section,
+  footer.disclaimer {
     transition: max-width 0.24s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   html[data-layout='wide'] .app-header,
-  html[data-layout='wide'] .layout {
+  html[data-layout='wide'] .layout,
+  html[data-layout='wide'] .math-faq-section,
+  html[data-layout='wide'] footer.disclaimer {
     max-width: min(1640px, calc(100vw - 40px));
   }
 
@@ -5934,6 +6353,11 @@ html[data-layout='wide'] .btn-layout-wide {
   }
 
   /* Architectural ordering for balanced widescreen editorial cadence */
+  html[data-layout='wide'] #app-hero-subtitle {
+    order: 0;
+    margin: -6px 0 -8px;
+  }
+
   html[data-layout='wide'] #pinned-bar {
     order: 1;
   }
@@ -6132,10 +6556,6 @@ html[data-layout='wide'] .btn-layout-wide {
 
   html[data-layout='wide'] #schedule-details {
     order: 11;
-  }
-
-  html[data-layout='wide'] footer.disclaimer {
-    order: 12;
   }
 }
 

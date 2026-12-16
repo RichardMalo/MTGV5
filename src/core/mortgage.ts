@@ -165,7 +165,8 @@ export const mtgSanitizeInputs = (raw: Partial<MortgageInputs>): MortgageInputs 
     propertyTaxYearly: mtgClamp(num(raw.propertyTaxYearly, 0), 0, 1e7),
     homeInsuranceYearly: mtgClamp(num(raw.homeInsuranceYearly, 0), 0, 1e7),
     feesMonthly: mtgClamp(num(raw.feesMonthly, 0), 0, 1e7),
-    pmiRate: mtgClamp(num(raw.pmiRate, d.pmiRate), 0, 5)
+    pmiRate: mtgClamp(num(raw.pmiRate, d.pmiRate), 0, 5),
+    lmiRate: mtgClamp(num(raw.lmiRate, d.lmiRate), 0, 10)
   };
 };
 
@@ -226,6 +227,7 @@ export const mtgParseUrlInputs = (search: string): Partial<MortgageInputs> | nul
   if (p.has('ins')) patch.homeInsuranceYearly = parseFloat(p.get('ins') || '');
   if (p.has('fees')) patch.feesMonthly = parseFloat(p.get('fees') || '');
   if (p.has('pmi')) patch.pmiRate = parseFloat(p.get('pmi') || '');
+  if (p.has('lmi')) patch.lmiRate = parseFloat(p.get('lmi') || '');
 
   return Object.keys(patch).length > 0 ? patch : null;
 };
@@ -283,6 +285,9 @@ export const mtgSerializeUrlInputs = (raw: Partial<MortgageInputs>): URLSearchPa
   if (inp.feesMonthly > 0) params.set('fees', String(inp.feesMonthly));
   if ((inp.country === 'US' && inp.mode === 'purchase') || inp.pmiRate !== MTG_DEFAULT_INPUTS.pmiRate) {
     params.set('pmi', String(inp.pmiRate));
+  }
+  if ((inp.country === 'AU' && inp.mode === 'purchase') || inp.lmiRate !== MTG_DEFAULT_INPUTS.lmiRate) {
+    params.set('lmi', String(inp.lmiRate));
   }
   return params;
 };
@@ -762,6 +767,8 @@ export const computeBasePayment = (
       if (rate !== null) {
         loanAmount = mtgRound2(base + mtgRound2(base * rate));
       }
+    } else if (region.insurance === 'lmi' && homePrice > 0 && base > 0 && ltv > 0.8 + 1e-9 && inputs.lmiRate > 0) {
+      loanAmount = mtgRound2(base + mtgRound2(base * (inputs.lmiRate / 100)));
     }
   } else {
     loanAmount = mtgRound2(inputs.currentBalance);
@@ -905,6 +912,22 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     if (region.insurance === 'pmi' && purchaseLtv > 0.8 + 1e-9 && inputs.pmiRate > 0) {
       insurance.kind = 'pmi';
       insurance.pmiMonthly = mtgRound2((loanAmount * inputs.pmiRate) / 100 / 12);
+    }
+
+    if (region.insurance === 'lmi' && homePrice > 0 && base > 0 && purchaseLtv > 0.8 + 1e-9 && inputs.lmiRate > 0) {
+      const lmiFraction = inputs.lmiRate / 100;
+      insurance.kind = 'lmi';
+      insurance.premiumRate = lmiFraction;
+      insurance.premium = mtgRound2(base * lmiFraction);
+      loanAmount = mtgRound2(base + insurance.premium);
+      notes.push({
+        level: 'info',
+        text: `With less than 20% deposit (${(purchaseLtv * 100).toFixed(
+          1
+        )}% LVR), Australian lenders typically charge Lenders Mortgage Insurance (LMI). An estimated ${money(
+          insurance.premium
+        )} (${inputs.lmiRate.toFixed(2)}%) has been added to your loan — adjust the LMI rate in Other housing costs or set to 0% if waived.`
+      });
     }
   } else {
     loanAmount = mtgRound2(inputs.currentBalance);
@@ -1060,6 +1083,18 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
             toastMessage: `Down payment set to 20% (${money(targetDown)}) — PMI eliminated`
           }
         });
+      } else if (insurance.kind === 'lmi' && insurance.premium > 0) {
+        notes.push({
+          level: 'info',
+          text: `LVR cliff: adding ${money(needed)} more deposit reaches 20% deposit (80% LVR) and eliminates ${money(
+            insurance.premium
+          )} in LMI.`,
+          action: {
+            label: 'Apply 20% deposit',
+            patch: { downPayment: targetDown },
+            toastMessage: `Deposit set to 20% (${money(targetDown)}) — LMI eliminated`
+          }
+        });
       } else if (inputs.country === 'NZ') {
         notes.push({
           level: 'info',
@@ -1105,11 +1140,13 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
   }
 
   if (inputs.paymentIncreaseEnabled && paymentIncrease > 0) {
+    const privilegeLabel =
+      inputs.country === 'CA' ? 'TD Payment Increase / RBC Double-Up privilege' : 'regular payment increase privilege';
     notes.push({
       level: 'info',
       text: `Payment increase active: paying an extra ${money(paymentIncrease)} each payment (${money(
         paymentIncrease * plan.periodsPerYear
-      )}/year) directly toward principal (TD Payment Increase / RBC Double-Up privilege).`
+      )}/year) directly toward principal (${privilegeLabel}).`
     });
   }
 

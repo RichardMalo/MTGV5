@@ -994,4 +994,143 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
       expect(overflow, `mobile overflow at ${width}px with suite menu open`).toBeLessThanOrEqual(0);
     }
   });
+
+  test('Hero subtitle, tucked lazy theme icon menu, Share privacy tooltip, Open Graph tags, dynamic country localization, and collapsible Math & FAQ section', async ({
+    page
+  }) => {
+    await page.goto('/');
+
+    // 1. Clear 1-sentence hero subtitle directly below the header
+    const subtitle = page.locator('#app-hero-subtitle');
+    await expect(subtitle).toBeVisible();
+    await expect(subtitle).toContainText('100% private in your browser');
+
+    // 2. Theme switcher is tucked as a quiet utility icon button and lazily hydrated (no inline Luminance text in initial DOM)
+    await expect(page.locator('#btn-theme.btn-header-utility')).toBeVisible();
+    await expect(page.locator('#theme-popover')).toBeHidden();
+    expect(await page.locator('#theme-popover').innerHTML()).toBe('');
+    await page.click('#btn-theme');
+    await expect(page.locator('#theme-popover')).toBeVisible();
+    await expect(page.locator('#theme-scale [data-theme-opt]')).toHaveCount(5);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#theme-popover')).toBeHidden();
+
+    // 3. Open Graph, Twitter Card, and FAQPage JSON-LD metadata are complete
+    const metaAudit = await page.evaluate(() => ({
+      ogSiteName: document.querySelector('meta[property="og:site_name"]')?.getAttribute('content'),
+      ogTitle: document.querySelector('meta[property="og:title"]')?.getAttribute('content'),
+      ogDesc: document.querySelector('meta[property="og:description"]')?.getAttribute('content'),
+      ogImageWidth: document.querySelector('meta[property="og:image:width"]')?.getAttribute('content'),
+      ogImageAlt: document.querySelector('meta[property="og:image:alt"]')?.getAttribute('content'),
+      twitterCard: document.querySelector('meta[name="twitter:card"]')?.getAttribute('content'),
+      jsonLd: document.querySelector('script[type="application/ld+json"]')?.textContent || ''
+    }));
+    expect(metaAudit.ogSiteName).toBe('True Mortgage Math');
+    expect(metaAudit.ogTitle).toContain('True Mortgage Math');
+    expect(metaAudit.ogDesc).toContain('100% private');
+    expect(metaAudit.ogImageWidth).toBe('1024');
+    expect(metaAudit.ogImageAlt).toContain('True Mortgage Math');
+    expect(metaAudit.twitterCard).toBe('summary_large_image');
+    expect(metaAudit.jsonLd).toContain('"FAQPage"');
+
+    // 4. Share privacy tooltip reinforces client-side URL encoding
+    const shareBtn = page.locator('#btn-share');
+    const shareTooltip = page.locator('#share-tooltip');
+    await expect(shareBtn).toHaveAttribute('aria-describedby', 'share-tooltip');
+    await expect(shareTooltip).toContainText('Encodes your scenario in the link — nothing is saved on a server');
+    await shareBtn.hover();
+    await expect(shareTooltip).toHaveCSS('visibility', 'visible');
+
+    // 5. Dynamic country field localization & defaults
+    // Canada (default): Down payment, Amortization, Term (5y active), Renewal visible, Mortgage Default Insurance (CMHC)
+    await expect(page.locator('[data-label="down"]')).toHaveText('Down payment');
+    await expect(page.locator('[data-label="amort"]')).toHaveText('Amortization');
+    await expect(page.locator('[data-label="term"]')).toHaveText('Term');
+    await expect(page.locator('#renewal-card')).toBeVisible();
+    await page.click('#costs-section summary');
+    await expect(page.locator('#out-cmhc-field')).toBeVisible();
+    await expect(page.locator('#out-cmhc-field')).toHaveValue('0% · Not required');
+    await expect(page.locator('#in-pmi')).toBeHidden();
+    await expect(page.locator('#in-lmi')).toBeHidden();
+    await page.fill('#in-down-pct', '10');
+    await expect(page.locator('#out-cmhc-field')).toHaveValue(/3\.10%/);
+    await page.fill('#in-down-pct', '20');
+
+    // United States: Loan term (30y), Rate lock (5y/7y/10y/Full with Full active), Renewal hidden, Homeowners insurance, HOA fees, PMI visible
+    await page.selectOption('#in-country', 'US');
+    await expect(page.locator('[data-label="amort"]')).toHaveText('Loan term');
+    await expect(page.locator('[data-label="term"]')).toHaveText('Rate lock');
+    await expect(page.locator('[data-term="7"]')).toBeVisible();
+    await expect(page.locator('[data-term="10"]')).toBeVisible();
+    await expect(page.locator('[data-term="2"]')).toBeHidden();
+    await expect(page.locator('[data-term="0"]')).toHaveClass(/active/);
+    await expect(page.locator('#renewal-card')).toBeHidden();
+    await expect(page.locator('[data-label="ins"]')).toHaveText('Homeowners insurance');
+    await expect(page.locator('[data-label="fees"]')).toHaveText('HOA fees');
+    await expect(page.locator('#in-pmi')).toBeVisible();
+    await expect(page.locator('#out-cmhc-field')).toBeHidden();
+    await expect(page.locator('#in-lmi')).toBeHidden();
+    await page.click('[data-term="7"]');
+    await expect(page.locator('#renewal-card')).toBeVisible();
+    await expect(page.locator('#renewal-title')).toHaveText('Year-7 Rate-Reset Stress-Test');
+
+    // Australia: Deposit, Loan term (30y), Fixed period (Full active), Building insurance, Strata fees, LMI rate visible + LVR cliff nudge
+    await page.selectOption('#in-country', 'AU');
+    await expect(page.locator('[data-label="down"]')).toHaveText('Deposit');
+    await expect(page.locator('[data-label="term"]')).toHaveText('Fixed period');
+    await expect(page.locator('[data-label="ins"]')).toHaveText('Building insurance');
+    await expect(page.locator('[data-label="fees"]')).toHaveText('Strata fees');
+    await expect(page.locator('#renewal-card')).toBeHidden();
+    await expect(page.locator('#in-lmi')).toBeVisible();
+    await expect(page.locator('#in-lmi')).toHaveValue('2');
+    await expect(page.locator('#in-pmi')).toBeHidden();
+    await expect(page.locator('#out-cmhc-field')).toBeHidden();
+    await page.fill('#in-down-pct', '18');
+    await expect(page.locator('#ltv-badge')).toContainText('LMI Required');
+    await expect(page.locator('#out-loan-sub')).toContainText('LMI');
+    await expect(page.locator('#notes')).toContainText('Lenders Mortgage Insurance (LMI)');
+    await expect(page.locator('#notes')).toContainText('LVR cliff');
+
+    // United Kingdom: Deposit, Mortgage term (25y), Fixed deal (5y active), Remortgage Stress-Test, Council tax, Buildings insurance, no PMI/CMHC/LMI
+    await page.selectOption('#in-country', 'UK');
+    await expect(page.locator('[data-label="down"]')).toHaveText('Deposit');
+    await expect(page.locator('[data-label="amort"]')).toHaveText('Mortgage term');
+    await expect(page.locator('[data-label="term"]')).toHaveText('Fixed deal');
+    await expect(page.locator('#renewal-title')).toHaveText('Year-5 Remortgage Stress-Test');
+    await expect(page.locator('[data-label="ins"]')).toHaveText('Buildings insurance');
+    await expect(page.locator('#in-pmi')).toBeHidden();
+    await expect(page.locator('#out-cmhc-field')).toBeHidden();
+    await expect(page.locator('#in-lmi')).toBeHidden();
+
+    // 6. Collapsible "How the Math Works" & FAQ section below the calculator
+    const mathFaq = page.locator('#math-faq-details');
+    await expect(mathFaq).toBeVisible();
+    await expect(mathFaq).not.toHaveAttribute('open', '');
+    await page.click('#math-faq-details > summary');
+    await expect(mathFaq).toHaveAttribute('open', '');
+    await expect(mathFaq).toContainText('Compounding rules by country');
+    await expect(mathFaq).toContainText('Accelerated vs. regular bi-weekly & weekly');
+    await expect(mathFaq).toContainText('Renewal stress-testing & fixed terms');
+    await expect(mathFaq).toContainText('Offset accounts');
+
+    // Expand an inner FAQ item
+    const firstFaq = page.locator('.faq-item').first();
+    await firstFaq.locator('summary').click();
+    await expect(firstFaq).toHaveAttribute('open', '');
+
+    // Print mode hides Math & FAQ section cleanly
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('#math-faq-section')).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
+    await expect(page.locator('#math-faq-section')).toBeVisible();
+
+    // Zero horizontal overflow on 375px & 320px mobile with Math & FAQ expanded
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 812 });
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+      );
+      expect(overflow, `mobile overflow at ${width}px with Math & FAQ open`).toBeLessThanOrEqual(0);
+    }
+  });
 });

@@ -13,13 +13,30 @@ export interface Region {
   /** How lenders in this country compound the quoted rate. */
   compounding: Compounding;
   /** Mortgage insurance model applied in purchase mode. */
-  insurance: 'cmhc' | 'pmi' | 'none';
+  insurance: 'cmhc' | 'pmi' | 'lmi' | 'none';
   /** Natural default amortization length in years for this country. */
   defaultAmortizationYears: number;
   /** Natural default fixed-term length in years (0 = Full amortization). */
   defaultTermYears: number;
+  /** Localized purchase down payment / deposit label. */
+  downPaymentLabel: string;
+  /** Localized lowercase noun ("down" vs "deposit"). */
+  downPaymentNoun: string;
+  /** Localized loan-to-value acronym ("LTV" vs "LVR"). */
+  ltvLabel: 'LTV' | 'LVR';
+  /** Localized purchase amortization / loan term label. */
+  amortizationLabel: string;
+  /** Localized fixed-term / rate-lock selector label. */
+  termLabel: string;
+  /** Localized noun for renewal stress-test heading (e.g. "Renewal", "Rate-Reset", "Remortgage"). */
+  renewalTitleNoun: string;
   propertyTaxLabel: string;
+  homeInsuranceLabel: string;
   feesLabel: string;
+  /** Localized subtitle on the optional "Other housing costs" accordion. */
+  costsSubLabel: string;
+  /** Concise compounding & term convention hint shown below the term pills. */
+  compoundingNote: string;
   /** Whether offset mortgage accounts are commonly offered in this region (Australia & New Zealand). */
   supportsOffset?: boolean;
   /** Typical annual prepayment allowance (fraction of original principal) before penalties, if commonly capped. */
@@ -42,8 +59,17 @@ export const MTG_REGIONS: Record<Country, Region> = {
     insurance: 'cmhc',
     defaultAmortizationYears: 25,
     defaultTermYears: 5,
+    downPaymentLabel: 'Down payment',
+    downPaymentNoun: 'down',
+    ltvLabel: 'LTV',
+    amortizationLabel: 'Amortization',
+    termLabel: 'Term',
+    renewalTitleNoun: 'Renewal',
     propertyTaxLabel: 'Property tax',
+    homeInsuranceLabel: 'Home insurance',
     feesLabel: 'Condo fees',
+    costsSubLabel: 'Tax, insurance, condo & CMHC · optional',
+    compoundingNote: 'Canadian fixed rates compound semi-annually — applied automatically.',
     prepaymentCap: 0.2
   },
   US: {
@@ -54,8 +80,17 @@ export const MTG_REGIONS: Record<Country, Region> = {
     insurance: 'pmi',
     defaultAmortizationYears: 30,
     defaultTermYears: 0,
+    downPaymentLabel: 'Down payment',
+    downPaymentNoun: 'down',
+    ltvLabel: 'LTV',
+    amortizationLabel: 'Loan term',
+    termLabel: 'Rate lock',
+    renewalTitleNoun: 'Rate-Reset',
     propertyTaxLabel: 'Property tax',
-    feesLabel: 'HOA fees'
+    homeInsuranceLabel: 'Homeowners insurance',
+    feesLabel: 'HOA fees',
+    costsSubLabel: 'Tax, insurance, HOA & PMI · optional',
+    compoundingNote: 'US rates compound monthly — full-term fixed by default (pick 5y/7y/10y for ARM resets).'
   },
   UK: {
     name: 'United Kingdom',
@@ -66,8 +101,17 @@ export const MTG_REGIONS: Record<Country, Region> = {
     insurance: 'none',
     defaultAmortizationYears: 25,
     defaultTermYears: 5,
+    downPaymentLabel: 'Deposit',
+    downPaymentNoun: 'deposit',
+    ltvLabel: 'LTV',
+    amortizationLabel: 'Mortgage term',
+    termLabel: 'Fixed deal',
+    renewalTitleNoun: 'Remortgage',
     propertyTaxLabel: 'Council tax',
+    homeInsuranceLabel: 'Buildings insurance',
     feesLabel: 'Service charge',
+    costsSubLabel: 'Council tax, insurance & fees · optional',
+    compoundingNote: 'UK mortgages compound monthly with typical 2–5 year fixed deals.',
     prepaymentCap: 0.1,
     prepaymentCapIncludesIncrease: true
   },
@@ -76,11 +120,20 @@ export const MTG_REGIONS: Record<Country, Region> = {
     locale: 'en-AU',
     currency: 'AUD',
     compounding: 'monthly',
-    insurance: 'none',
+    insurance: 'lmi',
     defaultAmortizationYears: 30,
     defaultTermYears: 0,
+    downPaymentLabel: 'Deposit',
+    downPaymentNoun: 'deposit',
+    ltvLabel: 'LVR',
+    amortizationLabel: 'Loan term',
+    termLabel: 'Fixed period',
+    renewalTitleNoun: 'Renewal',
     propertyTaxLabel: 'Council rates',
+    homeInsuranceLabel: 'Building insurance',
     feesLabel: 'Strata fees',
+    costsSubLabel: 'Council rates, strata & LMI · optional',
+    compoundingNote: 'Australian mortgages compound monthly and support offset accounts.',
     supportsOffset: true
   },
   NZ: {
@@ -92,8 +145,17 @@ export const MTG_REGIONS: Record<Country, Region> = {
     insurance: 'none',
     defaultAmortizationYears: 30,
     defaultTermYears: 2,
+    downPaymentLabel: 'Deposit',
+    downPaymentNoun: 'deposit',
+    ltvLabel: 'LVR',
+    amortizationLabel: 'Loan term',
+    termLabel: 'Term',
+    renewalTitleNoun: 'Renewal',
     propertyTaxLabel: 'Council rates',
+    homeInsuranceLabel: 'Home insurance',
     feesLabel: 'Body corporate',
+    costsSubLabel: 'Council rates, insurance & fees · optional',
+    compoundingNote: 'New Zealand mortgages compound monthly with 1–5 year fixed terms and offset support.',
     supportsOffset: true,
     prepaymentCap: 0.05,
     prepaymentCapIncludesIncrease: true
@@ -349,5 +411,6 @@ export const MTG_DEFAULT_INPUTS: MortgageInputs = {
   propertyTaxYearly: 0,
   homeInsuranceYearly: 0,
   feesMonthly: 0,
-  pmiRate: 0.5
+  pmiRate: 0.5,
+  lmiRate: 2
 };

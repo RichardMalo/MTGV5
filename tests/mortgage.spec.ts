@@ -1313,4 +1313,58 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     const nzOverCap = analyzeMortgage({ ...nzBase.inputs, annualLumpSum: 40_000 }); // 5% of $640k = $32k
     expect(nzOverCap.notes.some((n) => n.level === 'warn' && n.text.includes('New Zealand lenders'))).toBe(true);
   });
+
+  it('models Australian Lenders Mortgage Insurance (LMI) >80% LVR, supports 0% waiver, LVR cliff nudge, URL round-trip, and localized labels', () => {
+    // At 20% deposit (80% LVR), no LMI is charged
+    const au80 = analyzeMortgage(
+      base({ country: 'AU', homePrice: 800_000, downPayment: 160_000, annualRate: 6, amortizationYears: 30, lmiRate: 2 })
+    );
+    expect(au80.insurance.kind).toBe('none');
+    expect(au80.insurance.premium).toBe(0);
+    expect(au80.loanAmount).toBe(640_000);
+
+    // At 18% deposit (82% LVR), 2% LMI is capitalized into the loan and triggers LVR cliff nudge
+    const au82 = analyzeMortgage(
+      base({ country: 'AU', homePrice: 800_000, downPayment: 144_000, annualRate: 6, amortizationYears: 30, lmiRate: 2 })
+    );
+    expect(au82.insurance.kind).toBe('lmi');
+    expect(au82.insurance.premiumRate).toBeCloseTo(0.02, 6);
+    expect(au82.insurance.premium).toBeCloseTo(656_000 * 0.02, 2);
+    expect(au82.loanAmount).toBeCloseTo(656_000 * 1.02, 2);
+    expect(computeBasePayment(au82.inputs).loanAmount).toBe(au82.loanAmount);
+    expect(au82.notes.some((n) => n.text.includes('Lenders Mortgage Insurance (LMI)'))).toBe(true);
+
+    const cliff = au82.notes.find((n) => n.text.includes('LVR cliff') && n.text.includes('LMI'));
+    expect(cliff?.action?.label).toBe('Apply 20% deposit');
+    expect(cliff?.action?.patch.downPayment).toBe(160_000);
+
+    // Executive brief uses Australian Deposit, LVR, and LMI terminology
+    const brief = mtgBuildExecutiveSummary(au82);
+    expect(brief).toContain('Deposit:');
+    expect(brief).toContain('82.0% LVR');
+    expect(brief).toContain('LMI:');
+
+    // Setting lmiRate to 0% models an LMI waiver cleanly
+    const auWaived = analyzeMortgage({ ...au82.inputs, lmiRate: 0 });
+    expect(auWaived.insurance.kind).toBe('none');
+    expect(auWaived.loanAmount).toBe(656_000);
+
+    // URL round-trip & sanitization clamping for lmiRate
+    const params = mtgSerializeUrlInputs({ ...au82.inputs, lmiRate: 2.4 });
+    expect(params.get('lmi')).toBe('2.4');
+    const hydrated = mtgSanitizeInputs(mtgParseUrlInputs(params.toString())!);
+    expect(hydrated.lmiRate).toBe(2.4);
+    expect(mtgSanitizeInputs({ lmiRate: 99 }).lmiRate).toBe(10);
+    expect(mtgSanitizeInputs({ lmiRate: -3 }).lmiRate).toBe(0);
+
+    // Non-CA payment increase note avoids Canada-specific bank brand names
+    const usStd = analyzeMortgage(base({ country: 'US', amortizationYears: 30 }));
+    const usInc = analyzeMortgage({
+      ...usStd.inputs,
+      paymentIncreaseEnabled: true,
+      customPayment: usStd.basePayment + 300
+    });
+    expect(usInc.notes.some((n) => n.text.includes('regular payment increase privilege'))).toBe(true);
+    expect(usInc.notes.some((n) => n.text.includes('TD Payment Increase'))).toBe(false);
+  });
 });
