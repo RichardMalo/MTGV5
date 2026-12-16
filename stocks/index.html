@@ -524,6 +524,15 @@
               <div class="stat-value" id="out-div-yield">—</div>
               <div class="stat-foot" id="out-portfolio-pe-sub">Earnings-weighted vs S&amp;P 500</div>
             </div>
+
+            <div class="card stat">
+              <div class="stat-label-row">
+                <span class="stat-label">Graham's Valuation</span>
+                <span class="stat-pe-slot" id="out-portfolio-graham-bubble"></span>
+              </div>
+              <div class="stat-value" id="out-graham-value">—</div>
+              <div class="stat-foot" id="out-portfolio-graham-sub">V = EPS × (8.5 + 2g) × 4.4 ÷ Y</div>
+            </div>
           </div>
         </div>
 
@@ -563,6 +572,50 @@
                 <span class="pe-swatch pe-swatch-low">Low</span>
                 <span class="pe-swatch pe-swatch-avg">Avg</span>
                 <span class="pe-swatch pe-swatch-high">High</span>
+              </div>
+
+              <div class="graham-yield-control" id="graham-yield-control">
+                <button
+                  type="button"
+                  class="graham-yield-pill"
+                  id="btn-graham-yield"
+                  aria-haspopup="true"
+                  aria-expanded="false"
+                  aria-controls="graham-yield-popover"
+                  title="Graham's Valuation AAA Corporate Bond Yield (Y) — click to inspect formula or customize Y"
+                >
+                  <span class="graham-yield-key">AAA (Y)</span>
+                  <strong class="graham-yield-val" id="out-aaa-yield-pill">5.99%</strong>
+                </button>
+                <div class="graham-yield-popover" id="graham-yield-popover" role="region" aria-label="Graham's Valuation bond yield settings" hidden>
+                  <div class="graham-pop-head">
+                    <span class="graham-pop-eye">Graham's Valuation</span>
+                    <span class="graham-pop-source" id="out-aaa-yield-source">Moody's AAA</span>
+                  </div>
+                  <div class="graham-pop-formula" aria-label="Benjamin Graham revised intrinsic value formula">
+                    V = EPS × (8.5 + 2g) × 4.4 ÷ Y
+                  </div>
+                  <form class="graham-pop-form" id="graham-yield-form" novalidate>
+                    <label class="graham-pop-label" for="in-aaa-yield">AAA Corporate Bond Yield (Y)</label>
+                    <div class="graham-pop-row">
+                      <div class="input-wrap compact-wrap grow">
+                        <input
+                          id="in-aaa-yield"
+                          type="text"
+                          inputmode="decimal"
+                          placeholder="5.99"
+                          aria-label="AAA corporate bond yield percent"
+                        />
+                        <span class="suffix">%</span>
+                      </div>
+                      <button type="submit" class="btn-accent-sm">Apply</button>
+                    </div>
+                    <div class="graham-pop-foot">
+                      <span class="graham-pop-hint" id="out-aaa-yield-hint">4.4% = 1962 baseline · click any row to tune g%</span>
+                      <button type="button" class="inline-text-btn" id="btn-aaa-yield-reset" hidden>Reset live</button>
+                    </div>
+                  </form>
+                </div>
               </div>
             </div>
 
@@ -607,6 +660,7 @@
                     <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="gainLossPct"><span>Return %</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
                     <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="price"><span>Price</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
                     <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="pe"><span>P/E Ratio</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
+                    <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="graham"><span>Graham's Valuation</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
                     <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="weight"><span>% Portfolio</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
                     <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="shares"><span>Quantity</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
                     <button type="button" class="mobile-sort-opt" role="menuitemradio" aria-checked="false" data-mobile-sort="avgCost"><span>Avg Cost</span><span class="mobile-sort-check" aria-hidden="true">✓</span></button>
@@ -632,10 +686,13 @@
                     <button type="button" class="sort-btn" data-sort="symbol">Name <span class="sort-arrow" aria-hidden="true"></span></button>
                   </th>
                   <th class="col-pe">
-                    <button type="button" class="sort-btn" data-sort="pe">P/E Ratio <span class="sort-arrow" aria-hidden="true"></span></button>
+                    <button type="button" class="sort-btn" data-sort="pe">P/E <span class="sort-arrow" aria-hidden="true"></span></button>
+                  </th>
+                  <th class="col-graham num">
+                    <button type="button" class="sort-btn" data-sort="graham">Graham's Valuation <span class="sort-arrow" aria-hidden="true"></span></button>
                   </th>
                   <th class="col-qty num">
-                    <button type="button" class="sort-btn" data-sort="shares">Quantity <span class="sort-arrow" aria-hidden="true"></span></button>
+                    <button type="button" class="sort-btn" data-sort="shares">Qty <span class="sort-arrow" aria-hidden="true"></span></button>
                   </th>
                   <th class="col-price num">
                     <button type="button" class="sort-btn" data-sort="price">Price <span class="sort-arrow" aria-hidden="true"></span></button>
@@ -653,7 +710,7 @@
                     <button type="button" class="sort-btn" data-sort="gainLoss">Gain/Loss <span class="sort-arrow" aria-hidden="true"></span></button>
                   </th>
                   <th class="col-weight num hide-sm">
-                    <button type="button" class="sort-btn" data-sort="weight">% Portfolio <span class="sort-arrow" aria-hidden="true"></span></button>
+                    <button type="button" class="sort-btn" data-sort="weight">Weight <span class="sort-arrow" aria-hidden="true"></span></button>
                   </th>
                 </tr>
               </thead>
@@ -753,6 +810,7 @@
                     <span class="selected-flag" id="selected-flag"></span>
                     <strong class="selected-symbol" id="selected-symbol">AAPL</strong>
                     <span class="selected-pe-slot" id="selected-pe-slot"></span>
+                    <span class="selected-graham-slot" id="selected-graham-slot"></span>
                   </div>
                   <div class="selected-name" id="selected-name">Apple Inc.</div>
                   <div class="selected-sector" id="selected-sector">Information Technology · Technology Hardware</div>
@@ -903,7 +961,7 @@
       <footer class="disclaimer">
         <p>
           For informational &amp; personal portfolio tracking only — no order execution or brokerage functionality.
-          Live quotes, fundamentals, and historical prices are retrieved from Yahoo Finance; industry P/E bubbles reflect rough GICS sector/sub-industry averages.
+          Live quotes, fundamentals, and historical prices are retrieved from Yahoo Finance; industry P/E bubbles reflect rough GICS sector/sub-industry averages, and Graham's Valuation uses Benjamin Graham's revised formula V = EPS × (8.5 + 2g) × 4.4 ÷ Y with Moody's AAA corporate bond yields.
           All holdings are stored 100% locally in your browser with zero accounts, tracking, or cloud storage.
         </p>
       </footer>

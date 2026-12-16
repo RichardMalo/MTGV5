@@ -41,11 +41,13 @@ import {
 } from './core/portfolio.js';
 import {
   STK_FX_SYMBOL_USDCAD,
+  fetchAaaBondYield,
   fetchLiveQuotes,
   fetchStockChart,
   fetchStockDetail,
   getApiBase,
   getLogoCandidates,
+  loadCachedAaaBondYield,
   loadCachedQuotes,
   loadCachedUsdCadRate,
   saveCachedQuotes,
@@ -59,6 +61,16 @@ import {
   searchLocalCatalog
 } from './core/catalog-search.js';
 import { evaluatePeBubble, getPeSpectrumPercent } from './core/pe-valuation.js';
+import {
+  STK_DEFAULT_AAA_BOND_YIELD,
+  STK_GRAHAM_CUSTOM_GROWTH_MAX,
+  STK_GRAHAM_CUSTOM_GROWTH_MIN,
+  STK_GRAHAM_YIELD_MAX,
+  STK_GRAHAM_YIELD_MIN,
+  clampAaaBondYield,
+  evaluateGrahamValuation,
+  getGrahamSpectrumPercent
+} from './core/graham-valuation.js';
 import {
   countryFlag,
   stkEscapeHtml,
@@ -102,6 +114,7 @@ interface SavedUiPrefs {
   expandedChartStyle?: ChartStyle;
   costEntryMode?: 'perShare' | 'total';
   displayCurrency?: DisplayCurrency;
+  customAaaYield?: number | null;
 }
 
 function loadUiPrefs(): SavedUiPrefs {
@@ -122,7 +135,8 @@ function saveUiPrefs(): void {
       expandedRange: stkState.expandedRange,
       expandedChartStyle: stkState.expandedChartStyle,
       costEntryMode: stkState.costEntryMode,
-      displayCurrency: stkState.displayCurrency
+      displayCurrency: stkState.displayCurrency,
+      customAaaYield: stkState.customAaaYield
     };
     localStorage.setItem(STK_PREFS_STORAGE_KEY, JSON.stringify(prefs));
   } catch {
@@ -144,9 +158,15 @@ interface AppState {
   sharePrivacy: SharePrivacyMode;
   holdings: PortfolioHolding[];
   quotes: Map<string, StockQuote>;
+  details: Map<string, StockDetail>;
   prevPrices: Map<string, number>;
   displayCurrency: DisplayCurrency;
   usdToCadRate: number;
+  liveAaaYield: number;
+  liveAaaYieldDate: string | null;
+  liveAaaYieldSource: string;
+  liveAaaYieldFetchedAt: number;
+  customAaaYield: number | null;
   sortBy: SortColumn;
   sortDir: SortDirection;
   filterQuery: string;
@@ -189,9 +209,15 @@ const stkState: AppState = {
   sharePrivacy: 'full',
   holdings: [],
   quotes: new Map(),
+  details: new Map(),
   prevPrices: new Map(),
   displayCurrency: 'USD',
   usdToCadRate: 1.4,
+  liveAaaYield: STK_DEFAULT_AAA_BOND_YIELD,
+  liveAaaYieldDate: null,
+  liveAaaYieldSource: 'default',
+  liveAaaYieldFetchedAt: 0,
+  customAaaYield: null,
   sortBy: 'marketValue',
   sortDir: 'desc',
   filterQuery: '',
@@ -238,6 +264,75 @@ function stkEl<T extends HTMLElement = HTMLElement>(id: string): T {
 
 function isDarkTheme(): boolean {
   return document.documentElement.getAttribute('data-theme') === 'dark';
+}
+
+function getEffectiveAaaYield(): number {
+  return clampAaaBondYield(stkState.customAaaYield ?? stkState.liveAaaYield);
+}
+
+let stkAaaYieldInFlight = false;
+
+async function refreshAaaBondYield(force = false): Promise<void> {
+  if (stkAaaYieldInFlight) return;
+  const ageMs = Date.now() - stkState.liveAaaYieldFetchedAt;
+  if (!force && stkState.liveAaaYieldFetchedAt > 0 && ageMs < 60 * 60_000) {
+    return;
+  }
+  stkAaaYieldInFlight = true;
+  try {
+    const res = await fetchAaaBondYield();
+    const changed =
+      Math.abs(res.yield - stkState.liveAaaYield) > 0.001 ||
+      res.source !== stkState.liveAaaYieldSource;
+    stkState.liveAaaYield = res.yield;
+    stkState.liveAaaYieldDate = res.date;
+    stkState.liveAaaYieldSource = res.source;
+    stkState.liveAaaYieldFetchedAt = res.fetchedAt || Date.now();
+    syncAaaYieldUI();
+    if (changed && stkState.customAaaYield === null) {
+      renderAll();
+    }
+  } catch {
+    // Keep cached or default Moody's AAA yield cleanly
+  } finally {
+    stkAaaYieldInFlight = false;
+  }
+}
+
+function syncAaaYieldUI(): void {
+  const effectiveY = getEffectiveAaaYield();
+  const isCustom = stkState.customAaaYield !== null;
+
+  const pillVal = document.getElementById('out-aaa-yield-pill');
+  if (pillVal) pillVal.textContent = `${effectiveY.toFixed(2)}%`;
+
+  const pillBtn = document.getElementById('btn-graham-yield');
+  if (pillBtn) pillBtn.classList.toggle('is-custom', isCustom);
+
+  const srcEl = document.getElementById('out-aaa-yield-source');
+  if (srcEl) {
+    if (isCustom) {
+      srcEl.textContent = 'Custom Y';
+    } else if (stkState.liveAaaYieldSource === 'fred-daaa') {
+      srcEl.textContent = stkState.liveAaaYieldDate
+        ? `FRED AAA · ${stkState.liveAaaYieldDate}`
+        : 'FRED Moody’s AAA';
+    } else if (stkState.liveAaaYieldSource === 'tv-us20y-spread') {
+      srcEl.textContent = 'Est. AAA (20Y+65bp)';
+    } else {
+      srcEl.textContent = "Moody's AAA";
+    }
+  }
+
+  const hintEl = document.getElementById('out-aaa-yield-hint');
+  if (hintEl) {
+    hintEl.textContent = isCustom
+      ? `Live Moody's AAA: ${stkState.liveAaaYield.toFixed(2)}% · 4.4% = 1962 baseline`
+      : '4.4% = 1962 baseline · click any row to tune g%';
+  }
+
+  const resetBtn = document.getElementById('btn-aaa-yield-reset');
+  if (resetBtn) resetBtn.hidden = !isCustom;
 }
 
 function stkShowToast(message: string): void {
@@ -1169,7 +1264,9 @@ function getShareableContext(): {
           sortBy: stkState.sortBy,
           sortDir: stkState.sortDir,
           displayCurrency: stkState.displayCurrency,
-          usdToCadRate: stkState.usdToCadRate
+          usdToCadRate: stkState.usdToCadRate,
+          aaaBondYield: getEffectiveAaaYield(),
+          details: stkState.details
         })
       : getCurrentSummary();
     return {
@@ -1198,7 +1295,9 @@ function getShareableContext(): {
       sortBy: stkState.sortBy,
       sortDir: stkState.sortDir,
       displayCurrency: stkState.displayCurrency,
-      usdToCadRate: stkState.usdToCadRate
+      usdToCadRate: stkState.usdToCadRate,
+      aaaBondYield: getEffectiveAaaYield(),
+      details: stkState.details
     });
     return {
       title: 'All Portfolio Tabs',
@@ -1227,7 +1326,9 @@ function getShareableContext(): {
           sortBy: stkState.sortBy,
           sortDir: stkState.sortDir,
           displayCurrency: targetTab.displayCurrency,
-          usdToCadRate: stkState.usdToCadRate
+          usdToCadRate: stkState.usdToCadRate,
+          aaaBondYield: getEffectiveAaaYield(),
+          details: stkState.details
         });
 
   return {
@@ -1434,6 +1535,8 @@ async function refreshPortfolioQuotes(manual = false, extraSymbols?: readonly st
 
   // Always fetch live USD/CAD FX rate alongside North American stock quotes
   symbols.add(STK_FX_SYMBOL_USDCAD);
+  // Keep live Moody's AAA corporate bond yield fresh for Graham's Valuation
+  void refreshAaaBondYield(manual);
 
   try {
     const res = await fetchLiveQuotes(Array.from(symbols));
@@ -1523,7 +1626,9 @@ function getCurrentSummary(): PortfolioSummary {
     sortBy: stkState.sortBy,
     sortDir: stkState.sortDir,
     displayCurrency: stkState.displayCurrency,
-    usdToCadRate: stkState.usdToCadRate
+    usdToCadRate: stkState.usdToCadRate,
+    aaaBondYield: getEffectiveAaaYield(),
+    details: stkState.details
   });
 }
 
@@ -1609,6 +1714,21 @@ function renderPortfolioScreen(flashPriceTicks = false): void {
       ? `${b.tierText} (S&P 500 avg ~${b.benchmarkPE.toFixed(0)}×)`
       : 'Earnings-weighted vs S&P 500';
 
+  // Portfolio Graham's Valuation Card
+  const grahamSlot = stkEl('out-portfolio-graham-bubble');
+  const gb = summary.grahamPortfolioBadge;
+  grahamSlot.innerHTML = `<span class="pe-bubble pe-bubble-sm" title="${stkEscapeHtml(gb.tooltip)}" style="background:${gb.bgColor};border-color:${gb.borderColor};color:${gb.textColor}">${stkEscapeHtml(gb.label)}</span>`;
+  const grahamValEl = stkEl('out-graham-value');
+  const grahamSubEl = stkEl('out-portfolio-graham-sub');
+  if (summary.grahamCoveredCount > 0 && summary.grahamTotalIntrinsicValue > 0) {
+    grahamValEl.textContent = stkFormatMoney(summary.grahamTotalIntrinsicValue, dispCur, 2);
+    grahamSubEl.textContent = `${summary.grahamUndervaluedCount} of ${summary.grahamCoveredCount} undervalued · vs ${stkFormatCompactMoney(summary.grahamCoveredMarketValue, dispCur)} mkt · Y ${summary.aaaBondYield.toFixed(2)}%`;
+  } else {
+    grahamValEl.textContent = '—';
+    grahamSubEl.textContent = `V = EPS × (8.5 + 2g) × 4.4 ÷ Y (${summary.aaaBondYield.toFixed(2)}%)`;
+  }
+  syncAaaYieldUI();
+
   // Sector Allocation Ribbon
   renderAllocationRibbon(summary);
 
@@ -1664,6 +1784,7 @@ const STK_MOBILE_SORT_LABELS: Record<SortColumn, string> = {
   gainLossPct: 'Return %',
   price: 'Price',
   pe: 'P/E Ratio',
+  graham: "Graham's Val",
   weight: '% Portfolio',
   shares: 'Quantity',
   avgCost: 'Avg Cost',
@@ -1733,7 +1854,16 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
 
   if (filtered.length === 0) {
     destroyExpandedChart();
-    tbody.innerHTML = `<tr class="empty-filter-row"><td colspan="9" style="text-align:center;padding:28px;color:var(--stk-muted);font-size:0.84rem;">No tracked holdings match your current filter.</td></tr>`;
+    tbody.innerHTML = `<tr class="empty-filter-row"><td colspan="10" style="text-align:center;padding:28px;color:var(--stk-muted);font-size:0.84rem;">No tracked holdings match your current filter.</td></tr>`;
+    return;
+  }
+
+  // Avoid interrupting the user while actively editing the Graham growth input inside an expanded drawer during background ticks
+  if (
+    flashPriceTicks &&
+    document.activeElement instanceof HTMLInputElement &&
+    tbody.contains(document.activeElement)
+  ) {
     return;
   }
 
@@ -1762,6 +1892,7 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
         : 'val-muted';
 
     const pe = row.peBubble;
+    const g = row.grahamValuation;
     const currency = row.nativeCurrency;
     const showCurBadge = summary.hasMixedCurrencies || currency !== summary.displayCurrency;
     const curBadgeHtml = showCurBadge
@@ -1771,6 +1902,14 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
       currency !== summary.displayCurrency
         ? `title="≈ ${stkFormatMoney(row.marketValueDisplay, summary.displayCurrency)} ${summary.displayCurrency}"`
         : '';
+
+    const grahamCellHtml =
+      g.intrinsicValue !== null
+        ? `<div class="graham-stack" title="${stkEscapeHtml(g.tooltip)}">
+             <span class="graham-main">${formatPrice(g.intrinsicValue, currency)}</span>
+             <span class="graham-sub-pill" style="background:${g.bgColor};border-color:${g.borderColor};color:${g.textColor}">${stkEscapeHtml(g.badgeLabel)}</span>
+           </div>`
+        : `<span class="val-muted" title="${stkEscapeHtml(g.tooltip)}">—</span>`;
 
     const glHtml =
       row.unrealizedGainLoss !== null
@@ -1804,6 +1943,7 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
         <td class="col-pe" data-label="Valuation">
           <span class="pe-bubble" title="${stkEscapeHtml(pe.tooltip)}" style="background:${pe.bgColor};border-color:${pe.borderColor};color:${pe.textColor}">${stkEscapeHtml(pe.label)}</span>
         </td>
+        <td class="col-graham num" data-label="Graham's Valuation">${grahamCellHtml}</td>
         <td class="col-qty num" data-label="Qty">${formatShares(row.holding.shares)}</td>
         <td class="col-price num" data-label="Price">
           <div class="price-stack">
@@ -1940,6 +2080,17 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
   const trailingPE = d?.trailingPE ?? q?.trailingPE ?? null;
   const forwardPE = d?.forwardPE ?? q?.forwardPE ?? null;
   const divYield = d?.dividendYield ?? q?.dividendYield ?? null;
+  const graham = evaluateGrahamValuation({
+    price,
+    currency,
+    assetType: row.holding.assetType,
+    sector,
+    quote: q,
+    detail: d,
+    customGrowthRate: row.holding.grahamGrowthRate,
+    aaaBondYield: getEffectiveAaaYield(),
+    isDark: isDarkTheme()
+  });
 
   let volQualHtml = '';
   if (vol !== null && avgVol !== null && avgVol > 0) {
@@ -2025,6 +2176,16 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
         <span class="info-ledger-key">Market Cap</span>
         <span class="info-ledger-val">${stkFormatCompactMoney(mktCap, currency)}</span>
       </div>
+      <div class="info-ledger-row">
+        <span class="info-ledger-key">Graham's Valuation</span>
+        <span class="info-ledger-val">
+          ${
+            graham.intrinsicValue !== null
+              ? `${formatPrice(graham.intrinsicValue, currency)} <span class="graham-inline-pill" style="background:${graham.bgColor};border-color:${graham.borderColor};color:${graham.textColor}">${stkEscapeHtml(graham.badgeLabel)}</span>`
+              : `<span class="val-muted" title="${stkEscapeHtml(graham.tooltip)}">—</span>`
+          }
+        </span>
+      </div>
       ${renderRangeMeterHtml('Day Range', dayLow, dayHigh, price, currency)}
       ${renderRangeMeterHtml('52-Week Range', w52Low, w52High, price, currency)}
     </div>
@@ -2037,6 +2198,85 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
   // Fundamentals Tab HTML
   const peEval = evaluatePeBubble(trailingPE, sector, industry, isDarkTheme());
   const pinPct = getPeSpectrumPercent(trailingPE, peEval.benchmarkPE);
+  const grahamPinPct = getGrahamSpectrumPercent(price, graham.intrinsicValue);
+  const grahamCanTune = graham.reason === 'ok';
+  const grahamMosLabel =
+    graham.marginOfSafetyPct !== null
+      ? graham.marginOfSafetyPct >= 0
+        ? `${graham.marginOfSafetyPct.toFixed(1)}% margin of safety`
+        : `${Math.abs(graham.upsidePct ?? 0).toFixed(1)}% below market price`
+      : '';
+  const grahamCardHtml = `
+    <div class="graham-card">
+      <div class="pe-spectrum-head">
+        <span class="pe-spectrum-title">Graham's Valuation</span>
+        <span class="pe-bubble pe-bubble-sm" title="${stkEscapeHtml(graham.tooltip)}" style="background:${graham.bgColor};border-color:${graham.borderColor};color:${graham.textColor}">${stkEscapeHtml(graham.tierText)}</span>
+      </div>
+      ${
+        graham.intrinsicValue !== null && graham.eps !== null
+          ? `
+            <div class="graham-hero-row">
+              <div class="graham-hero-left">
+                <strong class="graham-hero-val">${formatPrice(graham.intrinsicValue, currency)}</strong>
+                <span class="graham-hero-sub">vs ${formatPrice(price, currency)} market</span>
+              </div>
+              <div class="graham-hero-right">
+                <strong class="graham-hero-pct ${graham.upsidePct !== null && graham.upsidePct >= 0 ? 'is-up' : 'is-down'}">${formatSignedPercent(graham.upsidePct, 1)}</strong>
+                <span class="graham-hero-sub">${stkEscapeHtml(grahamMosLabel)}</span>
+              </div>
+            </div>
+            <div class="pe-spectrum-track" aria-hidden="true">
+              <span class="pe-spectrum-mid" title="Fair Value (Price = Graham's Valuation)"></span>
+              <span class="pe-spectrum-pin" style="left:${grahamPinPct}%"></span>
+            </div>
+            <div class="pe-spectrum-scale">
+              <span>Undervalued</span>
+              <span>Fair ${formatPrice(graham.intrinsicValue, currency)}</span>
+              <span>Overvalued</span>
+            </div>
+            <div class="graham-equation-box" title="Benjamin Graham's revised intrinsic value formula">
+              <span class="graham-eq-sym">V = EPS × (8.5 + 2g) × 4.4 ÷ Y</span>
+              <span class="graham-eq-nums">${formatPrice(graham.eps, currency)} × (8.5 + 2×${graham.growthRate.toFixed(1)}) × 4.4 ÷ ${graham.bondYield.toFixed(2)} = <strong>${formatPrice(graham.intrinsicValue, currency)}</strong></span>
+            </div>
+          `
+          : `
+            <div class="graham-na-note">${stkEscapeHtml(graham.tooltip)}</div>
+          `
+      }
+      ${
+        grahamCanTune
+          ? `
+            <form class="graham-tune-row" data-graham-growth-form="${stkEscapeHtml(sym)}" novalidate>
+              <div class="graham-tune-meta">
+                <label class="graham-tune-label" for="in-graham-g-${stkEscapeHtml(sym)}">Growth (g)</label>
+                <span class="graham-source-tag">${stkEscapeHtml(graham.growthSourceLabel)}${graham.growthWasCapped ? ' · capped' : ''}</span>
+              </div>
+              <div class="graham-tune-controls">
+                <div class="graham-mini-input">
+                  <input
+                    id="in-graham-g-${stkEscapeHtml(sym)}"
+                    type="text"
+                    inputmode="decimal"
+                    value="${graham.growthRate.toFixed(1)}"
+                    data-graham-growth-input="${stkEscapeHtml(sym)}"
+                    aria-label="Expected 7 to 10 year annual EPS growth rate percent for ${stkEscapeHtml(sym)}"
+                  />
+                  <span>%</span>
+                </div>
+                <button type="submit" class="graham-mini-btn">Set</button>
+                ${
+                  graham.growthSource === 'custom'
+                    ? `<button type="button" class="graham-mini-btn is-ghost" data-graham-growth-reset="${stkEscapeHtml(sym)}" title="Reset to automatic growth estimate">Auto</button>`
+                    : ''
+                }
+                <button type="button" class="graham-mini-btn is-ghost" data-open-aaa-yield="1" title="Edit AAA Corporate Bond Yield (Y)">Y ${graham.bondYield.toFixed(2)}%</button>
+              </div>
+            </form>
+          `
+          : ''
+      }
+    </div>
+  `;
   const fundamentalsTabHtml = `
     <div class="pe-spectrum-card">
       <div class="pe-spectrum-head">
@@ -2053,6 +2293,7 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
         <span>High (&gt;${(peEval.benchmarkPE * 1.45).toFixed(0)}×)</span>
       </div>
     </div>
+    ${grahamCardHtml}
     <div class="info-ledger">
       <div class="info-ledger-row">
         <span class="info-ledger-key">Trailing / Forward P/E</span>
@@ -2094,7 +2335,7 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
 
   return `
     <tr class="detail-row" data-detail-for="${stkEscapeHtml(sym)}">
-      <td colspan="9">
+      <td colspan="10">
         <div class="detail-drawer">
           <div class="detail-header">
             <div class="detail-title-group">
@@ -2198,6 +2439,7 @@ function mountExpandedChartIfReady(row: HoldingValuation): void {
     series: stkState.expandedSeries,
     style: stkState.expandedChartStyle,
     avgCost: row.holding.avgCost,
+    grahamValue: row.grahamValuation.intrinsicValue,
     onHover: (info) => {
       if (!hoverEl) return;
       if (!info) {
@@ -2266,6 +2508,7 @@ async function loadExpandedDetail(symbol: string): Promise<void> {
   stkState.expandedLoadingDetail = true;
   try {
     const detail = await fetchStockDetail(symbol);
+    stkState.details.set(symbol.toUpperCase(), detail);
     if (stkState.expandedSymbol !== symbol) return;
     stkState.expandedDetail = detail;
 
@@ -2552,6 +2795,27 @@ function renderSelectedStockBanner(): void {
   const exchTag = sel.exchange ? `${sel.exchange} · ${selCur}` : selCur;
   stkEl('selected-sector').textContent = `${exchTag} · ${sel.sector}${sel.industry && sel.industry !== sel.sector ? ` · ${sel.industry}` : ''}`;
   stkEl('selected-pe-slot').innerHTML = renderPeBubbleHtml(q?.trailingPE ?? null, sel.sector, sel.industry, true);
+  const selExisting = stkState.holdings.find((h) => h.symbol === sel.symbol);
+  const selGrahamSlot = stkEl('selected-graham-slot');
+  if (q && q.price > 0) {
+    const selGraham = evaluateGrahamValuation({
+      price: q.price,
+      currency: selCur,
+      assetType: inferAssetType({ isEtf: sel.isEtf, sector: sel.sector, name: sel.name }),
+      sector: sel.sector,
+      quote: q,
+      detail: stkState.details.get(sel.symbol.toUpperCase()) ?? null,
+      customGrowthRate: selExisting?.grahamGrowthRate,
+      aaaBondYield: getEffectiveAaaYield(),
+      isDark: isDarkTheme()
+    });
+    selGrahamSlot.innerHTML =
+      selGraham.intrinsicValue !== null
+        ? `<span class="pe-bubble pe-bubble-sm" title="${stkEscapeHtml(selGraham.tooltip)}" style="background:${selGraham.bgColor};border-color:${selGraham.borderColor};color:${selGraham.textColor}">Graham ${stkEscapeHtml(formatPrice(selGraham.intrinsicValue, selCur))} (${stkEscapeHtml(selGraham.badgeLabel)})</span>`
+        : '';
+  } else {
+    selGrahamSlot.innerHTML = '';
+  }
 
   if (q && q.price > 0) {
     stkEl('selected-price').textContent = `${formatPrice(q.price, selCur)} ${selCur}`;
@@ -3003,15 +3267,71 @@ function stkBindEvents(): void {
     renderPortfolioScreen();
   });
 
+  // Graham's Valuation AAA Corporate Bond Yield (Y) Popover
+  const grahamYieldControl = stkEl('graham-yield-control');
+  const grahamYieldBtn = stkEl('btn-graham-yield');
+  const grahamYieldPopover = stkEl('graham-yield-popover');
+  const grahamYieldInput = stkEl<HTMLInputElement>('in-aaa-yield');
+
+  const setGrahamYieldOpen = (open: boolean) => {
+    grahamYieldControl.classList.toggle('is-open', open);
+    grahamYieldPopover.hidden = !open;
+    grahamYieldBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      syncAaaYieldUI();
+      grahamYieldInput.value = getEffectiveAaaYield().toFixed(2);
+      void refreshAaaBondYield(false);
+      window.setTimeout(() => {
+        grahamYieldInput.focus();
+        grahamYieldInput.select();
+      }, 20);
+    }
+  };
+
+  grahamYieldBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setGrahamYieldOpen(grahamYieldPopover.hidden);
+  });
+
+  stkEl('graham-yield-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const val = parseNumericInput(grahamYieldInput.value);
+    if (!Number.isFinite(val) || val < STK_GRAHAM_YIELD_MIN || val > STK_GRAHAM_YIELD_MAX) {
+      stkShowToast(`Enter a valid AAA bond yield between ${STK_GRAHAM_YIELD_MIN}% and ${STK_GRAHAM_YIELD_MAX}%.`);
+      return;
+    }
+    stkState.customAaaYield = Math.round(val * 100) / 100;
+    saveUiPrefs();
+    setGrahamYieldOpen(false);
+    renderAll();
+    stkShowToast(`Graham's AAA bond yield (Y) set to ${stkState.customAaaYield.toFixed(2)}%.`);
+  });
+
+  stkEl('btn-aaa-yield-reset').addEventListener('click', () => {
+    stkState.customAaaYield = null;
+    saveUiPrefs();
+    setGrahamYieldOpen(false);
+    renderAll();
+    stkShowToast(`Reset AAA bond yield (Y) to live ${stkState.liveAaaYield.toFixed(2)}%.`);
+  });
+
   document.addEventListener('click', (e) => {
-    if (!mobileSortWrap.contains(e.target as Node)) {
+    const target = e.target as Node;
+    if (!mobileSortWrap.contains(target)) {
       setMobileSortOpen(false);
+    }
+    if (!grahamYieldPopover.hidden && !grahamYieldControl.contains(target)) {
+      setGrahamYieldOpen(false);
     }
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       setMobileSortOpen(false);
+      if (!grahamYieldPopover.hidden) {
+        setGrahamYieldOpen(false);
+        grahamYieldBtn.focus();
+      }
     }
   });
 
@@ -3022,8 +3342,65 @@ function stkBindEvents(): void {
   });
 
   // Holdings Table Row Click (Expand/Collapse) & Expanded Drawer Controls
+  stkEl('holdings-tbody').addEventListener('submit', (e) => {
+    const form = (e.target as HTMLElement).closest<HTMLFormElement>('[data-graham-growth-form]');
+    if (!form) return;
+    e.preventDefault();
+    const sym = (form.dataset.grahamGrowthForm || '').toUpperCase();
+    const input = form.querySelector<HTMLInputElement>('[data-graham-growth-input]');
+    if (!sym || !input) return;
+    const raw = input.value.trim();
+    const holding = stkState.holdings.find((h) => h.symbol.toUpperCase() === sym);
+    if (!holding) return;
+    if (!raw) {
+      holding.grahamGrowthRate = undefined;
+      holding.updatedAt = Date.now();
+      persistActiveTab(true);
+      renderAll();
+      stkShowToast(`Reset ${sym} growth rate (g) to automatic estimate.`);
+      return;
+    }
+    const parsed = parseNumericInput(raw);
+    if (
+      !Number.isFinite(parsed) ||
+      parsed < STK_GRAHAM_CUSTOM_GROWTH_MIN ||
+      parsed > STK_GRAHAM_CUSTOM_GROWTH_MAX
+    ) {
+      stkShowToast(
+        `Enter an expected growth rate (g) between ${STK_GRAHAM_CUSTOM_GROWTH_MIN}% and ${STK_GRAHAM_CUSTOM_GROWTH_MAX}%.`
+      );
+      return;
+    }
+    holding.grahamGrowthRate = Math.round(parsed * 10) / 10;
+    holding.updatedAt = Date.now();
+    persistActiveTab(true);
+    renderAll();
+    stkShowToast(`Updated ${sym} Graham growth rate (g) to ${holding.grahamGrowthRate.toFixed(1)}%.`);
+  });
+
   stkEl('holdings-tbody').addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
+
+    const grahamResetBtn = target.closest<HTMLButtonElement>('[data-graham-growth-reset]');
+    if (grahamResetBtn) {
+      const sym = (grahamResetBtn.dataset.grahamGrowthReset || '').toUpperCase();
+      const holding = stkState.holdings.find((h) => h.symbol.toUpperCase() === sym);
+      if (holding) {
+        holding.grahamGrowthRate = undefined;
+        holding.updatedAt = Date.now();
+        persistActiveTab(true);
+        renderAll();
+        stkShowToast(`Reset ${sym} growth rate (g) to automatic estimate.`);
+      }
+      return;
+    }
+
+    if (target.closest('[data-open-aaa-yield]')) {
+      e.stopPropagation();
+      setGrahamYieldOpen(true);
+      grahamYieldBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
 
     const rangeBtn = target.closest<HTMLButtonElement>('[data-chart-range]');
     if (rangeBtn && stkState.expandedSymbol) {
@@ -3431,11 +3808,24 @@ function init(): void {
   if (prefs.expandedRange) stkState.expandedRange = prefs.expandedRange;
   if (prefs.expandedChartStyle) stkState.expandedChartStyle = prefs.expandedChartStyle;
   if (prefs.costEntryMode) stkState.costEntryMode = prefs.costEntryMode;
+  if (
+    typeof prefs.customAaaYield === 'number' &&
+    Number.isFinite(prefs.customAaaYield) &&
+    prefs.customAaaYield >= STK_GRAHAM_YIELD_MIN &&
+    prefs.customAaaYield <= STK_GRAHAM_YIELD_MAX
+  ) {
+    stkState.customAaaYield = Math.round(prefs.customAaaYield * 100) / 100;
+  }
   const prefCurrency: DisplayCurrency = prefs.displayCurrency === 'CAD' ? 'CAD' : 'USD';
 
-  // Load cached quotes & USD/CAD FX rate immediately for zero-latency first paint
+  // Load cached quotes, USD/CAD FX rate, and Moody's AAA bond yield immediately for zero-latency first paint
   stkState.quotes = loadCachedQuotes();
   stkState.usdToCadRate = loadCachedUsdCadRate();
+  const cachedAaa = loadCachedAaaBondYield();
+  stkState.liveAaaYield = cachedAaa.yield;
+  stkState.liveAaaYieldDate = cachedAaa.date;
+  stkState.liveAaaYieldSource = cachedAaa.source;
+  stkState.liveAaaYieldFetchedAt = cachedAaa.fetchedAt;
 
   // Load continuously saved multi-tab workspace (auto-migrating legacy holdings into Tab 1)
   const workspace = loadWorkspaceFromStorage(prefCurrency);

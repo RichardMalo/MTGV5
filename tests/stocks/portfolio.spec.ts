@@ -412,4 +412,47 @@ describe('Portfolio Position Math & Valuation', () => {
     expect(staleSummary.totalMarketValue).toBeCloseTo(2500, 2);
     expect(staleSummary.totalDayChange).toBe(0);
   });
+
+  it("integrates Graham's Valuation into multi-currency portfolio rollups, sorting, persistence, and CSV export", () => {
+    let holdings: PortfolioHolding[] = [];
+    holdings = mutateHoldings(holdings, { symbol: 'AAPL', shares: 10, avgCost: 200, mode: 'add' }).holdings;
+    holdings = mutateHoldings(holdings, { symbol: 'RY.TO', shares: 20, avgCost: 140, mode: 'add' }).holdings;
+    holdings = mutateHoldings(holdings, { symbol: 'VOO', shares: 5, avgCost: 500, mode: 'add' }).holdings;
+    // Set custom expected growth rate on AAPL and verify serialization round-trip
+    holdings[0].grahamGrowthRate = 12.5;
+    const restored = deserializeHoldings(serializeHoldings(holdings))!;
+    expect(restored[0].grahamGrowthRate).toBe(12.5);
+
+    const quotes = new Map<string, StockQuote>([
+      // AAPL: EPS = 10, g = 12.5%, Y = 4.4% -> V = 10 * 33.5 = $335 USD (vs $250 -> +34% undervalued)
+      ['AAPL', { ...makeQuote('AAPL', 250, 25, 1, 'USD'), epsTTM: 10 }],
+      // RY.TO: EPS = 10 CAD, forwardPE = 18 vs trailingPE = 20 -> g = 11.1%, Y = 4.4% -> V = 10 * 30.7 = $307 CAD (vs $200 -> +53.5%)
+      ['RY.TO', { ...makeQuote('RY.TO', 200, 20, 1, 'CAD'), epsTTM: 10, forwardPE: 18 }],
+      // VOO: ETF -> excluded from Graham coverage
+      ['VOO', makeQuote('VOO', 520, 22, 1, 'USD')]
+    ]);
+
+    const summary = computePortfolioSummary(restored, quotes, {
+      isDark: false,
+      sortBy: 'graham',
+      sortDir: 'desc',
+      displayCurrency: 'USD',
+      usdToCadRate: 1.4,
+      aaaBondYield: 4.4
+    });
+
+    // ETF sinks to bottom; RY.TO (+53.5%) ranks above AAPL (+34.0%)
+    expect(summary.rows.map((r) => r.holding.symbol)).toEqual(['RY.TO', 'AAPL', 'VOO']);
+    expect(summary.grahamCoveredCount).toBe(2);
+    expect(summary.grahamUndervaluedCount).toBe(2);
+    // AAPL intrinsic = 10 * 335 = $3,350 USD; RY.TO intrinsic = 20 * 307 / 1.4 = $4,385.71 USD
+    expect(summary.grahamTotalIntrinsicValue).toBeCloseTo(3350 + (20 * 307) / 1.4, 1);
+    expect(summary.grahamCoveredMarketValue).toBeCloseTo(2500 + (20 * 200) / 1.4, 1);
+    expect(summary.grahamPortfolioGapPct).toBeGreaterThan(40);
+
+    const csv = exportPortfolioCsv(summary);
+    expect(csv).toContain("Graham's Valuation (Native)");
+    expect(csv).toContain('AAA Bond Yield Y (%)');
+    expect(csv).toContain('335.00');
+  });
 });

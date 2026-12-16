@@ -13,6 +13,7 @@ export interface StockChartOptions {
   series: StockChartSeries;
   style: ChartStyle;
   avgCost: number | null;
+  grahamValue?: number | null;
   onHover?: (info: StockChartHoverInfo | null) => void;
 }
 
@@ -193,7 +194,7 @@ export class StockChartInstance {
     ctx.clearRect(0, 0, w, h);
 
     const colors = getChartColors();
-    const { series, style, avgCost } = this.options;
+    const { series, style, avgCost, grahamValue = null } = this.options;
     const pts = series.points;
 
     if (!pts || pts.length < 2) {
@@ -369,8 +370,10 @@ export class StockChartInstance {
     }
 
     // Avg Cost dashed reference line (if within visible domain)
+    let avgTagY: number | null = null;
     if (avgCost !== null && avgCost > domainMin && avgCost < domainMax) {
       const ay = Math.round(yAt(avgCost)) + 0.5;
+      avgTagY = ay;
       ctx.save();
       ctx.setLineDash([5, 4]);
       ctx.strokeStyle = colors.avgCostColor;
@@ -391,6 +394,34 @@ export class StockChartInstance {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(tagText, g.padLeft + 9, ay + 0.5);
+    }
+
+    // Graham's Valuation dashed reference line (if within visible domain)
+    if (grahamValue !== null && grahamValue > domainMin && grahamValue < domainMax) {
+      const gy = Math.round(yAt(grahamValue)) + 0.5;
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = colors.grahamColor;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(g.padLeft, gy);
+      ctx.lineTo(g.padLeft + g.plotW, gy);
+      ctx.stroke();
+      ctx.restore();
+
+      const gText = `Graham ${formatPrice(grahamValue, series.currency)}`;
+      ctx.font = stkFont(10, 600);
+      const gw = ctx.measureText(gText).width + 10;
+      // Place tag on right side of plot if close vertically to Avg Cost pill, else left
+      const nearAvg = avgTagY !== null && Math.abs(gy - avgTagY) < 22;
+      const gx = nearAvg ? Math.max(g.padLeft + 4, g.padLeft + g.plotW - gw - 4) : g.padLeft + 4;
+      drawRoundedRect(ctx, gx, gy - 9, gw, 18, 9);
+      ctx.fillStyle = colors.grahamColor;
+      ctx.fill();
+      ctx.fillStyle = colors.grahamPillText;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(gText, gx + 5, gy + 0.5);
     }
 
     // Bottom Date / Time Axis labels

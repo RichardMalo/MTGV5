@@ -27,6 +27,8 @@ export interface StkChartThemeColors {
   downBottom: string;
   downVol: string;
   avgCostColor: string;
+  grahamColor: string;
+  grahamPillText: string;
   prevCloseColor: string;
 }
 
@@ -50,6 +52,8 @@ const STK_THEME_PALETTES: Record<StkThemeLevel, StkChartThemeColors> = {
     downBottom: 'rgba(225, 29, 72, 0.01)',
     downVol: 'rgba(225, 29, 72, 0.5)',
     avgCostColor: '#2563eb',
+    grahamColor: '#7c3aed',
+    grahamPillText: '#ffffff',
     prevCloseColor: 'rgba(100, 116, 139, 0.5)'
   },
   2: {
@@ -71,6 +75,8 @@ const STK_THEME_PALETTES: Record<StkThemeLevel, StkChartThemeColors> = {
     downBottom: 'rgba(190, 18, 60, 0.02)',
     downVol: 'rgba(190, 18, 60, 0.54)',
     avgCostColor: '#1d4ed8',
+    grahamColor: '#6d28d9',
+    grahamPillText: '#ffffff',
     prevCloseColor: 'rgba(71, 80, 94, 0.52)'
   },
   3: {
@@ -92,6 +98,8 @@ const STK_THEME_PALETTES: Record<StkThemeLevel, StkChartThemeColors> = {
     downBottom: 'rgba(142, 12, 45, 0.03)',
     downVol: 'rgba(142, 12, 45, 0.58)',
     avgCostColor: '#133499',
+    grahamColor: '#4c1d95',
+    grahamPillText: '#ffffff',
     prevCloseColor: 'rgba(38, 48, 64, 0.55)'
   },
   4: {
@@ -113,6 +121,8 @@ const STK_THEME_PALETTES: Record<StkThemeLevel, StkChartThemeColors> = {
     downBottom: 'rgba(255, 142, 163, 0.02)',
     downVol: 'rgba(255, 142, 163, 0.52)',
     avgCostColor: '#7cb5ff',
+    grahamColor: '#c4b5fd',
+    grahamPillText: '#141722',
     prevCloseColor: 'rgba(173, 184, 201, 0.5)'
   },
   5: {
@@ -134,6 +144,8 @@ const STK_THEME_PALETTES: Record<StkThemeLevel, StkChartThemeColors> = {
     downBottom: 'rgba(251, 113, 133, 0.01)',
     downVol: 'rgba(251, 113, 133, 0.48)',
     avgCostColor: '#60a5fa',
+    grahamColor: '#a78bfa',
+    grahamPillText: '#0b1019',
     prevCloseColor: 'rgba(148, 163, 184, 0.45)'
   }
 };

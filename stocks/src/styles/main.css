@@ -1885,44 +1885,46 @@ html[data-theme='dark'] .ptab-add-btn:hover,
   display: none;
 }
 
-/* 3-Column Executive Metrics */
+/* 2x2 Couture Executive Metrics Bento */
 .stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .stat {
-  padding: 18px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
+  min-width: 0;
 }
 
 .stat-label-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 4px 6px;
 }
 
 .stat-label {
-  font-size: 0.71rem;
+  font-size: 0.69rem;
   font-weight: 700;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.065em;
   text-transform: uppercase;
   color: var(--stk-muted);
 }
 
 .stat-value {
-  font-size: clamp(1.22rem, 2vw, 1.54rem);
+  font-size: clamp(1.16rem, 1.85vw, 1.44rem);
   font-weight: 700;
   letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums lining-nums;
   color: var(--stk-text);
   line-height: 1.2;
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 .stat-value.is-gain {
@@ -1934,10 +1936,11 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 }
 
 .stat-foot {
-  font-size: 0.76rem;
+  font-size: 0.73rem;
   color: var(--stk-muted);
   font-variant-numeric: tabular-nums;
-  margin-top: 2px;
+  margin-top: 1px;
+  line-height: 1.32;
 }
 
 /* =========================================================================
@@ -2065,12 +2068,14 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 
 .holdings-card {
   padding: 0;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .holdings-toolbar {
+  position: relative;
   padding: 14px 18px;
   border-bottom: 1px solid var(--stk-border);
+  border-radius: var(--stk-radius-lg) var(--stk-radius-lg) 0 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2164,6 +2169,141 @@ html[data-theme='dark'] .ptab-add-btn:hover,
   border: 1px solid rgba(190, 18, 60, 0.3);
 }
 
+/* Graham's Valuation AAA Corporate Bond Yield (Y) Toolbar Control */
+.graham-yield-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.graham-yield-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--stk-radius-pill);
+  border: 1px solid var(--stk-border);
+  background: var(--stk-card);
+  color: var(--stk-text-secondary);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  font-variant-numeric: tabular-nums;
+}
+
+.graham-yield-pill:hover,
+.graham-yield-control.is-open .graham-yield-pill {
+  border-color: color-mix(in srgb, var(--stk-stocks) 42%, var(--stk-border));
+  background: var(--stk-stocks-soft);
+  color: var(--stk-text);
+}
+
+.graham-yield-pill.is-custom {
+  border-color: color-mix(in srgb, var(--stk-stocks) 45%, var(--stk-border));
+  background: var(--stk-stocks-soft);
+}
+
+.graham-yield-key {
+  color: var(--stk-muted);
+  font-weight: 600;
+}
+
+.graham-yield-val {
+  color: var(--stk-stocks);
+  font-weight: 750;
+}
+
+.graham-yield-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: min(300px, calc(100vw - 32px));
+  padding: 13px 14px;
+  border-radius: var(--stk-radius-lg);
+  background: var(--stk-card-elevated);
+  border: 1px solid var(--stk-border-hover);
+  box-shadow: var(--stk-shadow-lg);
+  z-index: 62;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  animation: popover-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: top left;
+}
+
+.graham-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.graham-pop-eye {
+  font-size: 0.63rem;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--stk-muted);
+}
+
+.graham-pop-source {
+  font-size: 0.66rem;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: var(--stk-radius-pill);
+  background: var(--stk-stocks-soft);
+  color: var(--stk-stocks);
+  font-variant-numeric: tabular-nums;
+}
+
+.graham-pop-formula {
+  padding: 7px 10px;
+  border-radius: var(--stk-radius-sm);
+  background: var(--stk-input);
+  border: 1px solid var(--stk-border-subtle);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.74rem;
+  font-weight: 650;
+  color: var(--stk-text);
+  text-align: center;
+  letter-spacing: -0.01em;
+}
+
+.graham-pop-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.graham-pop-label {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--stk-text-secondary);
+}
+
+.graham-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.graham-pop-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.graham-pop-hint {
+  font-size: 0.69rem;
+  color: var(--stk-muted);
+  line-height: 1.35;
+}
+
 .holdings-toolbar-right {
   display: flex;
   align-items: center;
@@ -2255,6 +2395,7 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 .holdings-table-wrap {
   width: 100%;
   overflow-x: auto;
+  border-radius: 0 0 var(--stk-radius-lg) var(--stk-radius-lg);
 }
 
 .mobile-sort-bar {
@@ -2420,7 +2561,7 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 }
 
 .holdings-table thead th {
-  padding: 10px 10px;
+  padding: 10px 6px;
   border-bottom: 1px solid var(--stk-border);
   background: var(--stk-card);
   text-align: left;
@@ -2428,11 +2569,11 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 }
 
 .holdings-table thead th:first-child {
-  padding-left: 16px;
+  padding-left: 14px;
 }
 
 .holdings-table thead th:last-child {
-  padding-right: 16px;
+  padding-right: 14px;
 }
 
 .holdings-table thead th.num {
@@ -2442,14 +2583,14 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 .sort-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   background: none;
   border: none;
   padding: 0;
   font-family: inherit;
-  font-size: 0.7rem;
+  font-size: 0.67rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.045em;
   text-transform: uppercase;
   color: var(--stk-muted);
   cursor: pointer;
@@ -2512,7 +2653,7 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 }
 
 .holding-row td {
-  padding: 12px 10px;
+  padding: 11px 6px;
   vertical-align: middle;
   white-space: nowrap;
 }
@@ -2522,12 +2663,12 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 }
 
 .holding-row td:last-child {
-  padding-right: 16px;
+  padding-right: 14px;
 }
 
 .holding-row td.num {
   text-align: right;
-  font-size: 0.87rem;
+  font-size: 0.83rem;
   color: var(--stk-text);
 }
 
@@ -2535,8 +2676,8 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 .cell-identity {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 195px;
+  gap: 8px;
+  min-width: 158px;
 }
 
 .expand-caret {
@@ -2716,9 +2857,9 @@ html[data-theme='dark'] .holding-row.is-expanded .expand-caret,
 }
 
 .company-sub {
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   color: var(--stk-muted);
-  max-width: 195px;
+  max-width: 144px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2729,9 +2870,9 @@ html[data-theme='dark'] .holding-row.is-expanded .expand-caret,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 3.5px 10px;
+  padding: 3px 8px;
   border-radius: var(--stk-radius-pill);
-  font-size: 0.73rem;
+  font-size: 0.71rem;
   font-weight: 700;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums lining-nums;
@@ -2747,6 +2888,47 @@ html[data-theme='dark'] .holding-row.is-expanded .expand-caret,
 .pe-bubble-sm {
   padding: 2px 8px;
   font-size: 0.69rem;
+}
+
+/* Graham's Valuation Table Cell & Inline Badges */
+.graham-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.graham-main {
+  font-weight: 650;
+  font-size: 0.83rem;
+  color: var(--stk-text);
+}
+
+.graham-sub-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6.5px;
+  border-radius: var(--stk-radius-pill);
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  border: 1px solid transparent;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.graham-inline-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  margin-left: 4px;
+  border-radius: var(--stk-radius-pill);
+  font-size: 0.66rem;
+  font-weight: 700;
+  border: 1px solid transparent;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Price & Gain/Loss Cells */
@@ -2801,7 +2983,7 @@ html[data-theme='dark'] .holding-row.is-expanded .expand-caret,
 }
 
 .weight-bar-track {
-  width: 52px;
+  width: 44px;
   height: 3.5px;
   border-radius: 2px;
   background: var(--stk-border);
@@ -3375,6 +3557,197 @@ html[data-theme='dark'] .holding-row.is-expanded .expand-caret,
   font-size: 0.68rem;
   color: var(--stk-muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* Fundamentals Tab: Graham's Valuation Card */
+.graham-card {
+  margin-top: 10px;
+  padding: 12px 13px;
+  border-radius: var(--stk-radius-md);
+  background: var(--stk-card);
+  border: 1px solid var(--stk-border);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.graham-hero-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.graham-hero-left,
+.graham-hero-right {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.graham-hero-right {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.graham-hero-val {
+  font-size: 1.18rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--stk-text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.graham-hero-pct {
+  font-size: 0.96rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.graham-hero-sub {
+  font-size: 0.69rem;
+  color: var(--stk-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.graham-equation-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: var(--stk-radius-sm);
+  background: var(--stk-input);
+  border: 1px solid var(--stk-border-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.graham-eq-sym {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--stk-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.graham-eq-nums {
+  font-size: 0.72rem;
+  color: var(--stk-text-secondary);
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.graham-eq-nums strong {
+  color: var(--stk-text);
+}
+
+.graham-na-note {
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--stk-muted);
+}
+
+.graham-tune-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--stk-border-subtle);
+}
+
+.graham-tune-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.graham-tune-label {
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: var(--stk-text-secondary);
+}
+
+.graham-source-tag {
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: var(--stk-muted);
+}
+
+.graham-tune-controls {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.graham-mini-input {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  width: 66px;
+  padding: 0 6px;
+  border-radius: var(--stk-radius-sm);
+  background: var(--stk-input);
+  border: 1px solid var(--stk-border);
+  color: var(--stk-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.graham-mini-input:focus-within {
+  border-color: var(--stk-border-focus);
+  background: var(--stk-input-focus);
+  box-shadow: var(--stk-shadow-glow);
+}
+
+.graham-mini-input input {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--stk-text);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  padding: 0;
+  text-align: right;
+  margin-right: 2px;
+}
+
+.graham-mini-btn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--stk-radius-sm);
+  border: 1px solid transparent;
+  background: var(--stk-accent);
+  color: var(--stk-on-accent);
+  font-family: inherit;
+  font-size: 0.69rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: opacity 0.14s ease, border-color 0.14s ease;
+}
+
+.graham-mini-btn:hover {
+  opacity: 0.9;
+}
+
+.graham-mini-btn.is-ghost {
+  background: var(--stk-card-subtle);
+  color: var(--stk-text-secondary);
+  border-color: var(--stk-border);
+}
+
+.graham-mini-btn.is-ghost:hover {
+  color: var(--stk-text);
+  border-color: var(--stk-border-hover);
+  opacity: 1;
 }
 
 .company-overview-box {
@@ -4370,10 +4743,16 @@ html[data-layout='wide'] .btn-layout-wide {
     padding-right: 14px;
   }
   .cell-identity {
-    min-width: 164px;
+    min-width: 154px;
   }
   .company-sub {
-    max-width: 138px;
+    max-width: 126px;
+  }
+}
+
+@media screen and (max-width: 940px) {
+  .hide-sm {
+    display: none;
   }
 }
 
@@ -4437,7 +4816,7 @@ html[data-layout='wide'] .btn-layout-wide {
     font-size: 0.8rem;
   }
 
-  /* Reveal ALL 9 holding metrics cleanly on mobile (zero hidden columns) */
+  /* Reveal ALL 10 holding metrics cleanly on mobile (zero hidden columns) */
   .holding-row td.hide-sm,
   .holding-row td.hide-md {
     display: flex;
@@ -4649,6 +5028,40 @@ html[data-layout='wide'] .btn-layout-wide {
     background: color-mix(in srgb, var(--stk-border-hover) 68%, transparent);
   }
 
+  /* Band 3: Full-Width Graham's Valuation Executive Strip */
+  .holding-row td.col-graham {
+    grid-column: 1 / 13;
+    grid-row: 5;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--stk-border-subtle);
+  }
+
+  .holding-row td.col-graham::before {
+    content: attr(data-label);
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--stk-muted);
+    line-height: 1.15;
+    margin-bottom: 0;
+  }
+
+  .holding-row td.col-graham .graham-stack {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .holding-row td.col-graham .graham-main {
+    font-size: 0.8rem;
+  }
+
   .empty-filter-row,
   .empty-filter-row td,
   .detail-row,
@@ -4840,70 +5253,35 @@ html[data-layout='wide'] .btn-layout-wide {
     padding: 3px 8.5px;
   }
 
-  /* Executive 2 + 1 Bento Stat Cards (compact at-a-glance summary) */
+  /* Executive 2x2 Bento Stat Cards (compact at-a-glance summary) */
   .stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
 
   .stat {
-    padding: 12px 13px;
-    gap: 2px;
+    padding: 11px 12px;
+    gap: 3px;
   }
 
   .stat-label {
-    font-size: 0.63rem;
-    letter-spacing: 0.055em;
+    font-size: 0.61rem;
+    letter-spacing: 0.05em;
     line-height: 1.25;
   }
 
   .stat-value {
-    font-size: clamp(1.02rem, 4.4vw, 1.24rem);
+    font-size: clamp(0.98rem, 4.2vw, 1.2rem);
   }
 
   .stat-foot {
-    font-size: 0.69rem;
+    font-size: 0.67rem;
     line-height: 1.3;
   }
 
-  .stat:nth-child(3) {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
-    align-items: center;
-    column-gap: 12px;
-    row-gap: 3px;
-    padding: 12px 14px;
-  }
-
-  .stat:nth-child(3) .stat-label-row {
-    display: contents;
-  }
-
-  .stat:nth-child(3) .stat-label {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .stat:nth-child(3) .stat-foot {
-    grid-column: 1;
-    grid-row: 2;
-    margin-top: 0;
-  }
-
-  .stat:nth-child(3) .stat-pe-slot {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-  }
-
-  .stat:nth-child(3) .stat-value {
-    grid-column: 2;
-    grid-row: 2;
-    justify-self: end;
-    font-size: 0.96rem;
-    margin-top: 0;
+  .stat .pe-bubble-sm {
+    padding: 1.5px 6px;
+    font-size: 0.62rem;
   }
 
   /* Sector Allocation Ribbon */
@@ -4960,6 +5338,25 @@ html[data-layout='wide'] .btn-layout-wide {
   .pe-swatch {
     padding: 1px 6px;
     font-size: 0.63rem;
+  }
+
+  .graham-yield-control {
+    order: 2;
+    position: static;
+  }
+
+  .graham-yield-pill {
+    height: 26px;
+    padding: 0 7.5px;
+    font-size: 0.66rem;
+    gap: 4px;
+  }
+
+  .graham-yield-popover {
+    left: 12px;
+    right: 12px;
+    top: calc(100% + 4px);
+    width: auto;
   }
 
   .holdings-toolbar-right {

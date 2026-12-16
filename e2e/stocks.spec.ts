@@ -20,6 +20,9 @@ async function mockMarketNetwork(page: Page) {
             regularMarketChange: 3.5,
             regularMarketChangePercent: 1.51,
             trailingPE: 34.2,
+            epsTrailingTwelveMonths: 6.89,
+            epsCurrentYear: 7.4,
+            epsForward: 8.29,
             dividendYield: 0.0044,
             regularMarketTime: Math.floor(Date.now() / 1000)
           },
@@ -34,6 +37,9 @@ async function mockMarketNetwork(page: Page) {
             regularMarketChange: 1.5,
             regularMarketChangePercent: 0.87,
             trailingPE: 14.5,
+            epsTrailingTwelveMonths: 12.0,
+            epsCurrentYear: 12.5,
+            epsForward: 13.75,
             dividendYield: 0.034,
             regularMarketTime: Math.floor(Date.now() / 1000)
           },
@@ -47,6 +53,72 @@ async function mockMarketNetwork(page: Page) {
             regularMarketChangePercent: 0
           }
         ]
+      })
+    });
+  });
+
+  await page.route('**/api/market/bond-yield**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        yield: 5.5,
+        date: '2026-12-15',
+        source: 'fred-daaa',
+        timestamp: Date.now()
+      })
+    });
+  });
+
+  await page.route('**/api/market/chart**', async (route) => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        chart: {
+          chart: {
+            result: [
+              {
+                meta: { currency: 'USD', previousClose: 232.0 },
+                timestamp: [nowSec - 86400 * 3, nowSec - 86400 * 2, nowSec - 86400, nowSec],
+                indicators: {
+                  quote: [
+                    {
+                      open: [228, 230, 232, 234],
+                      high: [231, 233, 235, 237],
+                      low: [226, 229, 231, 233],
+                      close: [230, 232, 234, 235.5],
+                      volume: [40_000_000, 42_000_000, 38_000_000, 45_000_000]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      })
+    });
+  });
+
+  await page.route('**/api/market/detail**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        detail: {
+          quoteSummary: {
+            result: [
+              {
+                price: { longName: 'Apple Inc.', exchangeName: 'NASDAQ', currency: 'USD' },
+                summaryDetail: { trailingPE: { raw: 34.2 }, dividendYield: { raw: 0.0044 } },
+                defaultKeyStatistics: { trailingEps: { raw: 6.89 }, forwardEps: { raw: 8.29 }, pegRatio: { raw: 2.8 } },
+                financialData: { revenueGrowth: { raw: 0.11 }, profitMargins: { raw: 0.25 } },
+                assetProfile: { sector: 'Information Technology', industry: 'Consumer Electronics' }
+              }
+            ]
+          }
+        }
       })
     });
   });
@@ -331,6 +403,55 @@ test.describe('True Stock Tracker (/stocks/) Atelier Suite Integration & E2E', (
       await expect(page.locator('#share-modal')).toBeVisible();
       await assertNoOverflow('share modal open');
       await page.click('#btn-share-close');
+
+      await page.click('#btn-graham-yield');
+      await expect(page.locator('#graham-yield-popover')).toBeVisible();
+      await assertNoOverflow('graham yield popover open');
+      await page.keyboard.press('Escape');
     }
+  });
+
+  test("computes Graham's Valuation in table, summary card, and drawer, and supports tuning g% and AAA yield Y", async ({
+    page
+  }) => {
+    await mockMarketNetwork(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/stocks/');
+
+    // Add 10 shares of AAPL @ $210
+    await page.click('#tab-screen-manage');
+    await page.fill('#in-stock-search', 'AAPL');
+    await page.keyboard.press('Enter');
+    await page.fill('#in-shares', '10');
+    await page.fill('#in-cost', '210');
+    await page.click('#btn-submit-position');
+
+    await page.click('#tab-screen-portfolio');
+    await expect(page.locator('#holdings-table thead')).toContainText("Graham's Valuation");
+
+    // Mocked AAPL: EPS = 6.89, epsCurrentYear = 7.40, epsForward = 8.29 -> g = 12.0%, Y = 5.50%
+    // V = 6.89 * (8.5 + 2*12.0) * 4.4 / 5.50 = 6.89 * 32.5 * 0.8 = $179.14
+    await expect(page.locator('#out-aaa-yield-pill')).toHaveText('5.50%');
+    await expect(page.locator('tr.holding-row[data-symbol="AAPL"] td.col-graham')).toContainText('$179.14');
+    await expect(page.locator('#out-graham-value')).toContainText('$1,791.40');
+
+    // Expand AAPL row -> Fundamentals tab -> tune g% to 15.0%
+    // V = 6.89 * (8.5 + 30) * 4.4 / 5.50 = 6.89 * 38.5 * 0.8 = $212.21
+    await page.click('tr.holding-row[data-symbol="AAPL"]');
+    await page.click('[data-info-tab="fundamentals"]');
+    await expect(page.locator('.graham-card')).toContainText('V = EPS × (8.5 + 2g) × 4.4 ÷ Y');
+    await page.fill('[data-graham-growth-input="AAPL"]', '15');
+    await page.click('[data-graham-growth-form="AAPL"] button[type="submit"]');
+    await expect(page.locator('tr.holding-row[data-symbol="AAPL"] td.col-graham')).toContainText('$212.21');
+    await expect(page.locator('#out-graham-value')).toContainText('$2,122.12');
+
+    // Customize global AAA bond yield Y to 4.40% -> V = 6.89 * 38.5 * 1 = $265.27 (undervalued vs $235.50!)
+    await page.click('#btn-graham-yield');
+    await expect(page.locator('#graham-yield-popover')).toBeVisible();
+    await page.fill('#in-aaa-yield', '4.40');
+    await page.click('#graham-yield-form button[type="submit"]');
+    await expect(page.locator('#out-aaa-yield-pill')).toHaveText('4.40%');
+    await expect(page.locator('tr.holding-row[data-symbol="AAPL"] td.col-graham')).toContainText('$265.27');
+    await expect(page.locator('#out-portfolio-graham-sub')).toContainText('1 of 1 undervalued');
   });
 });

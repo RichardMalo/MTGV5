@@ -12,8 +12,18 @@ interface YahooSession {
   fetchedAt: number;
 }
 
+interface BondYieldCache {
+  yield: number;
+  date: string | null;
+  source: string;
+  fetchedAt: number;
+}
+
+const DEFAULT_AAA_YIELD = 5.99;
+
 let yahooSession: YahooSession | null = null;
 let sessionPromise: Promise<YahooSession> | null = null;
+let aaaYieldCache: BondYieldCache | null = null;
 
 async function getYahooSession(forceRefresh = false): Promise<YahooSession> {
   const now = Date.now();
@@ -229,7 +239,8 @@ function createMarketMiddleware() {
           sendJson(res, 400, { error: 'Missing symbol' });
           return;
         }
-        const modules = 'price,summaryDetail,defaultKeyStatistics,financialData,assetProfile,recommendationTrend';
+        const modules =
+          'price,summaryDetail,defaultKeyStatistics,financialData,assetProfile,recommendationTrend,earningsTrend';
         const yRes = await yahooAuthFetch(
           (crumb) =>
             `https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(symbol)}?modules=${modules}&crumb=${encodeURIComponent(crumb)}`
@@ -240,6 +251,58 @@ function createMarketMiddleware() {
         }
         const data = await yRes.json();
         sendJson(res, 200, { detail: data, timestamp: Date.now() });
+        return;
+      }
+
+      if (pathname === '/api/market/bond-yield') {
+        const now = Date.now();
+        if (aaaYieldCache && now - aaaYieldCache.fetchedAt < 60 * 60 * 1000) {
+          sendJson(res, 200, {
+            yield: aaaYieldCache.yield,
+            date: aaaYieldCache.date,
+            source: aaaYieldCache.source,
+            timestamp: aaaYieldCache.fetchedAt
+          });
+          return;
+        }
+        try {
+          const fredRes = await fetch('https://fred.stlouisfed.org/graph/fredgraph.csv?id=DAAA', {
+            headers: { 'User-Agent': UA, Accept: 'text/csv,text/plain' },
+            signal: AbortSignal.timeout(8000)
+          });
+          if (fredRes.ok) {
+            const text = await fredRes.text();
+            const lines = text.trim().split(/\r?\n/);
+            for (let i = lines.length - 1; i >= 1; i--) {
+              const parts = lines[i].split(',');
+              if (parts.length < 2) continue;
+              const val = Number(parts[1].trim());
+              if (Number.isFinite(val) && val >= 0.5 && val <= 25) {
+                aaaYieldCache = {
+                  yield: Math.round(val * 100) / 100,
+                  date: parts[0].trim() || null,
+                  source: 'fred-daaa',
+                  fetchedAt: now
+                };
+                sendJson(res, 200, {
+                  yield: aaaYieldCache.yield,
+                  date: aaaYieldCache.date,
+                  source: aaaYieldCache.source,
+                  timestamp: now
+                });
+                return;
+              }
+            }
+          }
+        } catch {
+          // Fall back cleanly with HTTP 200 so offline environments never log proxy errors
+        }
+        sendJson(res, 200, {
+          yield: aaaYieldCache?.yield ?? DEFAULT_AAA_YIELD,
+          date: aaaYieldCache?.date ?? null,
+          source: aaaYieldCache ? aaaYieldCache.source : 'fallback',
+          timestamp: now
+        });
         return;
       }
 

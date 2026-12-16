@@ -23,13 +23,22 @@ import type {
   StockQuote
 } from './types.js';
 import { STK_CATALOG_BY_SYMBOL } from '../data/stock-catalog.js';
+import { STK_DEFAULT_AAA_BOND_YIELD, clampAaaBondYield } from './graham-valuation.js';
 
 const STK_QUOTE_CACHE_KEY = 'truestock:quoteCache:v1';
 const STK_FX_CACHE_KEY = 'truestock:fxUsdCad:v1';
+const STK_AAA_YIELD_CACHE_KEY = 'truestock:aaaYield:v1';
 const STK_API_BASE_KEY = 'truestock:apiBase';
 
 export const STK_DEFAULT_USD_CAD_RATE = 1.4;
 export const STK_FX_SYMBOL_USDCAD = 'USDCAD=X';
+
+export interface AaaBondYieldResult {
+  yield: number;
+  date: string | null;
+  source: string;
+  fetchedAt: number;
+}
 
 interface CacheEntry<T> {
   data: T;
@@ -95,6 +104,120 @@ export function saveCachedUsdCadRate(rate: number): void {
   } catch {
     // ignore
   }
+}
+
+export function loadCachedAaaBondYield(): AaaBondYieldResult {
+  try {
+    const raw = localStorage.getItem(STK_AAA_YIELD_CACHE_KEY);
+    if (!raw) {
+      return {
+        yield: STK_DEFAULT_AAA_BOND_YIELD,
+        date: null,
+        source: 'default',
+        fetchedAt: 0
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<AaaBondYieldResult>;
+    const val = typeof parsed.yield === 'number' ? parsed.yield : NaN;
+    if (!Number.isFinite(val) || val < 0.5 || val > 25) {
+      return {
+        yield: STK_DEFAULT_AAA_BOND_YIELD,
+        date: null,
+        source: 'default',
+        fetchedAt: 0
+      };
+    }
+    return {
+      yield: clampAaaBondYield(val),
+      date: typeof parsed.date === 'string' ? parsed.date : null,
+      source: typeof parsed.source === 'string' ? parsed.source : 'cached',
+      fetchedAt: typeof parsed.fetchedAt === 'number' ? parsed.fetchedAt : 0
+    };
+  } catch {
+    return {
+      yield: STK_DEFAULT_AAA_BOND_YIELD,
+      date: null,
+      source: 'default',
+      fetchedAt: 0
+    };
+  }
+}
+
+export function saveCachedAaaBondYield(entry: AaaBondYieldResult): void {
+  if (!Number.isFinite(entry.yield) || entry.yield < 0.5 || entry.yield > 25) return;
+  try {
+    localStorage.setItem(STK_AAA_YIELD_CACHE_KEY, JSON.stringify(entry));
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Fetches the current Moody's Seasoned Aaa Corporate Bond Yield (Y in Graham's formula).
+ * Tier 1 (Local Vite / Proxy): Official FRED DAAA daily series via `/api/market/bond-yield`.
+ * Tier 2 (Static CORS): TradingView US 20Y Treasury (`TVC:US20Y`) + 0.65% historical Aaa spread.
+ */
+export async function fetchAaaBondYield(): Promise<AaaBondYieldResult> {
+  const now = Date.now();
+
+  if (shouldTryProxyEndpoint()) {
+    try {
+      const base = getApiBase();
+      const res = await fetch(`${base}/api/market/bond-yield`, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(7000)
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        const data = (await res.json()) as { yield?: unknown; date?: unknown; source?: unknown };
+        const val = numOrNull(data.yield);
+        if (val !== null && val >= 0.5 && val <= 25) {
+          const out: AaaBondYieldResult = {
+            yield: clampAaaBondYield(val),
+            date: typeof data.date === 'string' ? data.date : null,
+            source: typeof data.source === 'string' ? data.source : 'fred-daaa',
+            fetchedAt: now
+          };
+          saveCachedAaaBondYield(out);
+          return out;
+        }
+      }
+    } catch {
+      // Fall through to direct browser CORS bond yield estimate
+    }
+  }
+
+  try {
+    const res = await fetch('https://scanner.tradingview.com/bonds/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({
+        symbols: { tickers: ['TVC:US20Y'] },
+        columns: ['close']
+      }),
+      signal: AbortSignal.timeout(6000)
+    });
+    if (res.ok) {
+      const j = (await res.json()) as { data?: Array<{ d?: unknown[] }> };
+      const us20y = numOrNull(j.data?.[0]?.d?.[0]);
+      if (us20y !== null && us20y >= 0.5 && us20y <= 20) {
+        // Historical Moody's Seasoned Aaa Corporate spread over 20Y Treasury (~65 bps)
+        const estAaa = clampAaaBondYield(us20y + 0.65);
+        const out: AaaBondYieldResult = {
+          yield: estAaa,
+          date: new Date(now).toISOString().slice(0, 10),
+          source: 'tv-us20y-spread',
+          fetchedAt: now
+        };
+        saveCachedAaaBondYield(out);
+        return out;
+      }
+    }
+  } catch {
+    // Fall through to cached or default yield
+  }
+
+  return loadCachedAaaBondYield();
 }
 
 const STK_MAX_QUOTE_CACHE_AGE_MS = 7 * 24 * 60 * 60_000;
@@ -195,7 +318,9 @@ const STK_TV_QUOTE_COLUMNS = [
   'price_target_low', // 35
   'sector', // 36
   'industry', // 37
-  'currency' // 38
+  'currency', // 38
+  'earnings_per_share_diluted_ttm', // 39
+  'earnings_per_share_forecast_next_fy' // 40
 ] as const;
 
 export function toTradingViewName(symbol: string): { market: 'canada' | 'america'; tvName: string; preferredExchanges: string[] } {
@@ -345,7 +470,11 @@ function parseTvRowToQuoteAndDetail(
     marketCap: numOrNull(d[12]),
     trailingPE: trailingPE !== null && trailingPE > 0 ? trailingPE : null,
     forwardPE: null,
-    epsTTM: numOrNull(d[14]),
+    epsTTM: numOrNull(d[39]) ?? numOrNull(d[14]),
+    epsForward: numOrNull(d[40]),
+    epsCurrentYear: null,
+    revenueGrowth: numOrNull(d[24]),
+    pegRatio: numOrNull(d[27]),
     dividendYield: divYield !== null && divYield > 0 ? divYield : null,
     priceToBook: numOrNull(d[15]),
     bid: null,
@@ -369,6 +498,7 @@ function parseTvRowToQuoteAndDetail(
     forwardPE: null,
     pegRatio: numOrNull(d[27]),
     epsTTM: quote.epsTTM,
+    epsForward: quote.epsForward,
     priceToBook: quote.priceToBook,
     priceToSales: numOrNull(d[16]),
     marketCap: quote.marketCap,
@@ -853,6 +983,8 @@ function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | n
     trailingPE: rawTrailingPE !== null && rawTrailingPE > 0 ? rawTrailingPE : null,
     forwardPE: rawForwardPE !== null && rawForwardPE > 0 ? rawForwardPE : null,
     epsTTM: numOrNull(raw.epsTrailingTwelveMonths),
+    epsForward: numOrNull(raw.epsForward),
+    epsCurrentYear: numOrNull(raw.epsCurrentYear),
     dividendYield: divYieldPct,
     priceToBook: numOrNull(raw.priceToBook),
     bid: numOrNull(raw.bid),
@@ -1132,10 +1264,23 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
           const fd = r.financialData ?? {};
           const ap = r.assetProfile ?? {};
           const rt = r.recommendationTrend;
+          const et = r.earningsTrend as { trend?: Array<Record<string, unknown>> } | undefined;
           const catalog = STK_CATALOG_BY_SYMBOL.get(sym);
 
           const divDec = numOrNull(sd.dividendYield) ?? numOrNull(sd.trailingAnnualDividendYield);
           const divYieldPct = divDec !== null && divDec > 0 ? divDec * 100 : null;
+
+          // Extract consensus 5-year annualized EPS growth (%) from Yahoo earningsTrend if present
+          let epsGrowth5y: number | null = null;
+          for (const t of et?.trend ?? []) {
+            if (String(t?.period || '') === '+5y') {
+              const raw5y = numOrNull(t?.growth);
+              if (raw5y !== null) {
+                epsGrowth5y = raw5y * 100;
+              }
+              break;
+            }
+          }
 
           const detail: StockDetail = {
             symbol: sym,
@@ -1150,6 +1295,9 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
             forwardPE: numOrNull(sd.forwardPE) ?? numOrNull(ks.forwardPE),
             pegRatio: numOrNull(ks.pegRatio),
             epsTTM: numOrNull(ks.trailingEps),
+            epsForward: numOrNull(ks.forwardEps),
+            epsGrowth5y,
+            earningsGrowth: numOrNull(fd.earningsGrowth) !== null ? numOrNull(fd.earningsGrowth)! * 100 : null,
             priceToBook: numOrNull(ks.priceToBook),
             priceToSales: numOrNull(sd.priceToSalesTrailing12Months),
             marketCap: numOrNull(sd.marketCap) ?? numOrNull(priceObj.marketCap),

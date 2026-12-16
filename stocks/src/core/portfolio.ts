@@ -22,10 +22,17 @@ import type {
   SharePrivacyMode,
   SortColumn,
   SortDirection,
+  StockDetail,
   StockQuote
 } from './types.js';
 import { STK_CATALOG_BY_SYMBOL } from '../data/stock-catalog.js';
 import { evaluatePeBubble } from './pe-valuation.js';
+import {
+  STK_DEFAULT_AAA_BOND_YIELD,
+  clampAaaBondYield,
+  evaluateGrahamValuation,
+  evaluatePortfolioGrahamBadge
+} from './graham-valuation.js';
 import { csvEscape, stkFormatMoney, formatPercent, formatShares, formatSignedPercent } from './format.js';
 
 export const STK_HOLDINGS_STORAGE_KEY = 'truestock:holdings:v2';
@@ -307,6 +314,8 @@ export function computePortfolioSummary(
     sortDir: SortDirection;
     displayCurrency?: DisplayCurrency;
     usdToCadRate?: number;
+    aaaBondYield?: number;
+    details?: ReadonlyMap<string, StockDetail>;
     liveTimestampCutoff?: number;
   }
 ): PortfolioSummary {
@@ -316,8 +325,11 @@ export function computePortfolioSummary(
     sortDir,
     displayCurrency = 'USD',
     usdToCadRate = 1.4,
+    aaaBondYield = STK_DEFAULT_AAA_BOND_YIELD,
+    details,
     liveTimestampCutoff = Date.now() - 5 * 60_000
   } = options;
+  const resolvedAaaYield = clampAaaBondYield(aaaBondYield);
 
   let totalMarketValue = 0;
   let totalBookCost = 0;
@@ -328,6 +340,10 @@ export function computePortfolioSummary(
   let peWeightedEarnings = 0;
   let divWeightedIncome = 0;
   let divWeightedValue = 0;
+  let grahamCoveredCount = 0;
+  let grahamUndervaluedCount = 0;
+  let grahamCoveredMarketValue = 0;
+  let grahamTotalIntrinsicValue = 0;
   const seenCurrencies = new Set<string>();
 
   const rawRows: HoldingValuation[] = holdings.map((holding) => {
@@ -372,6 +388,22 @@ export function computePortfolioSummary(
 
     const trailingPE = quote?.trailingPE !== null && quote?.trailingPE !== undefined && quote.trailingPE > 0 ? quote.trailingPE : null;
     const peBubble = evaluatePeBubble(trailingPE, holding.sector, holding.industry, isDark);
+    const detail = details?.get(sym) ?? null;
+    const grahamValuation = evaluateGrahamValuation({
+      price,
+      currency: nativeCurrency,
+      assetType: holding.assetType,
+      sector: holding.sector,
+      quote,
+      detail,
+      customGrowthRate: holding.grahamGrowthRate,
+      aaaBondYield: resolvedAaaYield,
+      isDark
+    });
+    const grahamPositionValueDisplay =
+      grahamValuation.intrinsicValue !== null && grahamValuation.intrinsicValue > 0
+        ? grahamValuation.intrinsicValue * holding.shares * fxRateToDisplay
+        : null;
 
     totalMarketValue += marketValueDisplay;
     totalDayChange += dayGainLossDisplay;
@@ -396,6 +428,15 @@ export function computePortfolioSummary(
       divWeightedValue += marketValueDisplay;
     }
 
+    if (grahamPositionValueDisplay !== null && grahamPositionValueDisplay > 0 && marketValueDisplay > 0) {
+      grahamCoveredCount += 1;
+      grahamCoveredMarketValue += marketValueDisplay;
+      grahamTotalIntrinsicValue += grahamPositionValueDisplay;
+      if (grahamValuation.upsidePct !== null && grahamValuation.upsidePct > 0) {
+        grahamUndervaluedCount += 1;
+      }
+    }
+
     return {
       holding,
       quote,
@@ -416,7 +457,9 @@ export function computePortfolioSummary(
       unrealizedGainLossPct,
       weightPct: 0,
       trailingPE,
-      peBubble
+      peBubble,
+      grahamValuation,
+      grahamPositionValueDisplay
     };
   });
 
@@ -489,6 +532,8 @@ export function computePortfolioSummary(
         return a.holding.symbol.localeCompare(b.holding.symbol) * dir;
       case 'pe':
         return compareNullable(a.trailingPE, b.trailingPE);
+      case 'graham':
+        return compareNullable(a.grahamValuation.upsidePct, b.grahamValuation.upsidePct);
       case 'shares':
         return (a.holding.shares - b.holding.shares) * dir;
       case 'price':
@@ -514,10 +559,27 @@ export function computePortfolioSummary(
   const hasMixedCurrencies =
     seenCurrencies.size > 1 || (seenCurrencies.size === 1 && !seenCurrencies.has(displayCurrency));
 
+  const grahamPortfolioGapPct =
+    grahamCoveredMarketValue > 0 && grahamTotalIntrinsicValue > 0
+      ? ((grahamTotalIntrinsicValue - grahamCoveredMarketValue) / grahamCoveredMarketValue) * 100
+      : null;
+  const grahamPortfolioMarginOfSafetyPct =
+    grahamCoveredMarketValue > 0 && grahamTotalIntrinsicValue > 0
+      ? ((grahamTotalIntrinsicValue - grahamCoveredMarketValue) / grahamTotalIntrinsicValue) * 100
+      : null;
+  const grahamPortfolioBadge = evaluatePortfolioGrahamBadge(
+    grahamTotalIntrinsicValue,
+    grahamCoveredMarketValue,
+    grahamCoveredCount,
+    resolvedAaaYield,
+    isDark
+  );
+
   return {
     rows,
     displayCurrency,
     usdToCadRate,
+    aaaBondYield: resolvedAaaYield,
     hasMixedCurrencies,
     totalMarketValue,
     totalBookCost,
@@ -529,6 +591,13 @@ export function computePortfolioSummary(
     weightedPE,
     weightedPEBubble,
     weightedDividendYield,
+    grahamCoveredCount,
+    grahamUndervaluedCount,
+    grahamCoveredMarketValue,
+    grahamTotalIntrinsicValue,
+    grahamPortfolioGapPct,
+    grahamPortfolioMarginOfSafetyPct,
+    grahamPortfolioBadge,
     holdingCount: holdings.length,
     sectorAllocations,
     topWinner,
@@ -624,6 +693,13 @@ export function deserializeHoldings(raw: string | null): PortfolioHolding[] | nu
         manualPrice:
           typeof item.manualPrice === 'number' && Number.isFinite(item.manualPrice) && item.manualPrice > 0
             ? item.manualPrice
+            : undefined,
+        grahamGrowthRate:
+          typeof item.grahamGrowthRate === 'number' &&
+          Number.isFinite(item.grahamGrowthRate) &&
+          item.grahamGrowthRate >= 0 &&
+          item.grahamGrowthRate <= 50
+            ? Math.round(item.grahamGrowthRate * 10) / 10
             : undefined,
         addedAt: typeof item.addedAt === 'number' && Number.isFinite(item.addedAt) ? item.addedAt : Date.now(),
         updatedAt: typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : undefined
@@ -1037,11 +1113,18 @@ export function exportPortfolioCsv(summary: PortfolioSummary): string {
     'Portfolio Weight %',
     'Trailing P/E',
     'Industry Benchmark P/E',
-    'P/E Relative Valuation'
+    'P/E Relative Valuation',
+    'EPS (TTM)',
+    'Graham Growth g (%)',
+    'AAA Bond Yield Y (%)',
+    "Graham's Valuation (Native)",
+    'Graham vs Price (%)',
+    'Graham Status'
   ];
 
   const lines = [header.map(csvEscape).join(',')];
   for (const r of summary.rows) {
+    const g = r.grahamValuation;
     lines.push(
       [
         r.holding.symbol,
@@ -1062,7 +1145,13 @@ export function exportPortfolioCsv(summary: PortfolioSummary): string {
         r.weightPct.toFixed(2),
         r.trailingPE !== null ? r.trailingPE.toFixed(2) : '',
         r.peBubble.benchmarkPE.toFixed(1),
-        r.peBubble.tierText
+        r.peBubble.tierText,
+        g.eps !== null ? g.eps.toFixed(2) : '',
+        g.intrinsicValue !== null ? g.growthRate.toFixed(1) : '',
+        g.intrinsicValue !== null ? g.bondYield.toFixed(2) : '',
+        g.intrinsicValue !== null ? g.intrinsicValue.toFixed(2) : '',
+        g.upsidePct !== null ? g.upsidePct.toFixed(2) : '',
+        g.tierText
       ]
         .map(csvEscape)
         .join(',')
