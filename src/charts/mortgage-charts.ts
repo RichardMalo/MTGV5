@@ -89,6 +89,8 @@ export interface MtgChartsManagerOptions {
   onApply?: (action: MtgApplyAction, chartId: string) => void;
   /** Called when the user clicks a milestone jewel marker on the Balance chart. */
   onMilestoneClick?: (milestone: MtgMilestoneData) => void;
+  /** Called to announce keyboard chart inspection updates to the screen-reader live region. */
+  onAnnounce?: (text: string) => void;
 }
 
 export class MortgageChartsManager {
@@ -1436,9 +1438,16 @@ export class MortgageChartsManager {
   // Keyboard Inspection & Selection Helper (WCAG 2.1.1)
   // =========================================================================
   private announceKeyboardPoint(html: string) {
+    if (!html) return;
+    const text = mtgStripHtml(html);
+    if (!text) return;
+    if (this.options.onAnnounce) {
+      this.options.onAnnounce(text);
+      return;
+    }
     const srEl = document.getElementById('sr-summary');
-    if (srEl && html) {
-      srEl.textContent = mtgStripHtml(html);
+    if (srEl) {
+      srEl.textContent = text;
     }
   }
 

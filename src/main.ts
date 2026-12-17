@@ -1102,6 +1102,12 @@ const setScheduleRovingRow = (targetRow: HTMLElement) => {
   targetRow.setAttribute('tabindex', '0');
 };
 
+const mtgAnnounceSrNow = (text: string) => {
+  clearTimeout(mtgSrAnnounceTimer);
+  const sr = document.getElementById('sr-summary');
+  if (sr) sr.textContent = text;
+};
+
 const jumpToBalanceChart = (
   period: number,
   options: {
@@ -1119,8 +1125,7 @@ const jumpToBalanceChart = (
     label: options.label
   });
   if (ok && options.announcement) {
-    const sr = document.getElementById('sr-summary');
-    if (sr) sr.textContent = options.announcement;
+    mtgAnnounceSrNow(options.announcement);
   }
 };
 
@@ -2421,6 +2426,9 @@ const mtgRender = (forceInputs = false) => {
       },
       onMilestoneClick: (milestone) => {
         scrollToMilestone(milestone.year, milestone.monthIndex);
+      },
+      onAnnounce: (text) => {
+        mtgAnnounceSrNow(text);
       }
     });
   }

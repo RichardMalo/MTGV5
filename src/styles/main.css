@@ -6261,6 +6261,7 @@ html[data-theme='dark'] .stat-interactive.is-open .stat-target-hint,
 }
 
 .return-badge-text {
+  flex: 1;
   min-width: 0;
 }
 

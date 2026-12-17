@@ -1307,10 +1307,14 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     expect(starterText).not.toContain('$');
 
     // Chart tooltip on Extra Impact in UK mode uses £ and zero "$"
-    await page.locator('#chart-carousel-viewport').focus();
+    const viewport = page.locator('#chart-carousel-viewport');
+    await viewport.scrollIntoViewIfNeeded();
+    await viewport.focus();
     await page.keyboard.press('ArrowDown');
-    const tooltipText = (await page.locator('.chart-floating-tooltip').textContent()) || '';
-    expect(tooltipText).toContain('£');
+    const tooltip = page.locator('.chart-floating-tooltip');
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toContainText('£');
+    const tooltipText = (await tooltip.textContent()) || '';
     expect(tooltipText).not.toContain('$');
     await page.keyboard.press('Escape');
 
