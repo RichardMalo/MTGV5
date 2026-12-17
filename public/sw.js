@@ -3,7 +3,7 @@
  * Caches app shell & built assets so the calculator opens reliably anywhere, even with zero signal.
  */
 
-const CACHE_NAME = 'truemortgagemath-v5.11';
+const CACHE_NAME = 'truemortgagemath-v5.12';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -18,7 +18,11 @@ const PRECACHE_URLS = [
   '/stocks/',
   '/stocks/index.html',
   '/stocks/manifest.json',
-  '/stocks/favicon.svg'
+  '/stocks/favicon.svg',
+  '/MarginalTax/',
+  '/MarginalTax/index.html',
+  '/MarginalTax/manifest.json',
+  '/MarginalTax/favicon.svg'
 ];
 
 self.addEventListener('install', (event) => {
@@ -51,8 +55,15 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     const isWealth = url.pathname === '/wealth' || url.pathname.startsWith('/wealth/');
     const isStocks = url.pathname === '/stocks' || url.pathname.startsWith('/stocks/');
-    const shellKey = isStocks ? '/stocks/index.html' : isWealth ? '/wealth/index.html' : '/index.html';
-    const fallbackUrl = isStocks ? '/stocks/' : isWealth ? '/wealth/' : '/';
+    const isTax = url.pathname === '/MarginalTax' || url.pathname.startsWith('/MarginalTax/');
+    const shellKey = isTax
+      ? '/MarginalTax/index.html'
+      : isStocks
+        ? '/stocks/index.html'
+        : isWealth
+          ? '/wealth/index.html'
+          : '/index.html';
+    const fallbackUrl = isTax ? '/MarginalTax/' : isStocks ? '/stocks/' : isWealth ? '/wealth/' : '/';
     event.respondWith(
       fetch(request)
         .then((response) => {

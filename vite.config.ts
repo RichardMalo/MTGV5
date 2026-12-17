@@ -342,11 +342,19 @@ function suiteSubfolderRedirectMiddleware() {
       return;
     }
     const parsed = new URL(req.url, 'http://localhost');
-    if (parsed.pathname === '/wealth' || parsed.pathname === '/stocks') {
+    if (parsed.pathname === '/wealth' || parsed.pathname === '/stocks' || parsed.pathname === '/MarginalTax') {
       res.statusCode = 302;
       res.setHeader('Location', `${parsed.pathname}/${parsed.search}`);
       res.end();
       return;
+    }
+    if (parsed.pathname.toLowerCase() === '/marginaltax' || parsed.pathname.toLowerCase() === '/marginaltax/') {
+      if (parsed.pathname !== '/MarginalTax/') {
+        res.statusCode = 302;
+        res.setHeader('Location', `/MarginalTax/${parsed.search}`);
+        res.end();
+        return;
+      }
     }
     next();
   };
@@ -382,7 +390,8 @@ export default defineConfig({
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         wealth: fileURLToPath(new URL('./wealth/index.html', import.meta.url)),
-        stocks: fileURLToPath(new URL('./stocks/index.html', import.meta.url))
+        stocks: fileURLToPath(new URL('./stocks/index.html', import.meta.url)),
+        marginalTax: fileURLToPath(new URL('./MarginalTax/index.html', import.meta.url))
       }
     }
   },

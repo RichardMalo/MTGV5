@@ -1000,10 +1000,24 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
   }) => {
     await page.goto('/');
 
-    // 1. Clear 1-sentence hero subtitle directly below the header
-    const subtitle = page.locator('#app-hero-subtitle');
+    // 1. Clear 1-sentence hero subtitle directly inside the top header beneath TRUE MORTGAGE MATH (above the fold on desktop & mobile)
+    const subtitle = page.locator('header.app-header #app-hero-subtitle');
     await expect(subtitle).toBeVisible();
     await expect(subtitle).toContainText('100% private in your browser');
+    const brandBox = (await page.locator('h1.brand-name').boundingBox())!;
+    const subBox = (await subtitle.boundingBox())!;
+    const formBox = (await page.locator('form.inputs').boundingBox())!;
+    expect(subBox.y).toBeGreaterThan(brandBox.y);
+    expect(subBox.y + subBox.height).toBeLessThanOrEqual(formBox.y + 1);
+    expect(subBox.y + subBox.height).toBeLessThan(200);
+
+    // Also verify subtitle sits above the fold above form.inputs on 375x812 mobile
+    await page.setViewportSize({ width: 375, height: 812 });
+    const mobSubBox = (await subtitle.boundingBox())!;
+    const mobFormBox = (await page.locator('form.inputs').boundingBox())!;
+    expect(mobSubBox.y + mobSubBox.height).toBeLessThanOrEqual(mobFormBox.y + 1);
+    expect(mobSubBox.y + mobSubBox.height).toBeLessThan(180);
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     // 2. Theme switcher is tucked as a quiet utility icon button and lazily hydrated (no inline Luminance text in initial DOM)
     await expect(page.locator('#btn-theme.btn-header-utility')).toBeVisible();
@@ -1015,7 +1029,7 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('#theme-popover')).toBeHidden();
 
-    // 3. Open Graph, Twitter Card, and FAQPage JSON-LD metadata are complete
+    // 3. Open Graph, Twitter Card, and WebApplication + FAQPage JSON-LD metadata are valid and complete
     const metaAudit = await page.evaluate(() => ({
       ogSiteName: document.querySelector('meta[property="og:site_name"]')?.getAttribute('content'),
       ogTitle: document.querySelector('meta[property="og:title"]')?.getAttribute('content'),
@@ -1031,7 +1045,81 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     expect(metaAudit.ogImageWidth).toBe('1024');
     expect(metaAudit.ogImageAlt).toContain('True Mortgage Math');
     expect(metaAudit.twitterCard).toBe('summary_large_image');
-    expect(metaAudit.jsonLd).toContain('"FAQPage"');
+    const parsedLd = JSON.parse(metaAudit.jsonLd) as {
+      '@graph': Array<{ '@type': string; isAccessibleForFree?: boolean; mainEntity?: Array<{ name: string }> }>;
+    };
+    const webAppLd = parsedLd['@graph'].find((n) => n['@type'] === 'WebApplication');
+    const faqLd = parsedLd['@graph'].find((n) => n['@type'] === 'FAQPage');
+    expect(webAppLd?.isAccessibleForFree).toBe(true);
+    expect(faqLd?.mainEntity?.length).toBeGreaterThanOrEqual(8);
+    // Every visible <details class="faq-item"> question matches an entry in FAQPage JSON-LD
+    const visibleFaqQuestions = await page.locator('.faq-item .faq-question').allTextContents();
+    for (const q of visibleFaqQuestions) {
+      expect(faqLd!.mainEntity!.some((item) => item.name.trim() === q.trim()), `JSON-LD includes FAQ "${q}"`).toBe(true);
+    }
+
+    // 3b. Prepayment timing helper reacts dynamically to BOTH Beginning/End toggles (monthly & yearly) and Reset
+    await page.click('[data-lump-timing="start"]');
+    await expect(page.locator('#lump-sum-hint')).toContainText('beginning of each loan year');
+    await page.click('[data-extra-timing="start"]');
+    await expect(page.locator('#lump-sum-hint')).toContainText('beginning of each month');
+    await expect(page.locator('#lump-sum-hint')).toContainText('beginning of each loan year');
+    await page.click('#btn-reset');
+    await expect(page.locator('#lump-sum-hint')).toContainText('end of each month');
+    await expect(page.locator('#lump-sum-hint')).toContainText('end of each loan year');
+
+    // 3c. Renewal Stress-Test stays fully hidden (hidden + aria-hidden + inert + cleared) when Full term is selected
+    await expect(page.locator('#renewal-card')).toBeVisible();
+    await page.click('[data-term="0"]');
+    await expect(page.locator('[data-term="0"]')).toHaveAttribute('aria-pressed', 'true');
+    const renewalFullAudit = await page.evaluate(() => {
+      const card = document.getElementById('renewal-card') as HTMLElement;
+      return {
+        hidden: card.hidden,
+        ariaHidden: card.getAttribute('aria-hidden'),
+        inert: card.inert,
+        display: getComputedStyle(card).display,
+        balanceText: document.getElementById('out-renewal-balance')?.textContent
+      };
+    });
+    expect(renewalFullAudit).toEqual({
+      hidden: true,
+      ariaHidden: 'true',
+      inert: true,
+      display: 'none',
+      balanceText: '—'
+    });
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('#renewal-card')).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
+    await page.click('[data-term="5"]');
+    await expect(page.locator('#renewal-card')).toBeVisible();
+    expect(await page.locator('#renewal-card').getAttribute('aria-hidden')).toBeNull();
+
+    // 3d. Abbreviated responsive table spans (.th-short, .date-yr-short) carry aria-hidden="true" in both Yearly & Monthly views
+    await page.click('details.schedule > summary');
+    const yearlyTableA11y = await page.evaluate(() => {
+      const shorts = Array.from(document.querySelectorAll('#schedule-table .th-short, #schedule-table .date-yr-short'));
+      return {
+        count: shorts.length,
+        allHidden: shorts.every((el) => el.getAttribute('aria-hidden') === 'true')
+      };
+    });
+    expect(yearlyTableA11y.count).toBeGreaterThan(10);
+    expect(yearlyTableA11y.allHidden).toBe(true);
+
+    await page.click('[data-schedule-view="monthly"]');
+    const monthlyTableA11y = await page.evaluate(() => {
+      const shorts = Array.from(document.querySelectorAll('#schedule-table .th-short, #schedule-table .date-yr-short'));
+      return {
+        count: shorts.length,
+        allHidden: shorts.every((el) => el.getAttribute('aria-hidden') === 'true')
+      };
+    });
+    expect(monthlyTableA11y.count).toBeGreaterThan(20);
+    expect(monthlyTableA11y.allHidden).toBe(true);
+    await page.click('[data-schedule-view="yearly"]');
+    await page.click('details.schedule > summary');
 
     // 4. Share privacy tooltip reinforces client-side URL encoding
     const shareBtn = page.locator('#btn-share');
@@ -1124,13 +1212,43 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await page.emulateMedia({ media: 'screen' });
     await expect(page.locator('#math-faq-section')).toBeVisible();
 
-    // Zero horizontal overflow on 375px & 320px mobile with Math & FAQ expanded
+    // Zero horizontal overflow on 375px & 320px mobile with Math & FAQ + Schedule open
+    await page.click('details.schedule > summary');
     for (const width of [375, 320]) {
       await page.setViewportSize({ width, height: 812 });
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth
       );
-      expect(overflow, `mobile overflow at ${width}px with Math & FAQ open`).toBeLessThanOrEqual(0);
+      expect(overflow, `mobile overflow at ${width}px with Math & FAQ + Schedule open`).toBeLessThanOrEqual(0);
     }
+  });
+
+  test('Lightweight country-preset URLs (?country=ca, ?country=au, ?country=uk, ?country=nz) load localized defaults cleanly', async ({
+    page
+  }) => {
+    await page.goto('/?country=au');
+    await expect(page.locator('#in-country')).toHaveValue('AU');
+    await expect(page.locator('#in-amort')).toHaveValue('30');
+    await expect(page.locator('[data-term="0"]')).toHaveClass(/active/);
+    await expect(page.locator('#renewal-card')).toBeHidden();
+    await expect(page.locator('#in-offset')).toBeVisible();
+    await expect(page.locator('[data-country-preset="AU"]')).toHaveAttribute('aria-current', 'page');
+    expect(await page.title()).toContain('Australia');
+
+    await page.goto('/?country=uk');
+    await expect(page.locator('#in-country')).toHaveValue('UK');
+    await expect(page.locator('#in-amort')).toHaveValue('25');
+    await expect(page.locator('[data-term="5"]')).toHaveClass(/active/);
+    await expect(page.locator('#renewal-card')).toBeVisible();
+    await expect(page.locator('#renewal-title')).toHaveText('Year-5 Remortgage Stress-Test');
+    await expect(page.locator('[data-country-preset="UK"]')).toHaveAttribute('aria-current', 'page');
+    expect(await page.title()).toContain('United Kingdom');
+
+    await page.goto('/?country=ca');
+    await expect(page.locator('#in-country')).toHaveValue('CA');
+    await expect(page.locator('#in-amort')).toHaveValue('25');
+    await expect(page.locator('[data-term="5"]')).toHaveClass(/active/);
+    await expect(page.locator('[data-country-preset="CA"]')).toHaveAttribute('aria-current', 'page');
+    expect(await page.title()).toContain('Canada');
   });
 });

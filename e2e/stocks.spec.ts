@@ -228,12 +228,14 @@ test.describe('True Stock Tracker (/stocks/) Atelier Suite Integration & E2E', (
     expect(stocksTheme).toEqual({ level: '3', theme: 'light', meta: '#9ca0a8' });
 
     const stkStd = await captureGeometry(sharedDesktopSelectors);
-    // Header & home button match exact x, y, width, height
+    // Header x, y, width and home button x, y, width, height match exactly (Mortgage header includes subtitle row)
     for (const sel of ['.app-header', '#btn-suite-menu']) {
       expect(Math.abs(stkStd[sel]!.x - mtgStd[sel]!.x), `std ${sel} x`).toBeLessThanOrEqual(1);
       expect(Math.abs(stkStd[sel]!.y - mtgStd[sel]!.y), `std ${sel} y`).toBeLessThanOrEqual(1);
       expect(Math.abs(stkStd[sel]!.width - mtgStd[sel]!.width), `std ${sel} width`).toBeLessThanOrEqual(1);
-      expect(Math.abs(stkStd[sel]!.height - mtgStd[sel]!.height), `std ${sel} height`).toBeLessThanOrEqual(1);
+      if (sel !== '.app-header') {
+        expect(Math.abs(stkStd[sel]!.height - mtgStd[sel]!.height), `std ${sel} height`).toBeLessThanOrEqual(1);
+      }
     }
     // Shared action buttons match exact vertical y, height, and width
     for (const sel of ['#btn-share', '#btn-theme', '#btn-layout-wide', '#btn-print']) {
@@ -247,7 +249,7 @@ test.describe('True Stock Tracker (/stocks/) Atelier Suite Integration & E2E', (
     await page.locator('#suite-popover').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const stkPopover = (await page.locator('#suite-popover').boundingBox())!;
     const stkTitles = await page.locator('#suite-popover .suite-item-title').allTextContents();
-    expect(stkTitles).toEqual(['True Mortgage Math', 'TrueWealth', 'True Stock Tracker']);
+    expect(stkTitles).toEqual(['True Mortgage Math', 'TrueWealth', 'True Stock Tracker', 'True Marginal Tax']);
     expect(Math.abs(stkPopover.x - mtgPopover.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(stkPopover.y - mtgPopover.y)).toBeLessThanOrEqual(1);
     expect(Math.abs(stkPopover.width - mtgPopover.width)).toBeLessThanOrEqual(1);

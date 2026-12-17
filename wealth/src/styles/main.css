@@ -788,6 +788,12 @@ body {
   border-color: color-mix(in srgb, var(--wlth-stocks) 26%, transparent);
 }
 
+.suite-icon-tax {
+  color: var(--wlth-warn);
+  background: var(--wlth-warn-soft);
+  border-color: color-mix(in srgb, var(--wlth-warn) 28%, transparent);
+}
+
 .suite-item-body {
   display: flex;
   flex-direction: column;
@@ -4467,7 +4473,18 @@ select:focus-visible {
     width: 100%;
   }
   .th-full {
-    display: none;
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    clip-path: inset(50%) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
   }
   .th-short {
     display: inline;

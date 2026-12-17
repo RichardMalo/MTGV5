@@ -325,7 +325,7 @@ test.describe('TrueWealth Atelier E2E Smoke Suite', () => {
     await page.locator('#suite-popover').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const mtgPopover = (await page.locator('#suite-popover').boundingBox())!;
     const mtgTitles = await page.locator('#suite-popover .suite-item-title').allTextContents();
-    expect(mtgTitles).toEqual(['True Mortgage Math', 'TrueWealth', 'True Stock Tracker']);
+    expect(mtgTitles).toEqual(['True Mortgage Math', 'TrueWealth', 'True Stock Tracker', 'True Marginal Tax']);
 
     // Switch live to Wealth via Suite popover -> luminance tone 3 persists with zero flash
     await Promise.all([page.waitForURL('**/wealth/**'), page.click('#link-suite-wealth')]);
@@ -340,15 +340,23 @@ test.describe('TrueWealth Atelier E2E Smoke Suite', () => {
 
     const wltStdHeader = await captureGeometry(headerSelectors);
     const wltStdCols = await captureGeometry(['main.layout', 'form.inputs', 'section.results']);
+    const stdHeaderHeightDelta = mtgStdHeader['.app-header']!.height - wltStdHeader['.app-header']!.height;
+    expect(stdHeaderHeightDelta, 'Mortgage header includes subtitle row').toBeGreaterThan(10);
+    expect(stdHeaderHeightDelta, 'Mortgage header subtitle stays compact').toBeLessThan(48);
     for (const sel of headerSelectors) {
       expect(Math.abs(wltStdHeader[sel]!.x - mtgStdHeader[sel]!.x), `std ${sel} x`).toBeLessThanOrEqual(1);
       expect(Math.abs(wltStdHeader[sel]!.y - mtgStdHeader[sel]!.y), `std ${sel} y`).toBeLessThanOrEqual(1);
       expect(Math.abs(wltStdHeader[sel]!.width - mtgStdHeader[sel]!.width), `std ${sel} width`).toBeLessThanOrEqual(1);
-      expect(Math.abs(wltStdHeader[sel]!.height - mtgStdHeader[sel]!.height), `std ${sel} height`).toBeLessThanOrEqual(1);
+      if (sel !== '.app-header') {
+        expect(Math.abs(wltStdHeader[sel]!.height - mtgStdHeader[sel]!.height), `std ${sel} height`).toBeLessThanOrEqual(1);
+      }
     }
     for (const sel of ['main.layout', 'form.inputs', 'section.results']) {
       expect(Math.abs(wltStdCols[sel]!.x - mtgStdCols[sel]!.x), `std ${sel} x`).toBeLessThanOrEqual(1);
-      expect(Math.abs(wltStdCols[sel]!.y - mtgStdCols[sel]!.y), `std ${sel} y`).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(mtgStdCols[sel]!.y - wltStdCols[sel]!.y - stdHeaderHeightDelta),
+        `std ${sel} y tracks subtitle height`
+      ).toBeLessThanOrEqual(2);
       expect(Math.abs(wltStdCols[sel]!.width - mtgStdCols[sel]!.width), `std ${sel} width`).toBeLessThanOrEqual(1);
     }
 
@@ -357,7 +365,7 @@ test.describe('TrueWealth Atelier E2E Smoke Suite', () => {
     await page.locator('#suite-popover').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const wltPopover = (await page.locator('#suite-popover').boundingBox())!;
     const wltTitles = await page.locator('#suite-popover .suite-item-title').allTextContents();
-    expect(wltTitles).toEqual(['True Mortgage Math', 'TrueWealth', 'True Stock Tracker']);
+    expect(wltTitles).toEqual(['True Mortgage Math', 'TrueWealth', 'True Stock Tracker', 'True Marginal Tax']);
     expect(Math.abs(wltPopover.x - mtgPopover.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(wltPopover.y - mtgPopover.y)).toBeLessThanOrEqual(1);
     expect(Math.abs(wltPopover.width - mtgPopover.width)).toBeLessThanOrEqual(1);
@@ -398,11 +406,16 @@ test.describe('TrueWealth Atelier E2E Smoke Suite', () => {
 
     const mtgWideHeader = await captureGeometry(headerSelectors);
     const mtgWideCols = await captureGeometry(['form.inputs', 'section.results', '.hero', '.stats', '#chart-card', '.breakdown-card']);
+    const wideHeaderHeightDelta = mtgWideHeader['.app-header']!.height - wltWideHeader['.app-header']!.height;
+    expect(wideHeaderHeightDelta, 'Wide Mortgage header includes subtitle row').toBeGreaterThan(10);
+    expect(wideHeaderHeightDelta, 'Wide Mortgage header subtitle stays compact').toBeLessThan(48);
     for (const sel of headerSelectors) {
       expect(Math.abs(wltWideHeader[sel]!.x - mtgWideHeader[sel]!.x), `wide ${sel} x`).toBeLessThanOrEqual(1);
       expect(Math.abs(wltWideHeader[sel]!.y - mtgWideHeader[sel]!.y), `wide ${sel} y`).toBeLessThanOrEqual(1);
       expect(Math.abs(wltWideHeader[sel]!.width - mtgWideHeader[sel]!.width), `wide ${sel} width`).toBeLessThanOrEqual(1);
-      expect(Math.abs(wltWideHeader[sel]!.height - mtgWideHeader[sel]!.height), `wide ${sel} height`).toBeLessThanOrEqual(1);
+      if (sel !== '.app-header') {
+        expect(Math.abs(wltWideHeader[sel]!.height - mtgWideHeader[sel]!.height), `wide ${sel} height`).toBeLessThanOrEqual(1);
+      }
     }
     for (const sel of ['form.inputs', 'section.results', '.hero', '.stats', '#chart-card', '.breakdown-card']) {
       expect(Math.abs(wltWideCols[sel]!.x - mtgWideCols[sel]!.x), `wide ${sel} x`).toBeLessThanOrEqual(1);

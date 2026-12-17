@@ -1,0 +1,228 @@
+/**
+ * True Marginal Tax — Currency & percent formatting, live input masking, CSV & executive brief builders.
+ */
+
+import { PayDisplayMode, TaxAnalysis } from './types.js';
+
+const cadWholeFmt = new Intl.NumberFormat('en-CA', {
+  style: 'currency',
+  currency: 'CAD',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0
+});
+
+const cadCentsFmt = new Intl.NumberFormat('en-CA', {
+  style: 'currency',
+  currency: 'CAD',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
+
+export const taxFormatMoney = (amount: number, cents = false): string => {
+  const threshold = cents ? 0.005 : 0.5;
+  const clean = !Number.isFinite(amount) || Math.abs(amount) < threshold ? 0 : amount;
+  return (cents ? cadCentsFmt : cadWholeFmt).format(clean);
+};
+
+export const taxFormatSignedMoney = (delta: number, cents = false, suffix = ''): string => {
+  const threshold = cents ? 0.005 : 0.5;
+  if (!Number.isFinite(delta) || Math.abs(delta) < threshold) {
+    return `+${taxFormatMoney(0, cents)}${suffix}`;
+  }
+  const sign = delta < 0 ? '−' : '+';
+  return `${sign}${taxFormatMoney(Math.abs(delta), cents)}${suffix}`;
+};
+
+export const taxFormatCompactMoney = (val: number): string => {
+  if (!Number.isFinite(val)) return '$0';
+  const abs = Math.abs(val);
+  if (abs < 0.5) return '$0';
+  const sign = val < 0 ? '−' : '';
+  if (abs >= 999_950) {
+    const m = Math.round((abs / 1_000_000) * 10) / 10;
+    return `${sign}$${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}M`;
+  }
+  if (abs >= 999.5) {
+    const k = Math.round((abs / 1_000) * 10) / 10;
+    return `${sign}$${k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)}k`;
+  }
+  return `${sign}$${Math.round(abs)}`;
+};
+
+export const taxFormatPercent = (rate: number, decimals = 2): string => {
+  if (!Number.isFinite(rate)) return `${(0).toFixed(decimals)}%`;
+  const pct = rate * 100;
+  const clean = Math.abs(pct) < Math.pow(10, -(decimals + 1)) ? 0 : pct;
+  const sign = clean < 0 ? '−' : '';
+  return `${sign}${Math.abs(clean).toFixed(decimals)}%`;
+};
+
+export const taxFormatSignedPercent = (deltaRate: number, decimals = 2): string => {
+  if (!Number.isFinite(deltaRate) || Math.abs(deltaRate * 100) < 0.005) {
+    return `+${(0).toFixed(decimals)}%`;
+  }
+  const sign = deltaRate < 0 ? '−' : '+';
+  return `${sign}${Math.abs(deltaRate * 100).toFixed(decimals)}%`;
+};
+
+export const taxFormatPayAmount = (annualAmount: number, payMode: PayDisplayMode): { amount: number; unit: string } => {
+  if (payMode === 'monthly') return { amount: annualAmount / 12, unit: '/ month' };
+  if (payMode === 'biweekly') return { amount: annualAmount / 26, unit: '/ bi-weekly' };
+  return { amount: annualAmount, unit: '/ year' };
+};
+
+export const taxParseCurrencyInput = (raw: string): number => {
+  const cleaned = raw.replace(/[^0-9.-]/g, '');
+  if (!cleaned || cleaned === '-' || cleaned === '.' || cleaned === '-.') return NaN;
+  const n = parseFloat(cleaned);
+  return Number.isFinite(n) ? n : NaN;
+};
+
+export const taxFormatCurrencyInput = (value: number, maxDecimals = 0): string => {
+  if (!Number.isFinite(value)) return '';
+  const factor = Math.pow(10, maxDecimals);
+  const rounded = Math.round(value * factor) / factor;
+  const isNeg = rounded < 0;
+  const abs = Math.abs(rounded);
+  const [intPart, decPart] = String(abs).split('.');
+  const formattedInt = (intPart || '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `${isNeg ? '-' : ''}${formattedInt}${decPart !== undefined ? `.${decPart}` : ''}`;
+};
+
+export const taxFormatLiveCurrencyInput = (
+  raw: string,
+  caretPos: number,
+  maxDecimals = 0
+): { value: string; caret: number } => {
+  const clampedCaret = Math.max(0, Math.min(raw.length, caretPos));
+  let sigBeforeCaret = 0;
+  let seenDotBefore = false;
+  let decBeforeCaret = 0;
+
+  for (let i = 0; i < clampedCaret; i++) {
+    const ch = raw[i]!;
+    if (ch >= '0' && ch <= '9') {
+      if (!seenDotBefore) {
+        sigBeforeCaret++;
+      } else if (decBeforeCaret < maxDecimals) {
+        sigBeforeCaret++;
+        decBeforeCaret++;
+      }
+    } else if (ch === '.' && !seenDotBefore) {
+      seenDotBefore = true;
+      if (maxDecimals > 0) sigBeforeCaret++;
+    }
+  }
+
+  let intDigits = '';
+  let decDigits = '';
+  let hasDot = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (ch >= '0' && ch <= '9') {
+      if (hasDot) {
+        if (decDigits.length < maxDecimals) decDigits += ch;
+      } else {
+        intDigits += ch;
+      }
+    } else if (ch === '.' && !hasDot) {
+      hasDot = true;
+    }
+  }
+
+  const emitDot = hasDot && maxDecimals > 0;
+  if (!intDigits && !emitDot) return { value: '', caret: 0 };
+
+  const strippedLeadingZeros = intDigits.replace(/^0+(?=\d)/, '');
+  const zerosRemoved = intDigits.length - strippedLeadingZeros.length;
+  const prependedZero = !strippedLeadingZeros && emitDot ? 1 : 0;
+  const normalizedInt = strippedLeadingZeros || (emitDot ? '0' : '');
+  const adjustedSigBefore = Math.max(
+    0,
+    sigBeforeCaret - Math.min(zerosRemoved, sigBeforeCaret) + (seenDotBefore ? prependedZero : 0)
+  );
+
+  const formattedInt = normalizedInt.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const formatted = emitDot ? `${formattedInt}.${decDigits}` : formattedInt;
+
+  let nextCaret = formatted.length;
+  if (adjustedSigBefore === 0) {
+    nextCaret = 0;
+  } else {
+    let seen = 0;
+    for (let i = 0; i < formatted.length; i++) {
+      const ch = formatted[i]!;
+      if ((ch >= '0' && ch <= '9') || ch === '.') {
+        seen++;
+        if (seen === adjustedSigBefore) {
+          nextCaret = i + 1;
+          break;
+        }
+      }
+    }
+  }
+  return { value: formatted, caret: nextCaret };
+};
+
+export const taxBuildCsvFilename = (a: TaxAnalysis): string => {
+  const inc = Math.max(0, Math.round(a.inputs.income));
+  const incSlug = inc >= 1_000 ? `${Math.round(inc / 1_000)}k` : String(inc);
+  return `truemarginaltax-${a.inputs.province}-${a.inputs.year}-${incSlug}.csv`;
+};
+
+export const taxBuildComparisonCsv = (a: TaxAnalysis): string => {
+  const lines = [
+    `Canada ${a.inputs.year} Personal Tax Comparison — Gross Income: ${taxFormatMoney(a.inputs.income)}${a.inputs.rrspContribution > 0 ? ` (RRSP Deduction: ${taxFormatMoney(a.inputs.rrspContribution)})` : ''}`,
+    'Province,Code,Taxable Income,Federal Tax,Provincial/Territorial Tax,Total Tax Payable,After-Tax Income,Average Tax Rate,Marginal Tax Rate,Marginal Capital Gains,Marginal Eligible Dividends,Marginal Ineligible Dividends'
+  ];
+
+  for (const r of a.allProvinces) {
+    lines.push(
+      [
+        `"${r.provinceName}"`,
+        r.province,
+        r.taxableIncome.toFixed(2),
+        r.federalTax.toFixed(2),
+        r.provincialTax.toFixed(2),
+        r.totalTax.toFixed(2),
+        r.afterTaxIncome.toFixed(2),
+        (r.averageRate * 100).toFixed(2) + '%',
+        (r.marginal.ordinary * 100).toFixed(2) + '%',
+        (r.marginal.capitalGains * 100).toFixed(2) + '%',
+        (r.marginal.eligibleDividends * 100).toFixed(2) + '%',
+        (r.marginal.nonEligibleDividends * 100).toFixed(2) + '%'
+      ].join(',')
+    );
+  }
+  return lines.join('\n');
+};
+
+export const taxBuildExecutiveSummary = (a: TaxAnalysis, pinned?: TaxAnalysis | null): string => {
+  const s = a.selected;
+  const lines = [
+    `TRUE MARGINAL TAX — ${s.provinceName.toUpperCase()} (${s.year} TAX YEAR)`,
+    `Gross Earned Income: ${taxFormatMoney(s.grossIncome)}${s.rrspDeduction > 0 ? ` · RRSP Deduction: −${taxFormatMoney(s.rrspDeduction)} · Taxable Income: ${taxFormatMoney(s.taxableIncome)}` : ''}`,
+    `After-Tax Income (You Keep): ${taxFormatMoney(s.afterTaxIncome)} / yr (${taxFormatMoney(s.afterTaxIncome / 12)} / mo · ${taxFormatMoney(s.afterTaxIncome / 26)} / bi-weekly)`,
+    `Total Tax Payable: ${taxFormatMoney(s.totalTax)} (Federal ${taxFormatMoney(s.federalTax)} + Provincial ${taxFormatMoney(s.provincialTax)})`,
+    `Average Tax Rate: ${taxFormatPercent(s.averageRate)} · Keep Rate: ${taxFormatPercent(s.keepRate)}`,
+    `Marginal Tax Rates: Ordinary ${taxFormatPercent(s.marginal.ordinary)} | Capital Gains ${taxFormatPercent(s.marginal.capitalGains)} | Eligible Div ${taxFormatPercent(s.marginal.eligibleDividends)} | Ineligible Div ${taxFormatPercent(s.marginal.nonEligibleDividends)}`,
+    `Tax Freedom Day: ${s.taxFreedomDateLabel}, ${s.year}`
+  ];
+
+  if (a.rrspTaxSavings >= 1) {
+    lines.push(
+      `RRSP Tax Savings: ${taxFormatMoney(a.rrspTaxSavings)} (${taxFormatPercent(a.rrspEffectiveRefundRate, 1)} effective refund rate)`
+    );
+  }
+
+  if (pinned) {
+    const p = pinned.selected;
+    const diffKeep = s.afterTaxIncome - p.afterTaxIncome;
+    lines.push(
+      `Vs. Pinned Plan A (${p.provinceName} ${p.year} @ ${taxFormatMoney(p.grossIncome)}): ${taxFormatSignedMoney(diffKeep)} after-tax / yr`
+    );
+  }
+
+  lines.push('Estimates for illustration purposes only — not tax or accounting advice.');
+  return lines.join('\n');
+};

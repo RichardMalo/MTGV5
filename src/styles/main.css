@@ -517,10 +517,19 @@ body {
   width: 100%;
   max-width: 1140px;
   margin: 0 auto;
-  padding: calc(20px + env(safe-area-inset-top, 0px)) 24px 8px;
+  padding: calc(20px + env(safe-area-inset-top, 0px)) 24px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.app-header-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  width: 100%;
+  min-width: 0;
 }
 
 .brand-switcher {
@@ -752,6 +761,12 @@ body {
   border-color: color-mix(in srgb, var(--mtg-stocks) 26%, transparent);
 }
 
+.suite-icon-tax {
+  color: var(--mtg-warn);
+  background: var(--mtg-warn-soft);
+  border-color: color-mix(in srgb, var(--mtg-warn) 28%, transparent);
+}
+
 .suite-item-body {
   display: flex;
   flex-direction: column;
@@ -879,9 +894,9 @@ body {
 }
 
 .app-subtitle {
-  margin: -4px 0 -4px;
-  padding: 0 2px;
-  font-size: 0.83rem;
+  margin: 0;
+  padding: 0 0 0 48px;
+  font-size: 0.82rem;
   line-height: 1.4;
   color: var(--mtg-muted);
   letter-spacing: -0.005em;
@@ -4424,6 +4439,45 @@ td.col-balance {
   line-height: 1.45;
 }
 
+.country-preset-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 7px;
+  margin: 0 0 10px;
+  font-size: 0.75rem;
+  color: var(--mtg-muted);
+}
+
+.country-preset-label {
+  font-weight: 600;
+  color: var(--mtg-text-secondary);
+}
+
+.country-preset-nav a {
+  color: var(--mtg-muted);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: color 0.16s ease, border-color 0.16s ease;
+}
+
+.country-preset-nav a:hover,
+.country-preset-nav a:focus-visible {
+  color: var(--mtg-primary);
+  border-bottom-color: currentColor;
+}
+
+.country-preset-nav a[aria-current='page'] {
+  color: var(--mtg-text);
+  font-weight: 600;
+}
+
+.country-preset-sep {
+  opacity: 0.55;
+  user-select: none;
+}
+
 .disclaimer p {
   margin: 0;
 }
@@ -4524,6 +4578,10 @@ select:focus-visible {
 @media screen and (max-width: 640px) {
   .app-header {
     padding: calc(14px + env(safe-area-inset-top, 0px)) 10px 6px;
+    gap: 6px;
+    align-items: stretch;
+  }
+  .app-header-top {
     gap: 8px;
     align-items: flex-start;
   }
@@ -4559,7 +4617,9 @@ select:focus-visible {
   }
   .app-subtitle {
     margin: 0;
-    font-size: 0.78rem;
+    padding: 0;
+    font-size: 0.76rem;
+    line-height: 1.38;
   }
   .layout {
     padding: 8px 10px 18px;
@@ -4598,7 +4658,18 @@ select:focus-visible {
   }
 
   .th-full {
-    display: none;
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    clip-path: inset(50%) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
   }
 
   .th-short {
@@ -4862,8 +4933,24 @@ select:focus-visible {
     border: 1px solid rgba(5, 150, 105, 0.35);
   }
 
+  td.col-date,
+  td.col-year {
+    position: relative;
+  }
+
   .date-yr-full {
-    display: none !important;
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    clip-path: inset(50%) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
   }
 
   .date-yr-short {
@@ -4893,6 +4980,9 @@ select:focus-visible {
   .app-header {
     padding-left: 8px;
     padding-right: 8px;
+    gap: 5px;
+  }
+  .app-header-top {
     gap: 6px;
   }
   .brand-name {
@@ -5027,6 +5117,7 @@ select:focus-visible {
   .suite-popover,
   .share-tooltip,
   .math-faq-section,
+  .country-preset-nav,
   .app-subtitle,
   .brand-chevron {
     display: none !important;
@@ -6061,6 +6152,10 @@ html[data-theme='dark'] .stat-interactive.is-open .stat-target-hint,
   padding: 18px 20px;
 }
 
+.renewal-card[hidden] {
+  display: none !important;
+}
+
 .renewal-top {
   display: flex;
   align-items: center;
@@ -6353,11 +6448,6 @@ html[data-layout='wide'] .btn-layout-wide {
   }
 
   /* Architectural ordering for balanced widescreen editorial cadence */
-  html[data-layout='wide'] #app-hero-subtitle {
-    order: 0;
-    margin: -6px 0 -8px;
-  }
-
   html[data-layout='wide'] #pinned-bar {
     order: 1;
   }

@@ -1,0 +1,1071 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>True Marginal Tax — Canadian Marginal Tax Rate &amp; Take-Home Calculator (2026 &amp; 2027)</title>
+    <meta
+      name="description"
+      content="Calculate your 2026 or 2027 Canadian marginal tax rate, take-home pay, federal vs. provincial brackets, capital gains, and dividend tax rates across all 13 provinces and territories — 100% private in your browser."
+    />
+    <link rel="canonical" href="https://truemortgagemath.com/MarginalTax/" />
+    <meta property="og:site_name" content="True Marginal Tax" />
+    <meta property="og:locale" content="en_CA" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="True Marginal Tax — Canadian Marginal Tax Rate &amp; Take-Home Calculator" />
+    <meta
+      property="og:description"
+      content="Compare 2026 and 2027 Canadian income tax, take-home pay, marginal vs. average rates, and all 13 provinces &amp; territories — 100% private in your browser."
+    />
+    <meta property="og:url" content="https://truemortgagemath.com/MarginalTax/" />
+    <meta property="og:image" content="https://truemortgagemath.com/assets/og-image.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="True Marginal Tax — Canadian Marginal Tax Rate Calculator (2026 &amp; 2027)" />
+    <meta
+      name="twitter:description"
+      content="Instant Canadian federal + provincial marginal tax rate, take-home pay, and $500k keep-vs-tax visualization across all 13 provinces &amp; territories."
+    />
+    <meta name="twitter:image" content="https://truemortgagemath.com/assets/og-image.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "@id": "https://truemortgagemath.com/MarginalTax/#webapp",
+            "name": "True Marginal Tax",
+            "url": "https://truemortgagemath.com/MarginalTax/",
+            "applicationCategory": "FinanceApplication",
+            "operatingSystem": "Any",
+            "browserRequirements": "Requires JavaScript. Runs 100% client-side in modern browsers.",
+            "isAccessibleForFree": true,
+            "inLanguage": "en-CA",
+            "description": "Canadian personal marginal tax rate and take-home income calculator for the 2026 and 2027 taxation years across all 13 provinces and territories.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "CAD"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is the difference between marginal tax rate and average tax rate?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Your marginal tax rate applies only to your next dollar of taxable income inside your highest bracket. Your average (effective) tax rate is total tax payable divided by total income, which is always lower because earlier dollars are taxed in lower brackets or sheltered by the Basic Personal Amount."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Why did Canadian federal tax rates and brackets change for 2026 and 2027?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The lowest federal personal tax rate sits at 14.00% for 2026 and 2027, and CRA indexes federal brackets and the Basic Personal Amount by 2.0% for 2026 and 2.6% for 2027. Provinces independently apply their own CPI indexation rules, freezes, surtaxes, and dividend credit adjustments."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How are capital gains and Canadian dividends taxed differently from salary?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "In 2026 and 2027, only 50% of realized capital gains are included in taxable income, cutting the marginal rate in half relative to salary. Eligible Canadian dividends receive a 38% gross-up and enhanced federal/provincial dividend tax credits, while non-eligible (small business) dividends use a 15% gross-up and smaller credits."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does this calculator include CPP, QPP, EI, or personal tax credits?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "By default it models statutory Federal and Provincial/Territorial personal income tax, Basic Personal Amount credits (including Federal, Yukon, and Manitoba phase-outs), Ontario Surtax, and Quebec's 16.5% federal abatement, with optional toggles for RRSP deductions, Ontario Health Premium, and the Canada Employment Amount. Payroll deductions (CPP/QPP/EI) and specialized credits are excluded for illustration clarity."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#090b10" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ccced2" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/svg+xml" href="/MarginalTax/favicon.svg" />
+    <link rel="manifest" href="/MarginalTax/manifest.json" />
+    <script>
+      (function () {
+        var taxStoredTheme = null;
+        try {
+          taxStoredTheme = localStorage.getItem('atelier:theme') || localStorage.getItem('truemarginaltax:theme');
+        } catch (taxErr) {}
+        var taxThemeLevel = null;
+        if (
+          taxStoredTheme === '1' ||
+          taxStoredTheme === '2' ||
+          taxStoredTheme === '3' ||
+          taxStoredTheme === '4' ||
+          taxStoredTheme === '5'
+        ) {
+          taxThemeLevel = taxStoredTheme;
+        } else if (taxStoredTheme === 'dark') {
+          taxThemeLevel = '5';
+        } else if (taxStoredTheme === 'light') {
+          taxThemeLevel = '2';
+        } else {
+          var taxPrefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          taxThemeLevel = taxPrefersDark ? '5' : '2';
+        }
+        document.documentElement.setAttribute('data-theme-level', taxThemeLevel);
+        document.documentElement.setAttribute('data-theme', Number(taxThemeLevel) >= 4 ? 'dark' : 'light');
+        var taxStoredLayout = null;
+        try {
+          taxStoredLayout = localStorage.getItem('atelier:layout') || localStorage.getItem('truemarginaltax:layout');
+        } catch (taxErr) {}
+        if (taxStoredLayout === 'wide') {
+          document.documentElement.setAttribute('data-layout', 'wide');
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="./src/styles/main.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="app-header-top">
+        <div class="brand-switcher" id="brand-switcher">
+          <div class="brand" id="brand-trigger">
+            <button
+              id="btn-suite-menu"
+              class="brand-emblem brand-home-btn"
+              type="button"
+              title="Atelier Financial Suite — switch calculators"
+              aria-label="Open Atelier Financial Suite menu"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="suite-popover"
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 19.5h18" opacity="0.45" />
+                <path d="M5 16v-3h4v3" />
+                <path d="M10 16V9.5h4V16" />
+                <path d="M15 16V5.5h4V16" />
+                <circle cx="7" cy="8" r="1.5" />
+                <path d="M5.5 11L9.5 6" opacity="0.7" />
+              </svg>
+            </button>
+            <div class="brand-text">
+              <div class="brand-name-row">
+                <h1 class="brand-name">TRUE MARGINAL TAX</h1>
+                <svg class="brand-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </div>
+              <span class="brand-tag">ATELIER · CANADA 2026 / 2027</span>
+            </div>
+          </div>
+
+          <div class="suite-popover" id="suite-popover" role="menu" aria-label="Atelier Financial Suite" hidden>
+            <div class="suite-popover-head">
+              <span class="suite-popover-eye">Atelier Suite</span>
+              <span class="suite-popover-badge">Auto-saved</span>
+            </div>
+            <div class="suite-list">
+              <a
+                class="suite-item"
+                id="link-suite-mortgage"
+                href="/"
+                role="menuitem"
+                data-suite-link="mortgage"
+              >
+                <span class="suite-item-icon suite-icon-mortgage" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 10.5L12 3l9 7.5" />
+                    <path d="M5 9.5V20a1 1 0 001 1h12a1 1 0 001-1V9.5" />
+                    <path d="M9 21V12h6v9" />
+                  </svg>
+                </span>
+                <span class="suite-item-body">
+                  <span class="suite-item-title">True Mortgage Math</span>
+                  <span class="suite-item-desc">Payoff, renewal &amp; amortization</span>
+                </span>
+                <span class="suite-item-arrow" aria-hidden="true">→</span>
+              </a>
+
+              <a
+                class="suite-item"
+                id="link-suite-wealth"
+                href="/wealth/"
+                role="menuitem"
+                data-suite-link="wealth"
+              >
+                <span class="suite-item-icon suite-icon-wealth" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 19h18" opacity="0.45" />
+                    <path d="M4 16.5C8.5 15.8 11.5 13 15 8.8L19.5 4.5" />
+                    <polyline points="14.5 4.5 19.5 4.5 19.5 9.5" />
+                    <circle cx="12.5" cy="11.6" r="1.4" fill="currentColor" stroke="none" />
+                  </svg>
+                </span>
+                <span class="suite-item-body">
+                  <span class="suite-item-title">TrueWealth</span>
+                  <span class="suite-item-desc">Compounding &amp; real wealth</span>
+                </span>
+                <span class="suite-item-arrow" aria-hidden="true">→</span>
+              </a>
+
+              <a
+                class="suite-item"
+                id="link-suite-stocks"
+                href="/stocks/"
+                role="menuitem"
+                data-suite-link="stocks"
+              >
+                <span class="suite-item-icon suite-icon-stocks" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 19.5h18" opacity="0.4" />
+                    <path d="M6.5 11v6" opacity="0.6" />
+                    <rect x="4.75" y="12.5" width="3.5" height="3.2" rx="0.8" fill="currentColor" stroke="none" opacity="0.6" />
+                    <path d="M12 7.5v8.2" opacity="0.8" />
+                    <rect x="10.25" y="9.2" width="3.5" height="4.8" rx="0.8" fill="currentColor" stroke="none" opacity="0.8" />
+                    <path d="M17.5 4.2v9.6" />
+                    <rect x="15.75" y="5.8" width="3.5" height="6.2" rx="0.8" fill="currentColor" stroke="none" />
+                  </svg>
+                </span>
+                <span class="suite-item-body">
+                  <span class="suite-item-title">True Stock Tracker</span>
+                  <span class="suite-item-desc">Live holdings, P/E &amp; charts</span>
+                </span>
+                <span class="suite-item-arrow" aria-hidden="true">→</span>
+              </a>
+
+              <button type="button" class="suite-item is-current" role="menuitem" aria-current="page" data-suite-current="tax">
+                <span class="suite-item-icon suite-icon-tax" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 19.5h18" opacity="0.45" />
+                    <path d="M5 16v-3h4v3" />
+                    <path d="M10 16V9.5h4V16" />
+                    <path d="M15 16V5.5h4V16" />
+                    <circle cx="7" cy="8" r="1.5" />
+                    <path d="M5.5 11L9.5 6" opacity="0.7" />
+                  </svg>
+                </span>
+                <span class="suite-item-body">
+                  <span class="suite-item-title">True Marginal Tax</span>
+                  <span class="suite-item-desc">Canada 2026/27 tax brackets &amp; take-home</span>
+                </span>
+                <span class="suite-item-pill">Current</span>
+              </button>
+            </div>
+            <p class="suite-popover-foot">Your tax figures stay saved privately on this device when you switch.</p>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <button id="btn-pin" class="btn-header btn-pin" type="button" title="Pin current scenario as Plan A to compare against another province, year, or income" aria-label="Pin to compare" aria-pressed="false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 17v5" />
+              <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+            </svg>
+            <span class="btn-text" id="btn-pin-text">Pin to compare</span>
+          </button>
+
+          <div class="share-control" id="share-control">
+            <button
+              id="btn-share"
+              class="btn-header"
+              type="button"
+              title="Encodes your scenario in the link — nothing is saved on a server."
+              aria-label="Share calculation"
+              aria-describedby="share-tooltip"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                <polyline points="16 6 12 2 8 6" />
+                <line x1="12" y1="2" x2="12" y2="15" />
+              </svg>
+              <span class="btn-text">Share</span>
+            </button>
+            <span class="share-tooltip" id="share-tooltip" role="tooltip">
+              Encodes your scenario in the link — nothing is saved on a server.
+            </span>
+          </div>
+
+          <div class="theme-control" id="theme-control">
+            <button
+              id="btn-theme"
+              class="btn-header btn-header-utility icon-only"
+              type="button"
+              title="Appearance &amp; luminance (1–5)"
+              aria-label="Appearance and luminance menu"
+              aria-haspopup="true"
+              aria-expanded="false"
+              aria-controls="theme-popover"
+            >
+              <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="5" />
+                <line x1="12" y1="1" x2="12" y2="3" />
+                <line x1="12" y1="21" x2="12" y2="23" />
+                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                <line x1="1" y1="12" x2="3" y2="12" />
+                <line x1="21" y1="12" x2="23" y2="12" />
+                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+              </svg>
+              <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            </button>
+            <div class="theme-popover" id="theme-popover" role="region" aria-label="Luminance tone selector" aria-hidden="true" hidden></div>
+          </div>
+
+          <button
+            id="btn-layout-wide"
+            class="btn-header btn-header-utility icon-only btn-layout-wide"
+            type="button"
+            title="Switch to wide studio layout"
+            aria-label="Switch to wide studio layout"
+            aria-pressed="false"
+          >
+            <svg class="icon-wide-expand" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="4" width="20" height="16" rx="2" />
+              <polyline points="9 9 6 12 9 15" />
+              <polyline points="15 9 18 12 15 15" />
+              <line x1="6" y1="12" x2="18" y2="12" />
+            </svg>
+            <svg class="icon-wide-compress" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="4" width="20" height="16" rx="2" />
+              <polyline points="7 9 10 12 7 15" />
+              <polyline points="17 9 14 12 17 15" />
+              <line x1="5" y1="12" x2="10" y2="12" />
+              <line x1="14" y1="12" x2="19" y2="12" />
+            </svg>
+          </button>
+
+          <button id="btn-print" class="btn-header btn-header-utility icon-only" type="button" title="Print executive tax statement" aria-label="Print statement">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 6 2 18 2 18 9" />
+              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+              <rect x="6" y="14" width="12" height="8" />
+            </svg>
+          </button>
+
+          <button id="btn-reset" class="btn-link" type="button">Reset</button>
+        </div>
+      </div>
+      <p class="app-subtitle" id="app-hero-subtitle">
+        Pick a Canadian province and taxation year to estimate what you keep vs. pay across federal &amp; provincial brackets — 100% private in your browser.
+      </p>
+    </header>
+
+    <main class="layout">
+      <!-- ================= LEFT RAIL: INPUTS + MINI $500K OVERVIEW ================= -->
+      <div class="sidebar">
+        <form class="inputs" id="tax-form" autocomplete="off" novalidate>
+          <div class="card input-bubble input-core">
+            <div class="menu-bubble-head">
+              <span class="menu-icon menu-icon-tax" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 19.5h18" opacity="0.45" />
+                  <path d="M5 16v-3h4v3" />
+                  <path d="M10 16V9.5h4V16" />
+                  <path d="M15 16V5.5h4V16" />
+                </svg>
+              </span>
+              <div class="menu-head-text">
+                <h2 class="menu-title">Income &amp; jurisdiction</h2>
+                <p class="menu-sub">Province, taxation year &amp; earned income</p>
+              </div>
+            </div>
+
+            <!-- Province Selector + 2026 / 2027 Taxation Year Toggle right beside it -->
+            <div class="row-2 province-year-row">
+              <div class="field grow province-field">
+                <label for="in-province">Province / Territory</label>
+                <select id="in-province" data-key="province">
+                  <option value="BC">British Columbia</option>
+                  <option value="AB">Alberta</option>
+                  <option value="SK">Saskatchewan</option>
+                  <option value="MB">Manitoba</option>
+                  <option value="ON" selected>Ontario</option>
+                  <option value="QC">Quebec</option>
+                  <option value="NB">New Brunswick</option>
+                  <option value="NS">Nova Scotia</option>
+                  <option value="PE">Prince Edward Island</option>
+                  <option value="NL">Newfoundland &amp; Labrador</option>
+                  <option value="NT">Northwest Territories</option>
+                  <option value="YT">Yukon</option>
+                  <option value="NU">Nunavut</option>
+                </select>
+              </div>
+
+              <div class="field year-toggle-field">
+                <label id="year-toggle-label">Tax year</label>
+                <div class="segmented segmented-year" id="year-toggle" role="radiogroup" aria-labelledby="year-toggle-label">
+                  <button type="button" class="seg-btn active" id="btn-year-2026" data-year="2026" role="radio" aria-checked="true">2026</button>
+                  <button type="button" class="seg-btn" id="btn-year-2027" data-year="2027" role="radio" aria-checked="false">2027</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Annual Earned / Taxable Income -->
+            <div class="field">
+              <div class="field-header">
+                <label for="in-income">Annual earned income</label>
+                <span class="ltv-tag" id="bracket-tier-badge">—</span>
+              </div>
+              <div class="input-wrap">
+                <span class="prefix">$</span>
+                <input id="in-income" data-key="income" data-format="currency" type="text" inputmode="decimal" placeholder="75,000" />
+              </div>
+              <div class="slider-wrap">
+                <input id="slider-income" class="hairline-slider" type="range" min="0" max="500000" step="1000" value="75000" aria-label="Adjust annual earned income" />
+              </div>
+              <div class="quick-pills" id="income-quick-pills" role="group" aria-label="Income presets">
+                <span class="quick-pill-label">Quick</span>
+                <button type="button" class="micro-pill" data-income="50000">$50k</button>
+                <button type="button" class="micro-pill" data-income="75000">$75k</button>
+                <button type="button" class="micro-pill" data-income="100000">$100k</button>
+                <button type="button" class="micro-pill" data-income="150000">$150k</button>
+                <button type="button" class="micro-pill" data-income="250000">$250k</button>
+                <button type="button" class="micro-pill" data-income="500000">$500k</button>
+              </div>
+            </div>
+
+            <p class="hint" id="province-index-hint"></p>
+          </div>
+
+          <!-- Optional Collapsible Drawer: RRSP & Statutory Adjustments -->
+          <details class="card section section-bubble section-featured" id="options-section">
+            <summary class="section-summary">
+              <span class="section-summary-lead">
+                <span class="menu-icon menu-icon-rrsp" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                  </svg>
+                </span>
+                <span class="menu-head-text">
+                  <span class="menu-title-row">
+                    <span class="menu-title">RRSP &amp; tax options</span>
+                    <span class="section-status-pill is-active" id="options-status-pill" hidden>Active</span>
+                  </span>
+                  <span class="menu-sub">RRSP deduction, OHP &amp; employment credit · optional</span>
+                </span>
+              </span>
+              <span class="expand-pill" aria-hidden="true">
+                <span class="expand-pill-open">Expand</span>
+                <span class="expand-pill-close">Hide</span>
+                <svg class="expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </span>
+            </summary>
+            <div class="section-body">
+              <div class="field">
+                <div class="field-header">
+                  <label for="in-rrsp">RRSP contribution</label>
+                  <span class="ltv-tag" id="rrsp-limit-badge">Max $33,810</span>
+                </div>
+                <div class="input-wrap">
+                  <span class="prefix">$</span>
+                  <input id="in-rrsp" data-key="rrspContribution" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+                </div>
+                <div class="slider-wrap">
+                  <input id="slider-rrsp" class="hairline-slider" type="range" min="0" max="33810" step="500" value="0" aria-label="Adjust RRSP contribution" />
+                </div>
+                <div class="quick-pills" role="group" aria-label="RRSP contribution presets">
+                  <span class="quick-pill-label">RRSP</span>
+                  <button type="button" class="micro-pill" data-rrsp="0">$0</button>
+                  <button type="button" class="micro-pill" data-rrsp="5000">$5k</button>
+                  <button type="button" class="micro-pill" data-rrsp="10000">$10k</button>
+                  <button type="button" class="micro-pill" data-rrsp="20000">$20k</button>
+                  <button type="button" class="micro-pill" id="btn-rrsp-max18" data-rrsp="max18">18% Max</button>
+                </div>
+              </div>
+
+              <div class="option-toggle-list">
+                <label class="option-switch-row" id="row-toggle-ohp" for="toggle-ohp">
+                  <span class="option-switch-copy">
+                    <span class="option-switch-title">Include Ontario Health Premium</span>
+                    <span class="option-switch-sub" id="ohp-toggle-sub">Form ON428 ($0–$900 tiered levy)</span>
+                  </span>
+                  <span class="hero-toggle">
+                    <input type="checkbox" id="toggle-ohp" role="switch" aria-label="Include Ontario Health Premium" />
+                    <span class="hero-toggle-track" aria-hidden="true"><span class="hero-toggle-thumb"></span></span>
+                  </span>
+                </label>
+
+                <label class="option-switch-row" for="toggle-emp-amount">
+                  <span class="option-switch-copy">
+                    <span class="option-switch-title">Include Canada Employment Amount</span>
+                    <span class="option-switch-sub" id="emp-toggle-sub">T4 federal credit ($1,501 × 14% = $210)</span>
+                  </span>
+                  <span class="hero-toggle">
+                    <input type="checkbox" id="toggle-emp-amount" role="switch" aria-label="Include Canada Employment Amount" />
+                    <span class="hero-toggle-track" aria-hidden="true"><span class="hero-toggle-thumb"></span></span>
+                  </span>
+                </label>
+              </div>
+            </div>
+          </details>
+        </form>
+
+        <!-- MINI GENERAL OVERVIEW CARD: $500,000 Income Keep vs. Government Takes -->
+        <section class="card mini-overview-card" id="mini-overview-card" aria-labelledby="mini-overview-heading">
+          <div class="mini-overview-head">
+            <div>
+              <div class="mini-overview-eye">General Overview · $500,000 Scale</div>
+              <h2 class="mini-overview-title" id="mini-overview-heading">What you keep vs. government takes</h2>
+            </div>
+            <span class="mini-overview-badge" id="mini-overview-badge">Ont. · 2026</span>
+          </div>
+
+          <div class="mini-chart-wrap" id="chart-mini-overview"></div>
+
+          <div class="mini-legend">
+            <span><i class="swatch keep"></i>You keep</span>
+            <span><i class="swatch gov"></i>Government takes</span>
+            <span class="mini-legend-tip">Click chart to set income</span>
+          </div>
+
+          <div class="mini-500k-summary">
+            <div class="mini-500k-label-row">
+              <span class="mini-500k-label">At <strong>$500,000</strong> earned income</span>
+              <span class="mini-500k-top-rate" id="out-500k-top-rate">—</span>
+            </div>
+            <div class="bar mini-bar" id="mini-500k-bar">
+              <div class="bar-seg keep" id="mini-bar-keep"></div>
+              <div class="bar-seg gov" id="mini-bar-gov"></div>
+            </div>
+            <div class="mini-500k-grid">
+              <div class="mini-metric">
+                <span class="mini-metric-label"><i class="swatch keep"></i>You keep</span>
+                <strong class="mini-metric-val good" id="out-500k-keep">—</strong>
+                <span class="mini-metric-pct" id="out-500k-keep-pct">—</span>
+              </div>
+              <div class="mini-metric mini-metric-right">
+                <span class="mini-metric-label"><i class="swatch gov"></i>Gov takes</span>
+                <strong class="mini-metric-val gov" id="out-500k-gov">—</strong>
+                <span class="mini-metric-pct" id="out-500k-gov-pct">—</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ================= RIGHT RAIL: PERSONAL RESULTS & GRAPHS ================= -->
+      <section class="results">
+        <div id="sr-summary" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+        <!-- Pinned Plan A Context Bar -->
+        <div class="pinned-bar" id="pinned-bar" hidden>
+          <div class="pinned-bar-info">
+            <span class="pinned-dot" aria-hidden="true"></span>
+            <span class="pinned-bar-label">Comparing vs. <strong>Plan A</strong></span>
+            <span class="pinned-bar-meta" id="pinned-bar-meta"></span>
+          </div>
+          <div class="pinned-bar-actions">
+            <button type="button" class="pinned-action-btn" id="btn-pin-swap" title="Swap Plan A and current Plan B">Swap</button>
+            <button type="button" class="pinned-action-btn" id="btn-pin-restore" title="Restore pinned Plan A">Restore</button>
+            <button type="button" class="pinned-action-btn pinned-clear-btn" id="btn-pin-clear" title="Clear pinned comparison" aria-label="Clear pinned comparison">Clear</button>
+          </div>
+        </div>
+
+        <!-- Hero Card: What You Keep (After-Tax Income) -->
+        <div class="card hero">
+          <div class="hero-top">
+            <div class="hero-label">AFTER-TAX INCOME YOU KEEP</div>
+            <div class="hero-pay-switch" id="pay-mode-switch" role="radiogroup" aria-label="Take-home display interval">
+              <button type="button" class="hero-pay-btn active" data-pay-mode="annual" role="radio" aria-checked="true">Annual</button>
+              <button type="button" class="hero-pay-btn" data-pay-mode="monthly" role="radio" aria-checked="false">Monthly</button>
+              <button type="button" class="hero-pay-btn" data-pay-mode="biweekly" role="radio" aria-checked="false">Bi-Wk</button>
+            </div>
+          </div>
+
+          <div class="hero-amount">
+            <span class="hero-display-static">
+              <span id="out-after-tax">—</span>
+              <span class="hero-freq" id="out-pay-unit">/ year</span>
+            </span>
+          </div>
+
+          <div class="hero-delta-row" id="hero-delta-row" hidden>
+            <span class="delta-badge delta-hero" id="delta-keep"></span>
+            <span class="delta-badge delta-hero" id="delta-tax" hidden></span>
+          </div>
+
+          <div class="hero-sub" id="out-hero-sub"></div>
+        </div>
+
+        <!-- 3 Stat Cards -->
+        <div class="stats">
+          <div class="card stat">
+            <div class="stat-label">Tax payable</div>
+            <div class="stat-value" id="out-total-tax">—</div>
+            <div class="delta-badge" id="delta-stat-tax" hidden></div>
+            <div class="stat-foot" id="out-tax-split"></div>
+          </div>
+          <div class="card stat">
+            <div class="stat-label">Average tax rate</div>
+            <div class="stat-value" id="out-avg-rate">—</div>
+            <div class="delta-badge" id="delta-stat-avg" hidden></div>
+            <div class="stat-foot" id="out-avg-sub"></div>
+          </div>
+          <div class="card stat">
+            <div class="stat-label">Marginal tax rate</div>
+            <div class="stat-value" id="out-marginal-rate">—</div>
+            <div class="delta-badge" id="delta-stat-marg" hidden></div>
+            <div class="stat-foot" id="out-marginal-split"></div>
+          </div>
+        </div>
+
+        <!-- RRSP Savings Highlight Card (visible when RRSP > $0) -->
+        <div class="card savings" id="rrsp-savings-card" hidden>
+          <div class="savings-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          </div>
+          <div>
+            <div class="savings-title" id="out-rrsp-savings-title"></div>
+            <div class="savings-sub" id="out-rrsp-savings-sub"></div>
+          </div>
+        </div>
+
+        <!-- Dynamic Contextual Notes -->
+        <ul class="notes" id="notes"></ul>
+
+        <!-- Personal Taxation Interactive Charts Carousel -->
+        <div class="card chart-card" id="chart-card">
+          <div class="chart-header">
+            <div class="chart-title-group">
+              <span class="card-title chart-active-title" id="chart-active-title">Your Income by Tax Bracket</span>
+              <div class="chart-tabs" role="tablist" aria-label="Personal taxation charts">
+                <button type="button" class="chart-tab-btn active" id="chart-tab-0" role="tab" aria-selected="true" aria-controls="chart-slide-0" data-tab="0">Brackets</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-1" role="tab" aria-selected="false" aria-controls="chart-slide-1" data-tab="1">Keep vs. Tax</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-2" role="tab" aria-selected="false" aria-controls="chart-slide-2" data-tab="2">Rate Curve</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-3" role="tab" aria-selected="false" aria-controls="chart-slide-3" data-tab="3">Income Types</button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-4" role="tab" aria-selected="false" aria-controls="chart-slide-4" data-tab="4">Province Rank</button>
+              </div>
+            </div>
+            <button type="button" class="chart-expand-btn" id="chart-expand-btn" title="Enlarge chart" aria-label="Enlarge chart" aria-expanded="false">
+              <svg class="chart-expand-icon icon-expand" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 3 21 3 21 9" />
+                <polyline points="9 21 3 21 3 15" />
+                <line x1="21" y1="3" x2="14" y2="10" />
+                <line x1="3" y1="21" x2="10" y2="14" />
+              </svg>
+              <svg class="chart-expand-icon icon-shrink" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="4 14 10 14 10 20" />
+                <polyline points="20 10 14 10 14 4" />
+                <line x1="14" y1="10" x2="21" y2="3" />
+                <line x1="3" y1="21" x2="10" y2="14" />
+              </svg>
+              <span class="chart-expand-label">Expand</span>
+            </button>
+          </div>
+
+          <div class="chart-carousel-viewport" id="chart-carousel-viewport" tabindex="0" aria-label="Interactive taxation charts (use Left/Right arrows to switch charts, Up/Down arrows to inspect values, Enter to apply)">
+            <!-- Slide 0: Bracket Ladder -->
+            <div class="chart-slide print-featured" id="chart-slide-0" role="tabpanel" aria-labelledby="chart-tab-0" data-slide="0" data-chart="brackets" data-title="Your Income by Tax Bracket">
+              <div class="print-chart-title">Your Income by Tax Bracket</div>
+              <div id="chart-brackets" class="chart-container"></div>
+              <div class="legend">
+                <span><i class="swatch keep"></i>You keep in bracket</span>
+                <span><i class="swatch gov"></i>Tax paid in bracket</span>
+                <span class="legend-note">Right column shows combined Fed + Prov rate per tier</span>
+              </div>
+            </div>
+
+            <!-- Slide 1: Keep vs Tax Curve -->
+            <div class="chart-slide print-featured" id="chart-slide-1" role="tabpanel" aria-labelledby="chart-tab-1" data-slide="1" data-chart="curve" data-title="Keep vs. Tax Curve">
+              <div class="print-chart-title">Keep vs. Tax Curve</div>
+              <div id="chart-curve" class="chart-container clickable"></div>
+              <div class="legend">
+                <span><i class="swatch keep"></i>After-tax income kept</span>
+                <span><i class="swatch gov"></i>Government tax wedge</span>
+                <span id="legend-curve-pinned" hidden><i class="swatch pinned"></i>Pinned Plan A keep</span>
+                <span class="legend-note">Click any point to set income</span>
+              </div>
+            </div>
+
+            <!-- Slide 2: Marginal vs Average Rate Curve -->
+            <div class="chart-slide" id="chart-slide-2" role="tabpanel" aria-labelledby="chart-tab-2" data-slide="2" data-chart="rates" data-title="Marginal vs. Average Rate Curve">
+              <div id="chart-rates" class="chart-container clickable"></div>
+              <div class="legend">
+                <span><i class="swatch gov"></i>Marginal tax rate (steps)</span>
+                <span><i class="swatch fed"></i>Average tax rate (effective)</span>
+                <span class="legend-note">Click any income to explore</span>
+              </div>
+            </div>
+
+            <!-- Slide 3: Income Type Comparison -->
+            <div class="chart-slide" id="chart-slide-3" role="tabpanel" aria-labelledby="chart-tab-3" data-slide="3" data-chart="types" data-title="Next $10,000 by Income Type">
+              <div id="chart-types" class="chart-container"></div>
+              <div class="legend">
+                <span><i class="swatch keep"></i>Keep per next $10k</span>
+                <span><i class="swatch gov"></i>Tax per next $10k</span>
+              </div>
+            </div>
+
+            <!-- Slide 4: All-Province Leaderboard -->
+            <div class="chart-slide" id="chart-slide-4" role="tabpanel" aria-labelledby="chart-tab-4" data-slide="4" data-chart="provinces" data-title="After-Tax Income Across Canada">
+              <div id="chart-provinces" class="chart-container clickable"></div>
+              <div class="legend">
+                <span><i class="swatch plan"></i>Selected province</span>
+                <span><i class="swatch keep"></i>Other provinces / territories</span>
+                <span class="legend-note">Click any bar to switch province</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="chart-caption" id="chart-caption" aria-live="polite"></div>
+
+          <div class="chart-footer">
+            <button type="button" class="chart-nav-btn prev" id="chart-prev-btn" aria-label="Previous graph" title="Previous graph">‹</button>
+            <div class="chart-dots" role="group" aria-label="Chart slide indicators">
+              <button type="button" class="chart-dot active" data-dot="0" aria-label="Go to Your Income by Tax Bracket" aria-current="true"></button>
+              <button type="button" class="chart-dot" data-dot="1" aria-label="Go to Keep vs. Tax Curve" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="2" aria-label="Go to Marginal vs. Average Rate Curve" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="3" aria-label="Go to Next $10,000 by Income Type" aria-current="false"></button>
+              <button type="button" class="chart-dot" data-dot="4" aria-label="Go to After-Tax Income Across Canada" aria-current="false"></button>
+            </div>
+            <button type="button" class="chart-nav-btn next" id="chart-next-btn" aria-label="Next graph" title="Next graph">›</button>
+          </div>
+        </div>
+
+        <!-- Where Your Income Goes & Annual Taxation Insights Card -->
+        <div class="card breakdown-card">
+          <div class="card-header-row">
+            <div class="card-title">Where your income goes</div>
+            <span class="repay-ratio" id="out-keep-ratio">—</span>
+          </div>
+          <div class="bar" id="breakdown-bar">
+            <div class="bar-seg keep" id="bar-keep"></div>
+            <div class="bar-seg fed" id="bar-fed"></div>
+            <div class="bar-seg gov" id="bar-prov"></div>
+          </div>
+          <div class="bar-legend">
+            <span><i class="swatch keep"></i>You keep <strong id="out-bar-keep"></strong></span>
+            <span><i class="swatch fed"></i>Federal tax <strong id="out-bar-fed"></strong></span>
+            <span><i class="swatch gov"></i><span id="label-bar-prov">Provincial tax</span> <strong id="out-bar-prov"></strong></span>
+          </div>
+
+          <div class="tax-insights-grid" id="tax-insights-grid">
+            <div class="insight-tile">
+              <span class="insight-eye">Tax Freedom Day</span>
+              <strong class="insight-val" id="out-freedom-day">—</strong>
+              <span class="insight-sub" id="out-freedom-sub">Day 1 of 365</span>
+            </div>
+            <div class="insight-tile">
+              <span class="insight-eye">Next $1,000 Earned</span>
+              <strong class="insight-val good" id="out-next-1k-keep">—</strong>
+              <span class="insight-sub" id="out-next-1k-tax">—</span>
+            </div>
+            <div class="insight-tile">
+              <span class="insight-eye">Capital Gains / Div. Marginal</span>
+              <strong class="insight-val" id="out-capgains-marg">—</strong>
+              <span class="insight-sub" id="out-div-marg">—</span>
+            </div>
+            <div class="insight-tile">
+              <span class="insight-eye">Next Bracket Threshold</span>
+              <strong class="insight-val" id="out-next-bracket">—</strong>
+              <span class="insight-sub" id="out-next-bracket-sub">—</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- All 13 Provinces Comparison Table & Detailed Federal/Provincial Brackets -->
+        <details class="card schedule" id="table-details" open>
+          <summary class="card-title schedule-summary">
+            <span class="schedule-summary-content">
+              <span class="schedule-summary-title">
+                <span class="schedule-chevron-pill" aria-hidden="true">
+                  <svg class="expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                  <span class="schedule-expand-cue">Expand</span>
+                </span>
+                <span id="table-card-title">All provinces &amp; territories</span>
+              </span>
+              <span class="schedule-switch" id="table-view-switch" role="radiogroup" aria-label="Tax table view">
+                <button type="button" class="schedule-switch-btn active" id="tab-view-provinces" data-table-view="provinces" role="radio" aria-checked="true">All Provinces</button>
+                <button type="button" class="schedule-switch-btn" id="tab-view-brackets" data-table-view="brackets" role="radio" aria-checked="false">Your Brackets</button>
+              </span>
+            </span>
+          </summary>
+
+          <!-- View 1: All 13 Provinces & Territories Table (like EY / Canadian Tax Comparison) -->
+          <div id="view-provinces-panel">
+            <div class="table-subbar">
+              <span id="provinces-table-caption">Click any province or territory row to switch your calculator instantly.</span>
+            </div>
+            <div class="table-wrap">
+              <table id="provinces-table" class="provinces-table">
+                <thead>
+                  <tr>
+                    <th class="col-prov">Province</th>
+                    <th class="col-num">Tax<br/>Payable</th>
+                    <th class="col-num">After-Tax<br/>Income</th>
+                    <th class="col-num">Average<br/>Rate</th>
+                    <th class="col-num">Marginal<br/>Rate</th>
+                    <th class="col-num">Capital<br/>Gains<span class="th-ast" aria-hidden="true">*</span></th>
+                    <th class="col-num">Eligible<br/>Div.<span class="th-ast" aria-hidden="true">**</span></th>
+                    <th class="col-num">Ineligible<br/>Div.<span class="th-ast" aria-hidden="true">**</span></th>
+                  </tr>
+                </thead>
+                <tbody id="provinces-tbody"></tbody>
+              </table>
+            </div>
+            <div class="table-footnotes">
+              <p><strong>* Capital Gains:</strong> Reflects Canada’s 50% capital gains inclusion rate for 2026 &amp; 2027 (half of the combined ordinary marginal rate).</p>
+              <p><strong>** Canadian Dividends:</strong> Marginal rate on actual cash dividends received (38% eligible gross-up / 15% non-eligible gross-up minus combined federal &amp; provincial non-refundable dividend tax credits). Negative or reduced rates in lower brackets reflect excess credits offsetting tax on other income; credits cannot create a refund below $0 tax.</p>
+            </div>
+          </div>
+
+          <!-- View 2: Selected Province Detailed Federal & Provincial Bracket Breakdown -->
+          <div id="view-brackets-panel" hidden>
+            <div class="brackets-split-grid">
+              <div class="bracket-subtable-box">
+                <div class="bracket-subtable-head">
+                  <span class="milestones-eye" id="fed-brackets-title">Federal Tax Brackets (2026)</span>
+                  <strong class="bracket-subtable-total" id="fed-brackets-total">—</strong>
+                </div>
+                <div class="table-wrap">
+                  <table class="bracket-detail-table">
+                    <thead>
+                      <tr>
+                        <th>Taxable Income Tier</th>
+                        <th class="col-num">Rate</th>
+                        <th class="col-num">Amount Taxed</th>
+                        <th class="col-num">Tax</th>
+                      </tr>
+                    </thead>
+                    <tbody id="fed-brackets-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="bracket-subtable-box">
+                <div class="bracket-subtable-head">
+                  <span class="milestones-eye" id="prov-brackets-title">Provincial Tax Brackets (2026)</span>
+                  <strong class="bracket-subtable-total" id="prov-brackets-total">—</strong>
+                </div>
+                <div class="table-wrap">
+                  <table class="bracket-detail-table">
+                    <thead>
+                      <tr>
+                        <th>Taxable Income Tier</th>
+                        <th class="col-num">Rate</th>
+                        <th class="col-num">Amount Taxed</th>
+                        <th class="col-num">Tax</th>
+                      </tr>
+                    </thead>
+                    <tbody id="prov-brackets-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="schedule-actions">
+            <button type="button" class="btn" id="btn-csv">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span>Download CSV</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-copy-summary">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              <span>Copy summary</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-print-table">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 6 2 18 2 18 9" />
+                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                <rect x="6" y="14" width="12" height="8" />
+              </svg>
+              <span>Print Statement</span>
+            </button>
+          </div>
+        </details>
+      </section>
+    </main>
+
+    <!-- ================= HOW CANADIAN MARGINAL TAX WORKS & FAQ ================= -->
+    <section class="math-faq-section" id="math-faq-section" aria-labelledby="math-faq-heading">
+      <details class="card math-faq-card" id="math-faq-details">
+        <summary class="math-faq-summary">
+          <span class="math-faq-lead">
+            <span class="math-faq-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+              </svg>
+            </span>
+            <span class="math-faq-headline">
+              <h2 class="math-faq-title" id="math-faq-heading">How Canadian Marginal Tax Works &amp; FAQ</h2>
+              <span class="math-faq-sub">Progressive brackets, 2026 vs. 2027 indexation, surtaxes, Quebec abatement &amp; investment rates</span>
+            </span>
+          </span>
+          <span class="expand-pill" aria-hidden="true">
+            <span class="expand-pill-open">Read guide</span>
+            <span class="expand-pill-close">Hide guide</span>
+            <svg class="expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </span>
+        </summary>
+
+        <div class="math-faq-body">
+          <div class="math-grid">
+            <article class="math-topic-card">
+              <div class="math-topic-eyebrow">01 · Progressive Brackets</div>
+              <h3 class="math-topic-title">Marginal vs. average tax rate</h3>
+              <p class="math-topic-copy">
+                Moving into a higher Canadian tax bracket <strong>never</strong> raises the tax paid on dollars earned below that threshold.
+              </p>
+              <ul class="math-topic-list">
+                <li><strong>Marginal rate:</strong> The combined federal + provincial rate paid on your <em>next dollar</em> of taxable income (and the exact rate saved by an RRSP deduction).</li>
+                <li><strong>Average (effective) rate:</strong> Total tax payable divided by total income — always lower than your marginal rate because lower tiers and your Basic Personal Amount shelter earlier dollars.</li>
+              </ul>
+            </article>
+
+            <article class="math-topic-card">
+              <div class="math-topic-eyebrow">02 · Provincial Nuances</div>
+              <h3 class="math-topic-title">Surtaxes, abatement &amp; BPA phase-outs</h3>
+              <ul class="math-topic-list">
+                <li><strong>Ontario Surtax:</strong> Adds 20% on basic Ontario tax above $5,818 (2026) / $5,940 (2027) and an extra 36% above $7,446 / $7,602 — lifting Ontario’s effective top provincial rate from 13.16% to 20.53%.</li>
+                <li><strong>Quebec Abatement:</strong> Quebec residents receive a 16.5% reduction of basic federal tax to offset Quebec’s separate Revenu Québec administration.</li>
+                <li><strong>BPA Phase-Outs:</strong> Federal &amp; Yukon enhanced BPAs phase down across the 4th bracket (+0.29% fed / +0.13% YT marginal); Manitoba phases its $15,780 BPA to $0 between $200k and $400k (+0.85%).</li>
+              </ul>
+            </article>
+
+            <article class="math-topic-card">
+              <div class="math-topic-eyebrow">03 · Investment Income</div>
+              <h3 class="math-topic-title">Capital gains &amp; Canadian dividends</h3>
+              <ul class="math-topic-list">
+                <li><strong>Capital Gains (50%):</strong> Only half of a realized capital gain is added to taxable income in 2026 &amp; 2027, cutting the marginal rate cleanly in half.</li>
+                <li><strong>Eligible Dividends (38% gross-up):</strong> Public Canadian corporate dividends receive a 15.0198% federal DTC plus provincial credits (5.51%–14.00%).</li>
+                <li><strong>Ineligible Dividends (15% gross-up):</strong> Small-business CCPC dividends receive a 9.0301% federal DTC plus provincial small-business DTCs (adjusted downward in 2027 in Ontario &amp; Quebec).</li>
+              </ul>
+            </article>
+
+            <article class="math-topic-card">
+              <div class="math-topic-eyebrow">04 · 2026 vs. 2027 Tax Years</div>
+              <h3 class="math-topic-title">Annual inflation indexation</h3>
+              <ul class="math-topic-list">
+                <li><strong>Federal:</strong> Lowest bracket sits at 14.00%; thresholds index by +2.0% in 2026 and +2.6% in 2027 (BPA rises from $16,452 to $16,879).</li>
+                <li><strong>Provincial differences:</strong> Alberta caps indexation at 2.0%; Quebec indexes 3.15% in 2027; Nova Scotia indexes 3.5%; BC (2027–2030), Manitoba, and PEI have paused/unindexed provincial brackets.</li>
+              </ul>
+            </article>
+          </div>
+
+          <div class="faq-block">
+            <h3 class="faq-heading">Frequently Asked Questions</h3>
+            <div class="faq-list">
+              <details class="faq-item">
+                <summary class="faq-question">What is the difference between marginal tax rate and average tax rate?</summary>
+                <p class="faq-answer">
+                  Your marginal tax rate applies only to your next dollar of taxable income inside your highest bracket. Your average (effective) tax rate is total tax payable divided by total income, which is always lower because earlier dollars are taxed in lower brackets or sheltered by the Basic Personal Amount.
+                </p>
+              </details>
+
+              <details class="faq-item">
+                <summary class="faq-question">Why did Canadian federal tax rates and brackets change for 2026 and 2027?</summary>
+                <p class="faq-answer">
+                  The lowest federal personal tax rate sits at 14.00% for 2026 and 2027, and CRA indexes federal brackets and the Basic Personal Amount by 2.0% for 2026 and 2.6% for 2027. Provinces independently apply their own CPI indexation rules, freezes, surtaxes, and dividend credit adjustments.
+                </p>
+              </details>
+
+              <details class="faq-item">
+                <summary class="faq-question">How are capital gains and Canadian dividends taxed differently from salary?</summary>
+                <p class="faq-answer">
+                  In 2026 and 2027, only 50% of realized capital gains are included in taxable income, cutting the marginal rate in half relative to salary. Eligible Canadian dividends receive a 38% gross-up and enhanced federal/provincial dividend tax credits, while non-eligible (small business) dividends use a 15% gross-up and smaller credits.
+                </p>
+              </details>
+
+              <details class="faq-item">
+                <summary class="faq-question">Does this calculator include CPP, QPP, EI, or personal tax credits?</summary>
+                <p class="faq-answer">
+                  By default it models statutory Federal and Provincial/Territorial personal income tax, Basic Personal Amount credits (including Federal, Yukon, and Manitoba phase-outs), Ontario Surtax, and Quebec's 16.5% federal abatement, with optional toggles for RRSP deductions, Ontario Health Premium, and the Canada Employment Amount. Payroll deductions (CPP/QPP/EI) and specialized credits are excluded for illustration clarity.
+                </p>
+              </details>
+            </div>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- ================= GENERAL WARNINGS & ILLUSTRATION DISCLAIMER ================= -->
+    <section class="tax-warning-section" aria-labelledby="warning-heading">
+      <div class="card tax-warning-card">
+        <div class="tax-warning-head">
+          <span class="tax-warning-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+          </span>
+          <h2 class="tax-warning-title" id="warning-heading">Important Notice &amp; General Warnings — For Illustration Purposes Only</h2>
+        </div>
+        <div class="tax-warning-grid">
+          <p>
+            <strong>Rough Estimates &amp; Illustration Only:</strong> All figures, charts, and provincial comparisons shown on this page are approximations for general educational and illustrative purposes only. They do not constitute tax, accounting, financial, or legal advice, and should not be relied upon to file a return or make binding tax decisions.
+          </p>
+          <p>
+            <strong>Payroll &amp; Credit Exclusions:</strong> Calculations model combined Federal and Provincial/Territorial personal income tax using Basic Personal Amount (BPA) credits, Ontario Surtax, and Quebec’s 16.5% federal abatement (plus optional RRSP deduction, Ontario Health Premium, and Canada Employment Amount). They <strong>exclude</strong> mandatory payroll deductions (CPP/CPP2, QPP, EI, QPIP), Alternative Minimum Tax (AMT), OAS clawbacks, provincial low-income reductions, spousal/age/tuition/medical/donation credits, and split-income (TOSI) rules.
+          </p>
+          <p>
+            <strong>2026 &amp; 2027 Legislation Subject to Change:</strong> Tax brackets, BPA thresholds, and dividend tax credit parameters reflect published CRA, Revenu Québec, and provincial schedules (including announced 2027 inflation indexation and enacted budget measures). Federal and provincial budgets may alter 2026 or 2027 rates, thresholds, or credits retroactively or before year-end. Always verify final figures against official CRA / Revenu Québec forms or consult a Chartered Professional Accountant (CPA).
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="disclaimer">
+      <nav class="country-preset-nav" aria-label="Province calculator presets">
+        <span class="country-preset-label">Province presets:</span>
+        <a href="/MarginalTax/?prov=BC" data-prov-preset="BC">B.C.</a>
+        <span class="country-preset-sep" aria-hidden="true">·</span>
+        <a href="/MarginalTax/?prov=AB" data-prov-preset="AB">Alberta</a>
+        <span class="country-preset-sep" aria-hidden="true">·</span>
+        <a href="/MarginalTax/?prov=SK" data-prov-preset="SK">Sask.</a>
+        <span class="country-preset-sep" aria-hidden="true">·</span>
+        <a href="/MarginalTax/?prov=MB" data-prov-preset="MB">Manitoba</a>
+        <span class="country-preset-sep" aria-hidden="true">·</span>
+        <a href="/MarginalTax/?prov=ON" data-prov-preset="ON">Ontario</a>
+        <span class="country-preset-sep" aria-hidden="true">·</span>
+        <a href="/MarginalTax/?prov=QC" data-prov-preset="QC">Quebec</a>
+        <span class="country-preset-sep" aria-hidden="true">·</span>
+        <a href="/MarginalTax/?prov=NB" data-prov-preset="NB">N.B.</a>
+        <span class="country-preset-sep" aria-hidden="true">·</span>
+        <a href="/MarginalTax/?prov=NS" data-prov-preset="NS">N.S.</a>
+        <span class="country-preset-sep" aria-hidden="true">·</span>
+        <a href="/MarginalTax/?prov=PE" data-prov-preset="PE">P.E.I.</a>
+        <span class="country-preset-sep" aria-hidden="true">·</span>
+        <a href="/MarginalTax/?prov=NL" data-prov-preset="NL">N.L.</a>
+      </nav>
+      <p>
+        Estimates only for illustration purposes. Your actual CRA or Revenu Québec assessment will vary based on deductions, payroll withholdings, and credits.
+        Everything runs 100% locally in your browser — zero tracking or cloud storage.
+      </p>
+      <p class="disclaimer-legal">
+        True Marginal Tax is an independent educational calculator and is not affiliated with the Canada Revenue Agency (CRA), Revenu Québec, or any government or accounting firm.
+      </p>
+    </footer>
+
+    <!-- Floating Toast Notification -->
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

@@ -1475,20 +1475,20 @@ const renderSchedule = (a: WealthAnalysis, milestones: WlthMilestoneData[]) => {
     wlthLastRenderedTheadView = wlthScheduleView;
     if (wlthScheduleView === 'yearly') {
       theadRow.innerHTML = `
-        <th class="col-year"><span class="th-full">${a.inputs.mode === 'age' ? 'Age · Year' : 'Year'}</span><span class="th-short">Yr</span></th>
-        <th class="col-contrib"><span class="th-full">Contributed</span><span class="th-short">Dep</span></th>
-        <th class="col-growth"><span class="th-full">Growth</span><span class="th-short">Gain</span></th>
-        <th class="col-invested"><span class="th-full">Total In</span><span class="th-short">In</span></th>
-        <th class="col-balance"><span class="th-full">${real ? "Today's $" : 'Balance'}</span><span class="th-short">Bal</span></th>
+        <th class="col-year"><span class="th-full">${a.inputs.mode === 'age' ? 'Age · Year' : 'Year'}</span><span class="th-short" aria-hidden="true">Yr</span></th>
+        <th class="col-contrib"><span class="th-full">Contributed</span><span class="th-short" aria-hidden="true">Dep</span></th>
+        <th class="col-growth"><span class="th-full">Growth</span><span class="th-short" aria-hidden="true">Gain</span></th>
+        <th class="col-invested"><span class="th-full">Total In</span><span class="th-short" aria-hidden="true">In</span></th>
+        <th class="col-balance"><span class="th-full">${real ? "Today's $" : 'Balance'}</span><span class="th-short" aria-hidden="true">Bal</span></th>
       `;
     } else {
       theadRow.innerHTML = `
         <th class="col-num">#</th>
         <th class="col-date">Date</th>
-        <th class="col-contrib"><span class="th-full">Deposit</span><span class="th-short">Dep</span></th>
-        <th class="col-growth"><span class="th-full">Growth</span><span class="th-short">Gain</span></th>
-        <th class="col-invested"><span class="th-full">Total In</span><span class="th-short">In</span></th>
-        <th class="col-balance"><span class="th-full">${real ? "Today's $" : 'Balance'}</span><span class="th-short">Bal</span></th>
+        <th class="col-contrib"><span class="th-full">Deposit</span><span class="th-short" aria-hidden="true">Dep</span></th>
+        <th class="col-growth"><span class="th-full">Growth</span><span class="th-short" aria-hidden="true">Gain</span></th>
+        <th class="col-invested"><span class="th-full">Total In</span><span class="th-short" aria-hidden="true">In</span></th>
+        <th class="col-balance"><span class="th-full">${real ? "Today's $" : 'Balance'}</span><span class="th-short" aria-hidden="true">Bal</span></th>
       `;
     }
   } else if (wlthScheduleView === 'yearly') {

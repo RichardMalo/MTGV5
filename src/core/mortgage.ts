@@ -7,7 +7,6 @@
 import {
   Analysis,
   Compounding,
-  Country,
   ExtraMonthlyTiming,
   Frequency,
   LumpSumEntry,
@@ -32,7 +31,8 @@ import {
   MTG_PMI_AUTO_CANCEL_LTV,
   MTG_PMI_REQUEST_CANCEL_LTV,
   MTG_REGIONS,
-  mtgDefaultStartDate
+  mtgDefaultStartDate,
+  normalizeCountryCode
 } from './regions.js';
 import { mtgFormatMoney, mtgFormatMonthYear } from './format.js';
 
@@ -125,10 +125,7 @@ export const sameActiveLumpSums = (
 /** Coerces any (possibly stale or hand-edited) input object into a valid one. */
 export const mtgSanitizeInputs = (raw: Partial<MortgageInputs>): MortgageInputs => {
   const d = MTG_DEFAULT_INPUTS;
-  const country =
-    typeof raw.country === 'string' && hasOwn(MTG_REGIONS, raw.country)
-      ? (raw.country as Country)
-      : d.country;
+  const country = normalizeCountryCode(raw.country) ?? d.country;
   const frequency =
     typeof raw.frequency === 'string' && hasOwn(MTG_FREQUENCIES, raw.frequency)
       ? (raw.frequency as Frequency)
@@ -176,7 +173,10 @@ export const mtgParseUrlInputs = (search: string): Partial<MortgageInputs> | nul
   const p = new URLSearchParams(search);
   const patch: Partial<MortgageInputs> = {};
 
-  if (p.has('country')) patch.country = p.get('country') as Country;
+  if (p.has('country')) {
+    const normalizedCountry = normalizeCountryCode(p.get('country'));
+    if (normalizedCountry) patch.country = normalizedCountry;
+  }
   if (p.has('mode')) patch.mode = p.get('mode') as MortgageInputs['mode'];
   if (p.has('price')) patch.homePrice = parseFloat(p.get('price') || '');
   if (p.has('down')) patch.downPayment = parseFloat(p.get('down') || '');

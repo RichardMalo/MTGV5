@@ -696,6 +696,12 @@ body {
   border-color: color-mix(in srgb, var(--stk-stocks) 26%, transparent);
 }
 
+.suite-icon-tax {
+  color: var(--stk-warn);
+  background: var(--stk-warn-soft);
+  border-color: color-mix(in srgb, var(--stk-warn) 28%, transparent);
+}
+
 .suite-item-body {
   display: flex;
   flex-direction: column;

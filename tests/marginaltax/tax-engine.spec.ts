@@ -1,0 +1,217 @@
+import { describe, expect, it } from 'vitest';
+import {
+  TAX_FEDERAL_CONFIG,
+  TAX_PROVINCE_CONFIG,
+  TAX_PROVINCE_ORDER
+} from '../../MarginalTax/src/core/tax-data.js';
+import {
+  analyzeTax,
+  calculateProvinceTax,
+  computeBpa,
+  computeOntarioHealthPremium,
+  taxParseUrlInputs,
+  taxSerializeUrlInputs
+} from '../../MarginalTax/src/core/tax-engine.js';
+import {
+  taxBuildComparisonCsv,
+  taxBuildCsvFilename,
+  taxFormatCompactMoney,
+  taxFormatLiveCurrencyInput,
+  taxFormatMoney,
+  taxFormatPercent
+} from '../../MarginalTax/src/core/format.js';
+import type { ProvinceCode } from '../../MarginalTax/src/core/types.js';
+
+describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () => {
+  it('matches 2026 $75,000 taxable income benchmarks across all 13 provinces & territories within $1 and 0.01%', () => {
+    // Verified against 2026 CRA + provincial statutory schedules & example reference table at $75,000
+    const expected2026At75k: Record<
+      ProvinceCode,
+      { tax: number; marginalPct: number; capGainsPct: number; nonEligDivPct: number }
+    > = {
+      BC: { tax: 13_245, marginalPct: 28.2, capGainsPct: 14.1, nonEligDivPct: 19.79 },
+      AB: { tax: 13_722, marginalPct: 30.5, capGainsPct: 15.25, nonEligDivPct: 22.18 },
+      SK: { tax: 15_412, marginalPct: 33.0, capGainsPct: 16.5, nonEligDivPct: 24.67 },
+      MB: { tax: 16_209, marginalPct: 33.25, capGainsPct: 16.63, nonEligDivPct: 26.95 },
+      ON: { tax: 13_265, marginalPct: 29.65, capGainsPct: 14.83, nonEligDivPct: 20.28 },
+      QC: { tax: 16_618, marginalPct: 36.12, capGainsPct: 18.06, nonEligDivPct: 28.93 },
+      NB: { tax: 16_076, marginalPct: 34.5, capGainsPct: 17.25, nonEligDivPct: 26.13 },
+      NS: { tax: 17_746, marginalPct: 37.17, capGainsPct: 18.58, nonEligDivPct: 30.64 },
+      PE: { tax: 16_886, marginalPct: 37.1, capGainsPct: 18.55, nonEligDivPct: 30.79 },
+      NL: { tax: 16_412, marginalPct: 35.0, capGainsPct: 17.5, nonEligDivPct: 26.19 },
+      NT: { tax: 13_213, marginalPct: 29.1, capGainsPct: 14.55, nonEligDivPct: 16.18 },
+      YT: { tax: 13_443, marginalPct: 29.5, capGainsPct: 14.75, nonEligDivPct: 22.77 },
+      NU: { tax: 12_057, marginalPct: 27.5, capGainsPct: 13.75, nonEligDivPct: 18.24 }
+    };
+
+    for (const code of TAX_PROVINCE_ORDER) {
+      const res = calculateProvinceTax(code, 2026, 75_000);
+      const exp = expected2026At75k[code];
+      expect(Math.abs(Math.round(res.totalTax) - exp.tax), `${code} 2026 tax at $75k`).toBeLessThanOrEqual(1);
+      expect(res.afterTaxIncome + res.totalTax).toBeCloseTo(75_000, 6);
+      expect(res.marginal.ordinary * 100, `${code} 2026 marginal`).toBeCloseTo(exp.marginalPct, 2);
+      expect(Math.abs(res.marginal.capitalGains * 100 - exp.capGainsPct), `${code} 2026 cap gains`).toBeLessThanOrEqual(0.01);
+      expect(res.marginal.nonEligibleDividends * 100, `${code} 2026 non-elig div`).toBeCloseTo(exp.nonEligDivPct, 1);
+    }
+  });
+
+  it('matches published 2026 top combined marginal tax rates across Canada (ordinary, capital gains, eligible & non-eligible dividends)', () => {
+    // Evaluate well above top bracket ($1,500,000 covers NL's $1.14M+ top bracket too)
+    const expectedTop2026: Record<
+      ProvinceCode,
+      { ord: number; cg: number; elig: number; nonElig: number }
+    > = {
+      BC: { ord: 53.5, cg: 26.75, elig: 36.54, nonElig: 48.89 },
+      AB: { ord: 48.0, cg: 24.0, elig: 34.31, nonElig: 42.31 },
+      SK: { ord: 47.5, cg: 23.75, elig: 29.64, nonElig: 41.34 },
+      MB: { ord: 50.4, cg: 25.2, elig: 37.78, nonElig: 46.67 },
+      ON: { ord: 53.53, cg: 26.76, elig: 39.34, nonElig: 47.74 },
+      QC: { ord: 53.31, cg: 26.65, elig: 40.11, nonElig: 48.7 },
+      NB: { ord: 52.5, cg: 26.25, elig: 32.4, nonElig: 46.83 },
+      NS: { ord: 54.0, cg: 27.0, elig: 41.58, nonElig: 50.0 },
+      PE: { ord: 53.0, cg: 26.5, elig: 37.92, nonElig: 49.07 },
+      NL: { ord: 54.8, cg: 27.4, elig: 46.2, nonElig: 48.96 },
+      NT: { ord: 47.05, cg: 23.53, elig: 28.33, nonElig: 36.82 },
+      YT: { ord: 48.0, cg: 24.0, elig: 28.92, nonElig: 44.04 },
+      NU: { ord: 44.5, cg: 22.25, elig: 33.08, nonElig: 37.79 }
+    };
+
+    for (const code of TAX_PROVINCE_ORDER) {
+      const res = calculateProvinceTax(code, 2026, 1_500_000);
+      const exp = expectedTop2026[code];
+      expect(res.marginal.ordinary * 100, `${code} top ordinary`).toBeCloseTo(exp.ord, 1);
+      expect(res.marginal.capitalGains * 100, `${code} top cap gains`).toBeCloseTo(exp.cg, 1);
+      expect(res.marginal.eligibleDividends * 100, `${code} top eligible div`).toBeCloseTo(exp.elig, 1);
+      expect(res.marginal.nonEligibleDividends * 100, `${code} top non-eligible div`).toBeCloseTo(exp.nonElig, 1);
+    }
+  });
+
+  it('accurately models 2027 indexation and legislated dividend credit updates (ON Bill 97 & QC)', () => {
+    // 2027 federal & provincial indexation lowers tax at the same nominal income
+    for (const code of TAX_PROVINCE_ORDER) {
+      const r2026 = calculateProvinceTax(code, 2026, 120_000);
+      const r2027 = calculateProvinceTax(code, 2027, 120_000);
+      expect(r2027.totalTax, `${code} 2027 tax <= 2026 tax at $120k`).toBeLessThan(r2026.totalTax);
+    }
+
+    // Ontario 2027 non-eligible DTC dropped from 2.9863% to 1.9863% (+1.15% top rate on actual dividends)
+    const on2026Top = calculateProvinceTax('ON', 2026, 500_000);
+    const on2027Top = calculateProvinceTax('ON', 2027, 500_000);
+    expect(on2026Top.marginal.nonEligibleDividends * 100).toBeCloseTo(47.74, 2);
+    expect(on2027Top.marginal.nonEligibleDividends * 100).toBeCloseTo(48.89, 2);
+
+    // Quebec 2027 non-eligible DTC dropped from 3.42% to 2.69%
+    const qc2026Top = calculateProvinceTax('QC', 2026, 500_000);
+    const qc2027Top = calculateProvinceTax('QC', 2027, 500_000);
+    expect(qc2026Top.marginal.nonEligibleDividends * 100).toBeCloseTo(48.7, 2);
+    expect(qc2027Top.marginal.nonEligibleDividends * 100).toBeCloseTo(49.54, 2);
+  });
+
+  it('models Federal, Yukon, and Manitoba BPA clawbacks accurately', () => {
+    const fed2026 = TAX_FEDERAL_CONFIG[2026];
+    expect(computeBpa(100_000, fed2026.bpa)).toBe(16_452);
+    expect(computeBpa(300_000, fed2026.bpa)).toBe(14_829);
+    const midFed = (181_440 + 258_482) / 2;
+    expect(computeBpa(midFed, fed2026.bpa)).toBeCloseTo((16_452 + 14_829) / 2, 2);
+
+    // Effective federal marginal rate in 4th bracket includes 0.295% BPA clawback -> 29.29%
+    const abMid = calculateProvinceTax('AB', 2026, 200_000);
+    expect(abMid.marginal.federal * 100).toBeCloseTo(29.29, 2);
+
+    // Yukon 4th bracket includes Yukon BPA clawback -> 12.93% territorial
+    const ytMid = calculateProvinceTax('YT', 2026, 200_000);
+    expect(ytMid.marginal.provincial * 100).toBeCloseTo(12.93, 2);
+
+    // Manitoba $200k–$400k phases out $15,780 BPA -> 17.40% + 0.85% = 18.25% provincial
+    const mbMid = calculateProvinceTax('MB', 2026, 300_000);
+    expect(mbMid.provincialBpa).toBeCloseTo(7_890, 2);
+    expect(mbMid.marginal.provincial * 100).toBeCloseTo(18.25, 2);
+    const mbHigh = calculateProvinceTax('MB', 2026, 450_000);
+    expect(mbHigh.provincialBpa).toBe(0);
+    expect(mbHigh.marginal.provincial * 100).toBeCloseTo(17.4, 2);
+  });
+
+  it('models Ontario Surtax and Form ON428 Ontario Health Premium accurately', () => {
+    expect(computeOntarioHealthPremium(20_000)).toBe(0);
+    expect(computeOntarioHealthPremium(22_500)).toBe(150);
+    expect(computeOntarioHealthPremium(30_000)).toBe(300);
+    expect(computeOntarioHealthPremium(42_000)).toBe(450);
+    expect(computeOntarioHealthPremium(60_000)).toBe(600);
+    expect(computeOntarioHealthPremium(75_000)).toBe(750);
+    expect(computeOntarioHealthPremium(200_300)).toBe(825);
+    expect(computeOntarioHealthPremium(500_000)).toBe(900);
+
+    // Below surtax threshold ($75k): surtax is $0
+    const on75 = calculateProvinceTax('ON', 2026, 75_000, { includeOhp: false });
+    expect(on75.provincialSurtax).toBe(0);
+    expect(on75.potentialOhp).toBe(750);
+    expect(on75.ontarioHealthPremium).toBe(0);
+
+    const on75Ohp = calculateProvinceTax('ON', 2026, 75_000, { includeOhp: true });
+    expect(on75Ohp.totalTax - on75.totalTax).toBeCloseTo(750, 6);
+
+    // Above both surtax thresholds ($500k): 56% surtax applies (13.16% * 1.56 = 20.53% ON marginal)
+    const on500 = calculateProvinceTax('ON', 2026, 500_000);
+    expect(on500.provincialSurtax).toBeGreaterThan(20_000);
+    expect(on500.marginal.provincial * 100).toBeCloseTo(20.53, 2);
+  });
+
+  it('conserves exact dollar totals across combinedSlices for every province and handles $0 & RRSP cleanly', () => {
+    for (const code of TAX_PROVINCE_ORDER) {
+      const r = calculateProvinceTax(code, 2026, 275_000);
+      const sliceIncomeSum = r.combinedSlices.reduce((acc, s) => acc + s.incomeInSlice, 0);
+      const sliceTaxSum = r.combinedSlices.reduce((acc, s) => acc + s.taxInSlice, 0);
+      expect(sliceIncomeSum, `${code} slice income conservation`).toBeCloseTo(275_000, 2);
+      expect(sliceTaxSum, `${code} slice tax conservation`).toBeCloseTo(r.totalTax, 2);
+    }
+
+    // Zero income edge case
+    const zero = calculateProvinceTax('ON', 2026, 0);
+    expect(zero.totalTax).toBe(0);
+    expect(zero.afterTaxIncome).toBe(0);
+    expect(zero.averageRate).toBe(0);
+    expect(zero.marginal.ordinary).toBe(0);
+
+    // RRSP deduction saves tax at marginal rate
+    const analysis = analyzeTax({ province: 'ON', year: 2026, income: 100_000, rrspContribution: 10_000 });
+    expect(analysis.selected.taxableIncome).toBe(90_000);
+    expect(analysis.rrspTaxSavings).toBeGreaterThan(2_900);
+    expect(analysis.rrspTaxSavings).toBeLessThan(3_200);
+    expect(analysis.overview500k.grossIncome).toBe(500_000);
+    expect(analysis.overview500kSeries.length).toBe(51);
+    expect(analysis.allProvinces.length).toBe(13);
+  });
+
+  it('round-trips URL parameters and formats currency/CSV outputs cleanly', () => {
+    const query = taxSerializeUrlInputs({
+      province: 'BC',
+      year: 2027,
+      income: 185_000,
+      rrspContribution: 15_000,
+      includeOhp: false,
+      includeEmploymentAmount: true,
+      payMode: 'monthly'
+    });
+    const parsed = taxParseUrlInputs(query);
+    expect(parsed).toEqual({
+      province: 'BC',
+      year: 2027,
+      income: 185_000,
+      rrspContribution: 15_000,
+      includeEmploymentAmount: true,
+      payMode: 'monthly'
+    });
+
+    const a = analyzeTax({ province: 'AB', year: 2027, income: 125_000 });
+    expect(taxBuildCsvFilename(a)).toBe('truemarginaltax-AB-2027-125k.csv');
+    const csv = taxBuildComparisonCsv(a);
+    expect(csv.split('\n').length).toBe(15); // title + header + 13 provinces
+    expect(taxFormatMoney(61_736)).toBe('$61,736');
+    expect(taxFormatCompactMoney(500_000)).toBe('$500k');
+    expect(taxFormatPercent(0.2965)).toBe('29.65%');
+    expect(taxFormatLiveCurrencyInput('125000', 6)).toEqual({ value: '125,000', caret: 7 });
+    // Verify all 13 configs exist for both 2026 & 2027
+    expect(Object.keys(TAX_PROVINCE_CONFIG[2026]).length).toBe(13);
+    expect(Object.keys(TAX_PROVINCE_CONFIG[2027]).length).toBe(13);
+  });
+});

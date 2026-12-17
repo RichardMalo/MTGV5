@@ -831,7 +831,9 @@ const syncAmortPills = () => {
 const syncTermPills = () => {
   for (const pill of getTermPills()) {
     const tVal = parseInt(pill.dataset.term || '0', 10);
-    pill.classList.toggle('active', mtgState.termYears === tVal);
+    const active = mtgState.termYears === tVal;
+    pill.classList.toggle('active', active);
+    pill.setAttribute('aria-pressed', String(active));
   }
 };
 
@@ -942,6 +944,34 @@ const syncLumpSumUI = (force = false) => {
   }
 };
 
+/** Keeps Beginning/End timing controls and helper text strictly synchronized with state. */
+const syncPrepaymentTimingUI = () => {
+  const extraTiming: ExtraMonthlyTiming = mtgState.extraMonthlyTiming === 'start' ? 'start' : 'end';
+  const lumpTiming: LumpSumTiming = mtgState.lumpSumTiming === 'start' ? 'start' : 'end';
+  for (const b of getExtraTimingButtons()) {
+    const active = b.dataset.extraTiming === extraTiming;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-checked', String(active));
+  }
+  for (const b of getLumpTimingButtons()) {
+    const active = b.dataset.lumpTiming === lumpTiming;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-checked', String(active));
+  }
+  const lumpHintEl = mtgEl('lump-sum-hint');
+  if (lumpHintEl) {
+    const extraTimingCopy =
+      extraTiming === 'start'
+        ? 'Extra monthly payments are applied at the beginning of each month (before interest accrues).'
+        : 'Extra monthly payments are applied at the end of each month (with each payment).';
+    const lumpTimingCopy =
+      lumpTiming === 'start'
+        ? 'The yearly lump sum is applied at the beginning of each loan year (starting on your first payment).'
+        : 'The yearly lump sum is applied at the end of each loan year (on each loan anniversary).';
+    lumpHintEl.textContent = `Extra payments go straight to principal. ${extraTimingCopy} ${lumpTimingCopy}`;
+  }
+};
+
 /** Writes state into every form control (skipping the one being typed in unless forced). */
 const syncForm = (force = false) => {
   for (const el of getFormKeyControls()) {
@@ -950,6 +980,7 @@ const syncForm = (force = false) => {
     mtgSetField(el, formatForControl(el, v), force);
   }
   syncLumpSumUI(force);
+  syncPrepaymentTimingUI();
   syncDownPct(force);
   syncAmortPills();
   syncTermPills();
@@ -987,27 +1018,13 @@ const syncVisibility = () => {
     b.classList.toggle('active', active);
     b.setAttribute('aria-checked', String(active));
   }
-  for (const b of getExtraTimingButtons()) {
-    const active = b.dataset.extraTiming === mtgState.extraMonthlyTiming;
-    b.classList.toggle('active', active);
-    b.setAttribute('aria-checked', String(active));
-  }
-  for (const b of getLumpTimingButtons()) {
-    const active = b.dataset.lumpTiming === mtgState.lumpSumTiming;
-    b.classList.toggle('active', active);
-    b.setAttribute('aria-checked', String(active));
-  }
-  const lumpHintEl = mtgEl('lump-sum-hint');
-  if (lumpHintEl) {
-    const extraTimingCopy =
-      mtgState.extraMonthlyTiming === 'start'
-        ? 'Extra monthly payments are applied at the beginning of each month (before interest accrues).'
-        : 'Extra monthly payments are applied at the end of each month (with each payment).';
-    const lumpTimingCopy =
-      mtgState.lumpSumTiming === 'start'
-        ? 'The yearly lump sum is applied at the beginning of each loan year (starting on your first payment).'
-        : 'The yearly lump sum is applied at the end of each loan year (on each loan anniversary).';
-    lumpHintEl.textContent = `Extra payments go straight to principal. ${extraTimingCopy} ${lumpTimingCopy}`;
+  syncPrepaymentTimingUI();
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-country-preset]')) {
+    if (link.dataset.countryPreset === mtgState.country) {
+      link.setAttribute('aria-current', 'page');
+    } else {
+      link.removeAttribute('aria-current');
+    }
   }
   const symbol = currencySymbol(mtgState.country);
   for (const el of getCurrencyEls()) el.textContent = symbol;
@@ -1432,10 +1449,23 @@ const renderRenewalCard = (a: Analysis, hasLoan: boolean) => {
 
   if (!res) {
     card.hidden = true;
+    card.setAttribute('aria-hidden', 'true');
+    card.inert = true;
+    const cushionEl = mtgEl('out-renewal-cushion');
+    if (cushionEl) {
+      cushionEl.hidden = true;
+      cushionEl.textContent = '';
+    }
+    mtgEl('renewal-meta').textContent = '';
+    mtgEl('out-renewal-balance').textContent = '—';
+    mtgEl('out-renewal-payment').textContent = '—';
+    mtgEl('out-renewal-delta').textContent = '—';
     return;
   }
 
   card.hidden = false;
+  card.removeAttribute('aria-hidden');
+  card.inert = false;
   const c = a.inputs.country;
   const money = (x: number, cents = false) => mtgFormatMoney(x, c, cents);
   const freqNoun = MTG_FREQUENCIES[a.inputs.frequency].noun;
@@ -1660,7 +1690,7 @@ const renderScheduleRows = (a: Analysis, milestones: MtgMilestoneData[]) => {
           const milestoneAttr = primaryMilestone ? ` data-milestone="${primaryMilestone.key}"` : '';
           return `<tr class="${rowClass}" id="schedule-row-month-${r.n}" data-period="${r.n}"${milestoneAttr} tabindex="${idx === 0 ? '0' : '-1'}" title="${mtgEscapeHtml(rowTitle)}" aria-label="${mtgEscapeHtml(`${rowTitle}, balance ${money(r.balance, false)}`)}">
             <td class="col-num">${r.n}</td>
-            <td class="col-date">${m} <span class="date-yr-full">${y}</span><span class="date-yr-short">'${y2}</span>${badges ? `<span class="milestone-badge-desktop">${badges}</span>` : ''}${pips ? `<span class="milestone-pip-mobile">${pips}</span>` : ''}</td>
+            <td class="col-date">${m} <span class="date-yr-full">${y}</span><span class="date-yr-short" aria-hidden="true">'${y2}</span>${badges ? `<span class="milestone-badge-desktop">${badges}</span>` : ''}${pips ? `<span class="milestone-pip-mobile" aria-hidden="true">${pips}</span>` : ''}</td>
             <td class="col-payment">${money(r.scheduled + r.extra, false)}</td>
             <td class="col-interest">${money(r.interest, false)}</td>
             <td class="col-principal">${money(r.principal, false)}</td>
@@ -1689,9 +1719,9 @@ const renderScheduleRows = (a: Analysis, milestones: MtgMilestoneData[]) => {
           return `<tr class="${rowClass}" id="schedule-row-year-${y.year}" data-period="${targetPeriod}" data-year="${y.year}"${milestoneAttr} tabindex="${idx === 0 ? '0' : '-1'}" title="${mtgEscapeHtml(rowTitle)}" aria-label="${mtgEscapeHtml(`${rowTitle}, balance ${money(y.endBalance)}`)}">
             <td class="col-year">
               <span class="year-num">${y.year}</span>
-              <span class="year-date muted"><span class="date-yr-full">${y.endDate.getFullYear()}</span><span class="date-yr-short">'${y2}</span></span>
+              <span class="year-date muted"><span class="date-yr-full">${y.endDate.getFullYear()}</span><span class="date-yr-short" aria-hidden="true">'${y2}</span></span>
               ${badges ? `<span class="milestone-badge-desktop">${badges}</span>` : ''}
-              ${pips ? `<span class="milestone-pip-mobile">${pips}</span>` : ''}
+              ${pips ? `<span class="milestone-pip-mobile" aria-hidden="true">${pips}</span>` : ''}
             </td>
             <td class="col-interest">${money(y.interest)}</td>
             <td class="col-principal">${money(y.principal)}</td>
@@ -2457,16 +2487,16 @@ const mtgRender = (forceInputs = false) => {
       theadRow.innerHTML = isMonthly
         ? `<th class="col-num">#</th>
            <th class="col-date">Date</th>
-           <th class="col-payment"><span class="th-full">Payment</span><span class="th-short">Pmt</span></th>
-           <th class="col-interest"><span class="th-full">Interest</span><span class="th-short">Int</span></th>
-           <th class="col-principal"><span class="th-full">Principal</span><span class="th-short">Prin</span></th>
+           <th class="col-payment"><span class="th-full">Payment</span><span class="th-short" aria-hidden="true">Pmt</span></th>
+           <th class="col-interest"><span class="th-full">Interest</span><span class="th-short" aria-hidden="true">Int</span></th>
+           <th class="col-principal"><span class="th-full">Principal</span><span class="th-short" aria-hidden="true">Prin</span></th>
            <th class="col-extra">Extra</th>
-           <th class="col-balance"><span class="th-full">Balance</span><span class="th-short">Bal</span></th>`
-        : `<th class="col-year"><span class="th-full">Year</span><span class="th-short">Yr</span></th>
-           <th class="col-interest"><span class="th-full">Interest</span><span class="th-short">Int</span></th>
-           <th class="col-principal"><span class="th-full">Principal</span><span class="th-short">Prin</span></th>
+           <th class="col-balance"><span class="th-full">Balance</span><span class="th-short" aria-hidden="true">Bal</span></th>`
+        : `<th class="col-year"><span class="th-full">Year</span><span class="th-short" aria-hidden="true">Yr</span></th>
+           <th class="col-interest"><span class="th-full">Interest</span><span class="th-short" aria-hidden="true">Int</span></th>
+           <th class="col-principal"><span class="th-full">Principal</span><span class="th-short" aria-hidden="true">Prin</span></th>
            <th class="col-extra">Extra</th>
-           <th class="col-balance"><span class="th-full">Balance</span><span class="th-short">Bal</span></th>`;
+           <th class="col-balance"><span class="th-full">Balance</span><span class="th-short" aria-hidden="true">Bal</span></th>`;
     }
     for (const btn of getScheduleSwitchBtns()) {
       const active = btn.dataset.scheduleView === mtgScheduleView;
@@ -2906,7 +2936,7 @@ const bind = () => {
     };
     b.addEventListener('click', () => selectTiming(b.dataset.extraTiming as ExtraMonthlyTiming | undefined));
     b.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
         const nextBtn = extraTimingBtns[(idx + 1) % extraTimingBtns.length];
         if (nextBtn) {
@@ -2927,7 +2957,7 @@ const bind = () => {
     };
     b.addEventListener('click', () => selectTiming(b.dataset.lumpTiming as LumpSumTiming | undefined));
     b.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
         const nextBtn = lumpButtons[(idx + 1) % lumpButtons.length];
         if (nextBtn) {
@@ -3842,7 +3872,12 @@ window.addEventListener('DOMContentLoaded', () => {
   mtgInitLayout();
   loadIdeaUndoStacks();
   // Do not clobber the user's locally saved mortgage when opening a shared plan URL
-  if (!mtgHydratedFromUrl) mtgSaveNow();
+  if (!mtgHydratedFromUrl) {
+    mtgSaveNow();
+  } else if (mtgInitialUrlPatch?.country && Object.keys(mtgInitialUrlPatch).length === 1) {
+    const region = MTG_REGIONS[mtgState.country];
+    document.title = `True Mortgage Math — ${region.name} Mortgage & Prepayment Calculator`;
+  }
   syncForm();
   syncCostsSectionOpen();
   bind();

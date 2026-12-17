@@ -1,0 +1,19 @@
+{
+  "name": "True Marginal Tax — Canadian Marginal Tax Rate Calculator",
+  "short_name": "True Marginal Tax",
+  "description": "Calculate 2026 and 2027 Canadian federal and provincial marginal tax rates, take-home pay, capital gains, and dividend tax across all 13 provinces and territories. 100% client-side.",
+  "id": "/MarginalTax/",
+  "start_url": "/MarginalTax/",
+  "scope": "/MarginalTax/",
+  "display": "standalone",
+  "background_color": "#090b10",
+  "theme_color": "#090b10",
+  "icons": [
+    {
+      "src": "/MarginalTax/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

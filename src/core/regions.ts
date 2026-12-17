@@ -387,6 +387,32 @@ export const detectCountry = (env?: LocaleEnvironment): Country => {
   return 'CA';
 };
 
+const COUNTRY_ALIASES: Record<string, Country> = {
+  CA: 'CA',
+  CAN: 'CA',
+  CANADA: 'CA',
+  US: 'US',
+  USA: 'US',
+  'UNITED STATES': 'US',
+  UK: 'UK',
+  GB: 'UK',
+  GBR: 'UK',
+  'UNITED KINGDOM': 'UK',
+  AU: 'AU',
+  AUS: 'AU',
+  AUSTRALIA: 'AU',
+  NZ: 'NZ',
+  NZL: 'NZ',
+  'NEW ZEALAND': 'NZ'
+};
+
+/** Normalizes case-insensitive country codes or names (e.g. `ca`, `AU`, `gb`, `australia`) into a supported `Country`. */
+export const normalizeCountryCode = (raw: unknown): Country | null => {
+  if (typeof raw !== 'string') return null;
+  const key = raw.trim().toUpperCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ');
+  return Object.prototype.hasOwnProperty.call(COUNTRY_ALIASES, key) ? COUNTRY_ALIASES[key]! : null;
+};
+
 export const MTG_DEFAULT_INPUTS: MortgageInputs = {
   country: 'CA',
   mode: 'purchase',

@@ -16,7 +16,7 @@ import {
   mtgSerializeUrlInputs,
   simulateScheduleSummary
 } from '../src/core/mortgage';
-import { MTG_DEFAULT_INPUTS, detectCountry } from '../src/core/regions';
+import { MTG_DEFAULT_INPUTS, detectCountry, normalizeCountryCode } from '../src/core/regions';
 import {
   mtgBuildCsvFilename,
   mtgBuildExecutiveSummary,
@@ -1366,5 +1366,33 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     });
     expect(usInc.notes.some((n) => n.text.includes('regular payment increase privilege'))).toBe(true);
     expect(usInc.notes.some((n) => n.text.includes('TD Payment Increase'))).toBe(false);
+  });
+
+  it('normalizes case-insensitive country-preset URLs and aliases', () => {
+    expect(normalizeCountryCode('ca')).toBe('CA');
+    expect(normalizeCountryCode('au')).toBe('AU');
+    expect(normalizeCountryCode('us')).toBe('US');
+    expect(normalizeCountryCode('uk')).toBe('UK');
+    expect(normalizeCountryCode('gb')).toBe('UK');
+    expect(normalizeCountryCode('nz')).toBe('NZ');
+    expect(normalizeCountryCode('  Australia ')).toBe('AU');
+    expect(normalizeCountryCode('new-zealand')).toBe('NZ');
+    expect(normalizeCountryCode('xx')).toBeNull();
+
+    expect(mtgParseUrlInputs('?country=au')).toEqual({ country: 'AU' });
+    expect(mtgParseUrlInputs('?country=ca')).toEqual({ country: 'CA' });
+    expect(mtgParseUrlInputs('?country=gb')).toEqual({ country: 'UK' });
+    expect(mtgParseUrlInputs('?country=nz')).toEqual({ country: 'NZ' });
+    expect(mtgParseUrlInputs('?country=invalid')).toBeNull();
+
+    const auPreset = mtgSanitizeInputs({ country: 'au' as unknown as MortgageInputs['country'] });
+    expect(auPreset.country).toBe('AU');
+    expect(auPreset.amortizationYears).toBe(30);
+    expect(auPreset.termYears).toBe(0);
+
+    const nzPreset = mtgSanitizeInputs({ country: 'nz' as unknown as MortgageInputs['country'] });
+    expect(nzPreset.country).toBe('NZ');
+    expect(nzPreset.amortizationYears).toBe(30);
+    expect(nzPreset.termYears).toBe(2);
   });
 });

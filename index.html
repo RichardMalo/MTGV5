@@ -46,11 +46,24 @@
         "@graph": [
           {
             "@type": "WebApplication",
+            "@id": "https://truemortgagemath.com/#webapp",
             "name": "True Mortgage Math",
             "url": "https://truemortgagemath.com/",
             "applicationCategory": "FinanceApplication",
             "operatingSystem": "Any",
-            "description": "Compare mortgage prepayment strategies, renewal rate shocks, offset accounts, and true lifetime interest — 100% private in your browser.",
+            "browserRequirements": "Requires JavaScript. Runs 100% client-side in modern browsers.",
+            "isAccessibleForFree": true,
+            "inLanguage": "en",
+            "image": "https://truemortgagemath.com/assets/og-image.png",
+            "description": "Compare mortgage prepayment strategies, renewal rate shocks, offset accounts, and true lifetime interest across Canada, the US, UK, Australia, and New Zealand — 100% private in your browser.",
+            "featureList": [
+              "Regional compounding rules for Canada (semi-annual), United States, United Kingdom, Australia, and New Zealand (monthly)",
+              "Extra monthly, annual lump-sum, and multi-date one-time prepayment modeling with Beginning vs. End timing",
+              "Accelerated bi-weekly and accelerated weekly payment schedules",
+              "Fixed-term renewal rate shock stress-test and prepayment renewal cushion",
+              "Offset account modeling for Australia and New Zealand, plus CMHC, PMI, and LMI support",
+              "Side-by-side plan pinning, reverse payoff goal-seeker, and 100% local privacy with zero server tracking"
+            ],
             "offers": {
               "@type": "Offer",
               "price": "0",
@@ -94,10 +107,34 @@
               },
               {
                 "@type": "Question",
-                "name": "Is my mortgage scenario saved on a server when I share a link?",
+                "name": "How accurate are these numbers compared to my lender?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. True Mortgage Math runs 100% client-side in your browser with zero accounts, cookies, analytics, or backend storage. Your inputs stay in local browser storage on your device, and Share links encode your scenario directly in the URL query string."
+                  "text": "Every schedule is computed period-by-period with cent-level rounding, true calendar dates, and regional compounding rules. Minor differences with a lender statement typically come from odd-days closing interest, mid-period rate adjustments, or lender-specific rounding conventions."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does beginning vs. end of month/year timing affect extra payments?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Applying an extra monthly payment at the beginning of each month (or a yearly lump sum at the start of each loan year) reduces principal before that period's interest accrues — compounding slightly larger savings over decades than applying it at period end."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What does \"guaranteed tax-free return\" mean when prepaying?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Every extra dollar paid toward principal permanently avoids future interest at your loan's effective annual rate (EAR). Because avoided interest isn't taxed like bond or GIC/CD yields, we also show the equivalent pre-tax investment return needed across typical 35%–47% marginal brackets to match it risk-free."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is my data saved on a server? How do Share links work?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Never. Everything runs 100% locally in your browser with zero accounts, cookies, trackers, or backend servers. Your numbers are saved only to your device's browser storage, and clicking Share encodes your scenario parameters directly into the URL — nothing is uploaded or stored on any server."
                 }
               }
             ]
@@ -149,6 +186,7 @@
   </head>
   <body>
     <header class="app-header">
+      <div class="app-header-top">
       <div class="brand-switcher" id="brand-switcher">
         <div class="brand" id="brand-trigger">
           <button
@@ -239,6 +277,29 @@
               <span class="suite-item-body">
                 <span class="suite-item-title">True Stock Tracker</span>
                 <span class="suite-item-desc">Live holdings, P/E &amp; charts</span>
+              </span>
+              <span class="suite-item-arrow" aria-hidden="true">→</span>
+            </a>
+            <a
+              class="suite-item"
+              id="link-suite-tax"
+              href="/MarginalTax/"
+              role="menuitem"
+              data-suite-link="tax"
+            >
+              <span class="suite-item-icon suite-icon-tax" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 19.5h18" opacity="0.45" />
+                  <path d="M5 16v-3h4v3" />
+                  <path d="M10 16V9.5h4V16" />
+                  <path d="M15 16V5.5h4V16" />
+                  <circle cx="7" cy="8" r="1.5" />
+                  <path d="M5.5 11L9.5 6" opacity="0.7" />
+                </svg>
+              </span>
+              <span class="suite-item-body">
+                <span class="suite-item-title">True Marginal Tax</span>
+                <span class="suite-item-desc">Canada 2026/27 brackets &amp; take-home</span>
               </span>
               <span class="suite-item-arrow" aria-hidden="true">→</span>
             </a>
@@ -333,6 +394,10 @@
         </button>
         <button id="btn-reset" class="btn-link" type="button">Reset</button>
       </div>
+      </div>
+      <p class="app-subtitle" id="app-hero-subtitle">
+        Compare prepayment strategies, renewal shocks, and true lifetime interest — 100% private in your browser.
+      </p>
     </header>
 
     <main class="layout">
@@ -585,7 +650,7 @@
             <p class="hint">Reduces your interest-bearing balance each period while keeping cash accessible.</p>
           </div>
 
-          <p class="hint" id="lump-sum-hint">Extra payments go straight to principal. Extra monthly payments are applied at the end of each month (with each payment). The yearly lump sum is applied at the end of each loan year (on each loan anniversary).</p>
+          <p class="hint" id="lump-sum-hint" aria-live="polite">Extra payments go straight to principal. Extra monthly payments are applied at the end of each month (with each payment). The yearly lump sum is applied at the end of each loan year (on each loan anniversary).</p>
 
           <button type="button" class="goal-trigger-link" id="btn-open-goal-form">
             <span class="goal-trigger-lead">
@@ -683,10 +748,6 @@
       <section class="results">
         <!-- Dedicated concise live region so screen readers get calm summaries instead of table chatter -->
         <div id="sr-summary" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
-
-        <p class="app-subtitle" id="app-hero-subtitle">
-          Compare prepayment strategies, renewal shocks, and true lifetime interest — 100% private in your browser.
-        </p>
 
         <!-- Pinned Plan A Context Bar (only visible when a scenario is pinned) -->
         <div class="pinned-bar" id="pinned-bar" hidden>
@@ -939,7 +1000,7 @@
         <ul class="notes" id="notes"></ul>
 
         <!-- Renewal Rate Stress-Test Card (visible when fixed term < amortization) -->
-        <div class="card renewal-card" id="renewal-card" hidden>
+        <div class="card renewal-card" id="renewal-card" hidden aria-hidden="true" inert>
           <div class="renewal-top">
             <div class="renewal-title-group">
               <span class="renewal-eye" id="renewal-title">Year-5 Renewal Stress-Test</span>
@@ -1197,11 +1258,11 @@
             <table id="schedule-table" data-view="yearly">
               <thead>
                 <tr id="schedule-thead-row">
-                  <th class="col-year"><span class="th-full">Year</span><span class="th-short">Yr</span></th>
-                  <th class="col-interest"><span class="th-full">Interest</span><span class="th-short">Int</span></th>
-                  <th class="col-principal"><span class="th-full">Principal</span><span class="th-short">Prin</span></th>
+                  <th class="col-year"><span class="th-full">Year</span><span class="th-short" aria-hidden="true">Yr</span></th>
+                  <th class="col-interest"><span class="th-full">Interest</span><span class="th-short" aria-hidden="true">Int</span></th>
+                  <th class="col-principal"><span class="th-full">Principal</span><span class="th-short" aria-hidden="true">Prin</span></th>
                   <th class="col-extra">Extra</th>
-                  <th class="col-balance"><span class="th-full">Balance</span><span class="th-short">Bal</span></th>
+                  <th class="col-balance"><span class="th-full">Balance</span><span class="th-short" aria-hidden="true">Bal</span></th>
                 </tr>
               </thead>
               <tbody id="schedule-body"></tbody>
@@ -1349,6 +1410,18 @@
     </section>
 
     <footer class="disclaimer">
+      <nav class="country-preset-nav" aria-label="Country calculator presets">
+        <span class="country-preset-label">Country presets:</span>
+        <a href="/?country=ca" data-country-preset="CA">Canada</a>
+        <span class="country-preset-sep" aria-hidden="true">·</span>
+        <a href="/?country=us" data-country-preset="US">United States</a>
+        <span class="country-preset-sep" aria-hidden="true">·</span>
+        <a href="/?country=uk" data-country-preset="UK">United Kingdom</a>
+        <span class="country-preset-sep" aria-hidden="true">·</span>
+        <a href="/?country=au" data-country-preset="AU">Australia</a>
+        <span class="country-preset-sep" aria-hidden="true">·</span>
+        <a href="/?country=nz" data-country-preset="NZ">New Zealand</a>
+      </nav>
       <p>
         Estimates only. Your lender's figures may differ slightly due to rounding, fees, and rate changes at renewal.
         Everything runs in your browser — zero tracking or cloud storage.
