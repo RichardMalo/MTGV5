@@ -31,6 +31,7 @@ import {
   mtgBuildCsvFilename,
   mtgBuildExecutiveSummary,
   mtgBuildScheduleCsv,
+  mtgCurrencySymbol,
   mtgFormatCurrencyInput,
   mtgFormatDuration,
   mtgFormatLiveCurrencyInput,
@@ -769,19 +770,7 @@ const mtgShowToast = (
 
 // ---------- form & slider sync ----------
 
-const mtgCurrencySymbolCache = new Map<Country, string>();
-
-const currencySymbol = (country: Country) => {
-  const cached = mtgCurrencySymbolCache.get(country);
-  if (cached !== undefined) return cached;
-  const r = MTG_REGIONS[country];
-  const part = new Intl.NumberFormat(r.locale, { style: 'currency', currency: r.currency })
-    .formatToParts(0)
-    .find((p) => p.type === 'currency');
-  const sym = part?.value.replace(/[A-Z]/g, '') || '$';
-  mtgCurrencySymbolCache.set(country, sym);
-  return sym;
-};
+const currencySymbol = (country: Country) => mtgCurrencySymbol(country);
 
 const mtgSetField = (el: HTMLInputElement | HTMLSelectElement, value: string, force = false) => {
   if ((force || document.activeElement !== el) && el.value !== value) el.value = value;
@@ -1065,6 +1054,25 @@ const syncVisibility = () => {
   if (doubleBadge) doubleBadge.textContent = isCA ? '2× Double-Up' : '2× Max';
   const chipDouble = mtgEl('chip-double');
   if (chipDouble) chipDouble.textContent = isCA ? 'Double-Up (2×)' : 'Double (2×)';
+
+  const prepayCapHint = mtgEl('prepay-cap-hint');
+  if (prepayCapHint) prepayCapHint.textContent = region.prepaymentCapCaveat;
+
+  // Keep Ideas-to-Play-With currency labels synced immediately (even while collapsed)
+  const currencyUnit = region.currency === 'GBP' ? 'pound' : 'dollar';
+  const extraIdeaTitle = document.querySelector<HTMLElement>('.starter-card[data-idea="extra"] .starter-card-title');
+  if (extraIdeaTitle) extraIdeaTitle.textContent = `The ${symbol}5-a-day effect`;
+  const extraIdeaCopy = mtgEl('idea-copy-extra');
+  if (extraIdeaCopy) {
+    extraIdeaCopy.textContent = `Every extra ${currencyUnit} goes 100% straight to principal — shrinking every future month's interest like a snowball.`;
+  }
+  const starterGuide = mtgEl<HTMLDetailsElement>('starter-guide');
+  if (starterGuide && !starterGuide.open) {
+    const btnExtra = mtgEl<HTMLButtonElement>('btn-idea-extra');
+    if (btnExtra) btnExtra.textContent = `Try +${mtgFormatMoney(MTG_IDEA_EXTRA_STEP, mtgState.country)}/mo`;
+    const btnLump = mtgEl<HTMLButtonElement>('btn-idea-lump');
+    if (btnLump) btnLump.textContent = `Try ${mtgFormatMoney(MTG_IDEA_LUMP_AMOUNT, mtgState.country)} lump sum`;
+  }
 
   const hints: string[] = [];
   if (region.compoundingNote) {
@@ -1910,6 +1918,11 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
 
   const extraCardTitle = guide.querySelector<HTMLElement>('[data-idea="extra"] .starter-card-title');
   if (extraCardTitle) extraCardTitle.textContent = `The ${sym}5-a-day effect`;
+  const extraCardCopy = mtgEl('idea-copy-extra');
+  if (extraCardCopy) {
+    const unit = MTG_REGIONS[c].currency === 'GBP' ? 'pound' : 'dollar';
+    extraCardCopy.textContent = `Every extra ${unit} goes 100% straight to principal — shrinking every future month's interest like a snowball.`;
+  }
 
   const btnExtra = mtgEl<HTMLButtonElement>('btn-idea-extra');
   const btnBiweekly = mtgEl<HTMLButtonElement>('btn-idea-biweekly');
@@ -2306,6 +2319,35 @@ const mtgRender = (forceInputs = false) => {
   // Beginner-Friendly Interactive Guide ("Ideas to Play With")
   renderStarterGuide(a, hasLoan);
 
+  // Guaranteed Tax-Free Return Badges (always visible when rate > 0 & interest accrues — even before entering extras)
+  const showGuaranteedReturn = hasLoan && a.effectiveAnnualRate > 0 && a.plan.totalInterest >= 1;
+  const preTaxRange = showGuaranteedReturn ? equivalentPreTaxRange(a.effectiveAnnualRate) : null;
+  const earStr = a.effectiveAnnualRate.toFixed(2);
+
+  const payoffReturnBadge = mtgEl('payoff-return-badge');
+  if (payoffReturnBadge) {
+    payoffReturnBadge.hidden = !showGuaranteedReturn;
+    if (showGuaranteedReturn && preTaxRange) {
+      payoffReturnBadge.innerHTML = `<span class="return-badge-glyph" aria-hidden="true">✦</span><span class="return-badge-text"><strong>${earStr}% tax-free</strong> guaranteed return · ~${preTaxRange.low.toFixed(
+        1
+      )}%–${preTaxRange.high.toFixed(1)}% pre-tax (35%–47% bracket)</span>`;
+    } else {
+      payoffReturnBadge.textContent = '';
+    }
+  }
+
+  const extraImpactReturnBadge = mtgEl('extra-impact-return-badge');
+  if (extraImpactReturnBadge) {
+    extraImpactReturnBadge.hidden = !showGuaranteedReturn;
+    if (showGuaranteedReturn && preTaxRange) {
+      extraImpactReturnBadge.innerHTML = `<span class="return-badge-glyph" aria-hidden="true">✦</span><span class="return-badge-text">Guaranteed return: <strong>${earStr}% tax-free</strong> · equivalent to <strong>~${preTaxRange.low.toFixed(
+        1
+      )}%–${preTaxRange.high.toFixed(1)}% pre-tax</strong> (35%–47% marginal brackets)</span>`;
+    } else {
+      extraImpactReturnBadge.textContent = '';
+    }
+  }
+
   // Savings + Guaranteed Equivalent Return
   const savingsCard = mtgEl('savings-card');
   const showSavings = hasLoan && a.hasStrategy && (a.interestSaved >= 1 || a.monthsSaved > 0);
@@ -2319,14 +2361,11 @@ const mtgRender = (forceInputs = false) => {
 
     const returnEl = mtgEl('out-savings-return');
     if (returnEl) {
-      if (a.effectiveAnnualRate > 0) {
-        const preTax = equivalentPreTaxRange(a.effectiveAnnualRate);
+      if (showGuaranteedReturn && preTaxRange) {
         returnEl.hidden = false;
-        returnEl.innerHTML = `Prepaying earns a guaranteed <strong>${a.effectiveAnnualRate.toFixed(
-          2
-        )}%</strong> tax-free return — equivalent to ~${preTax.low.toFixed(1)}%–${preTax.high.toFixed(
+        returnEl.innerHTML = `Prepaying earns a guaranteed <strong>${earStr}%</strong> tax-free return — equivalent to <strong>~${preTaxRange.low.toFixed(
           1
-        )}% pre-tax depending on your tax bracket.`;
+        )}%–${preTaxRange.high.toFixed(1)}% pre-tax</strong> (35%–47% marginal brackets).`;
       } else {
         returnEl.hidden = true;
       }

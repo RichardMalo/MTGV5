@@ -6,9 +6,29 @@ import { Analysis, Country } from './types.js';
 import { MTG_FREQUENCIES, MTG_REGIONS } from './regions.js';
 
 const mtgMoneyFormatters = new Map<string, Intl.NumberFormat>();
+const mtgCurrencySymbolCache = new Map<Country, string>();
 const mtgMonthYearFormatters = new Map<Country, Intl.DateTimeFormat>();
 const mtgShortMonthFormatters = new Map<Country, Intl.DateTimeFormat>();
 const mtgShortMonthDayFormatters = new Map<Country, Intl.DateTimeFormat>();
+
+/** Returns the localized narrow currency symbol for a supported country ('£' for UK, '$' for CA/US/AU/NZ). */
+export const mtgCurrencySymbol = (country: Country): string => {
+  const cached = mtgCurrencySymbolCache.get(country);
+  if (cached !== undefined) return cached;
+  const r = MTG_REGIONS[country] || MTG_REGIONS.CA;
+  let sym = r.currency === 'GBP' ? '£' : '$';
+  try {
+    const part = new Intl.NumberFormat(r.locale, { style: 'currency', currency: r.currency })
+      .formatToParts(0)
+      .find((p) => p.type === 'currency');
+    const stripped = part?.value.replace(/[A-Z\s]/g, '');
+    if (stripped) sym = stripped;
+  } catch {
+    /* keep deterministic fallback */
+  }
+  mtgCurrencySymbolCache.set(country, sym);
+  return sym;
+};
 
 const mtgGetMoneyFormatter = (country: Country, cents: boolean): Intl.NumberFormat => {
   const key = `${country}:${cents ? 2 : 0}`;
@@ -208,10 +228,83 @@ export const mtgBuildCsvFilename = (a: Analysis): string => {
   return `truemortgagemath-${c}-${loanSlug}-${rateSlug}.csv`;
 };
 
-/** Builds the full payment-by-payment CSV including cumulative interest and cumulative principal/equity. */
+const csvCell = (val: string | number): string => {
+  const s = String(val);
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/**
+ * Builds a self-documenting payment-by-payment CSV:
+ * - 6 scenario assumption header rows (Country, Home Price/Balance, Loan Amount, Rate + Compounding, Frequency, Extra Payments)
+ * - Blank separator row
+ * - Currency-labeled table header + pure numeric payment rows (spreadsheet formula friendly)
+ */
 export const mtgBuildScheduleCsv = (a: Analysis): string => {
+  const inp = a.inputs;
+  const c = inp.country;
+  const region = MTG_REGIONS[c];
+  const sym = mtgCurrencySymbol(c);
+  const money = (x: number, cents = false) => mtgFormatMoney(x, c, cents);
+
+  const propertyRow =
+    inp.mode === 'purchase'
+      ? (() => {
+          const downPct = inp.homePrice > 0 ? ((inp.downPayment / inp.homePrice) * 100).toFixed(1) : '0.0';
+          const ltv = inp.homePrice > 0 ? (((inp.homePrice - inp.downPayment) / inp.homePrice) * 100).toFixed(1) : '0.0';
+          const insTag =
+            a.insurance.kind === 'cmhc'
+              ? ` · CMHC: ${money(a.insurance.premium)}`
+              : a.insurance.kind === 'lmi'
+                ? ` · LMI: ${money(a.insurance.premium)}`
+                : a.insurance.kind === 'pmi'
+                  ? ` · PMI: ${money(a.insurance.pmiMonthly)}/mo`
+                  : '';
+          return `Home Price,${csvCell(`${money(inp.homePrice)} (${region.downPaymentLabel}: ${money(inp.downPayment)} · ${downPct}% · ${ltv}% ${region.ltvLabel}${insTag})`)}`;
+        })()
+      : `Current Balance,${csvCell(`${money(inp.currentBalance)} (Existing mortgage)`)}`;
+
+  const termDesc = inp.termYears > 0 ? `${inp.termYears}-yr ${region.termLabel.toLowerCase()}` : 'Full amortization';
+  const freqInfo = MTG_FREQUENCIES[inp.frequency];
+
+  const extraParts: string[] = [];
+  if (a.paymentIncrease > 0) {
+    extraParts.push(`+${money(a.paymentIncrease, true)}/pmt payment increase`);
+  }
+  if (inp.extraMonthly > 0) {
+    extraParts.push(
+      `+${money(inp.extraMonthly)}/mo (${inp.extraMonthlyTiming === 'start' ? 'beginning' : 'end'} of month)`
+    );
+  }
+  if (inp.annualLumpSum > 0) {
+    extraParts.push(
+      `${money(inp.annualLumpSum)}/yr lump sum (${inp.lumpSumTiming === 'start' ? 'beginning' : 'end'} of year)`
+    );
+  }
+  const activeLumps = [
+    ...(inp.oneTimeLumpSum > 0 ? [{ amount: inp.oneTimeLumpSum, date: inp.oneTimeLumpSumDate }] : []),
+    ...(inp.additionalLumpSums ?? []).filter((e) => e.amount > 0)
+  ];
+  if (activeLumps.length === 1) {
+    const e = activeLumps[0]!;
+    extraParts.push(`${money(e.amount)} one-time (${e.date || inp.startDate})`);
+  } else if (activeLumps.length > 1) {
+    extraParts.push(
+      `Lump sums: ${activeLumps.map((e) => `${money(e.amount)} (${e.date || inp.startDate})`).join('; ')}`
+    );
+  }
+  if (region.supportsOffset && inp.offsetBalance > 0) {
+    extraParts.push(`${money(inp.offsetBalance)} offset account`);
+  }
+
   const lines = [
-    'Payment #,Date,Payment,Interest,Principal,Extra,Balance,Cumulative Interest,Cumulative Principal / Equity'
+    `Country,${csvCell(`${region.name} (${region.currency} · ${sym})`)}`,
+    propertyRow,
+    `Loan Amount,${csvCell(`${money(a.loanAmount)} (${inp.amortizationYears} yrs · ${termDesc})`)}`,
+    `Rate & Compounding,${csvCell(`${inp.annualRate}% (${region.compounding} compounding · ${a.effectiveAnnualRate.toFixed(2)}% effective annual)`)}`,
+    `Payment Frequency,${csvCell(`${freqInfo.label} (${money(a.plan.regularPayment, true)} ${freqInfo.noun} · Start: ${inp.startDate})`)}`,
+    `Extra Payments,${csvCell(extraParts.length > 0 ? extraParts.join(' | ') : 'None')}`,
+    '',
+    `Payment #,Date,Payment (${sym}),Interest (${sym}),Principal (${sym}),Extra (${sym}),Balance (${sym}),Cumulative Interest (${sym}),Cumulative Principal / Equity (${sym})`
   ];
   let cumInterest = 0;
   let cumPrincipal = 0;

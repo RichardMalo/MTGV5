@@ -252,7 +252,7 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     const swText = await (await page.request.get('/sw.js')).text();
     expect(swText).toContain('CACHE_NAME');
     const html = await page.content();
-    expect(html).not.toContain('/MTGV5/');
+    expect(html).not.toMatch(/(?:["']|github\.io)\/MTGV5\//);
     expect(html).toContain('https://truemortgagemath.com/');
   });
 
@@ -1031,18 +1031,24 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
 
     // 3. Open Graph, Twitter Card, and WebApplication + FAQPage JSON-LD metadata are valid and complete
     const metaAudit = await page.evaluate(() => ({
+      canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href'),
       ogSiteName: document.querySelector('meta[property="og:site_name"]')?.getAttribute('content'),
       ogTitle: document.querySelector('meta[property="og:title"]')?.getAttribute('content'),
       ogDesc: document.querySelector('meta[property="og:description"]')?.getAttribute('content'),
+      ogImageType: document.querySelector('meta[property="og:image:type"]')?.getAttribute('content'),
       ogImageWidth: document.querySelector('meta[property="og:image:width"]')?.getAttribute('content'),
+      ogImageHeight: document.querySelector('meta[property="og:image:height"]')?.getAttribute('content'),
       ogImageAlt: document.querySelector('meta[property="og:image:alt"]')?.getAttribute('content'),
       twitterCard: document.querySelector('meta[name="twitter:card"]')?.getAttribute('content'),
       jsonLd: document.querySelector('script[type="application/ld+json"]')?.textContent || ''
     }));
+    expect(metaAudit.canonical).toBe('https://truemortgagemath.com/');
     expect(metaAudit.ogSiteName).toBe('True Mortgage Math');
     expect(metaAudit.ogTitle).toContain('True Mortgage Math');
     expect(metaAudit.ogDesc).toContain('100% private');
-    expect(metaAudit.ogImageWidth).toBe('1024');
+    expect(metaAudit.ogImageType).toBe('image/png');
+    expect(metaAudit.ogImageWidth).toBe('1200');
+    expect(metaAudit.ogImageHeight).toBe('630');
     expect(metaAudit.ogImageAlt).toContain('True Mortgage Math');
     expect(metaAudit.twitterCard).toBe('summary_large_image');
     const parsedLd = JSON.parse(metaAudit.jsonLd) as {
@@ -1250,5 +1256,159 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await expect(page.locator('[data-term="5"]')).toHaveClass(/active/);
     await expect(page.locator('[data-country-preset="CA"]')).toHaveAttribute('aria-current', 'page');
     expect(await page.title()).toContain('Canada');
+  });
+
+  test('Guaranteed tax-free return badges, UK £ parity across UI/charts/CSV/print, prepayment-cap caveat, dark-theme print audit, 1200x630 PNG OG image, mobile CLS guard, and footer feedback link', async ({
+    page
+  }) => {
+    await page.goto('/');
+
+    // 1. Guaranteed tax-free return badges are surfaced immediately with $0 extra payment (drawer + Extra Impact tab)
+    const payoffBadge = page.locator('#payoff-return-badge');
+    await expect(payoffBadge).toBeVisible();
+    await expect(payoffBadge).toContainText('5.06% tax-free');
+    await expect(payoffBadge).toContainText('35%–47%');
+
+    await page.click('#chart-tab-5');
+    const extraBadge = page.locator('#extra-impact-return-badge');
+    await expect(extraBadge).toBeVisible();
+    await expect(extraBadge).toContainText('5.06% tax-free');
+    await expect(extraBadge).toContainText('35%–47% marginal brackets');
+
+    // Prepayment-cap caveat is visible in Pay it off faster drawer and localizes per country
+    const capHint = page.locator('#prepay-cap-hint');
+    await expect(capHint).toBeVisible();
+    await expect(capHint).toContainText('10%–20%/yr');
+
+    // 2. Switch to United Kingdom -> verify £ everywhere (inputs, hero, stats, starter guide, tooltips, CSV, print)
+    await page.selectOption('#in-country', 'UK');
+    await expect(capHint).toContainText('10%/yr');
+    await expect(capHint).toContainText('Early Repayment Charges');
+
+    const currencyPrefixes = await page.locator('[data-currency]:visible').allTextContents();
+    expect(currencyPrefixes.length).toBeGreaterThanOrEqual(5);
+    expect(currencyPrefixes.every((s) => s.trim() === '£')).toBe(true);
+
+    await page.fill('#in-extra', '200');
+    await expect(page.locator('#out-payment')).toContainText('£');
+    await expect(page.locator('#out-loan')).toContainText('£');
+    await expect(page.locator('#out-interest')).toContainText('£');
+    await expect(page.locator('#out-savings-title')).toContainText('£');
+    await expect(page.locator('#out-savings-return')).toContainText('35%–47% marginal brackets');
+    await expect(page.locator('#out-repay-ratio')).toContainText('repaid per £1 borrowed');
+
+    // Open Ideas to Play With in UK mode -> £ and "pound" wording, zero "$"
+    await page.click('#starter-guide summary');
+    const starterText = (await page.locator('#starter-guide').textContent()) || '';
+    expect(starterText).toContain('£5-a-day');
+    expect(starterText).toContain('Every extra pound');
+    expect(starterText).toContain('£150/mo');
+    expect(starterText).toContain('£10,000');
+    expect(starterText).not.toContain('$');
+
+    // Chart tooltip on Extra Impact in UK mode uses £ and zero "$"
+    await page.locator('#chart-carousel-viewport').focus();
+    await page.keyboard.press('ArrowDown');
+    const tooltipText = (await page.locator('.chart-floating-tooltip').textContent()) || '';
+    expect(tooltipText).toContain('£');
+    expect(tooltipText).not.toContain('$');
+    await page.keyboard.press('Escape');
+
+    // Download UK CSV -> verify 6 self-documenting header rows + £ column headers + zero "$"
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-csv')]);
+    expect(download.suggestedFilename()).toBe('truemortgagemath-UK-616k-5pct.csv');
+    const csvStream = await download.createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of csvStream) chunks.push(Buffer.from(chunk));
+    const csvContent = Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/, '');
+    const csvLines = csvContent.split('\n');
+    expect(csvLines[0]).toContain('United Kingdom (GBP · £)');
+    expect(csvLines[1]).toContain('£770,000');
+    expect(csvLines[2]).toContain('£616,000');
+    expect(csvLines[3]).toContain('monthly compounding');
+    expect(csvLines[4]).toContain('Monthly');
+    expect(csvLines[5]).toContain('+£200/mo');
+    expect(csvLines[7]).toContain('Payment (£)');
+    expect(csvLines[7]).toContain('Cumulative Principal / Equity (£)');
+    expect(csvContent).not.toContain('$');
+
+    // 3. Dark luminance theme (Scale 5 Obsidian) + Print Statement audit: clean white background, dark text, zero UI chrome
+    await page.click('#btn-theme');
+    await page.click('[data-theme-opt="5"]');
+    await page.click('#math-faq-details > summary');
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    await page.emulateMedia({ media: 'print' });
+
+    const printAudit = await page.evaluate(() => {
+      const bodyStyle = getComputedStyle(document.body);
+      const heroStyle = getComputedStyle(document.querySelector('.hero')!);
+      return {
+        bodyBg: bodyStyle.backgroundColor,
+        bodyColor: bodyStyle.color,
+        heroBg: heroStyle.backgroundColor,
+        heroColor: heroStyle.color,
+        printMeta: document.getElementById('out-print-meta')?.textContent || ''
+      };
+    });
+    expect(printAudit.bodyBg).toBe('rgb(255, 255, 255)');
+    expect(printAudit.bodyColor).toBe('rgb(0, 0, 0)');
+    expect(printAudit.heroBg).toBe('rgb(255, 255, 255)');
+    expect(printAudit.heroColor).toBe('rgb(0, 0, 0)');
+    expect(printAudit.printMeta).toContain('£');
+    expect(printAudit.printMeta).not.toContain('$');
+
+    for (const selector of [
+      '#btn-suite-menu',
+      '.brand-tag',
+      '#suite-popover',
+      '#theme-popover',
+      '.header-actions',
+      '#starter-guide',
+      '.chart-tabs',
+      '.chart-footer',
+      '#math-faq-section',
+      '.country-preset-nav',
+      '#link-report-edge-case'
+    ]) {
+      await expect(page.locator(selector), `${selector} should be hidden in print mode`).toBeHidden();
+    }
+
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await page.keyboard.press('Escape');
+
+    // 4. Verify 1200x630 true PNG OG image binary header & dimensions
+    const ogRes = await page.request.get('/assets/og-image.png');
+    expect(ogRes.ok()).toBe(true);
+    const ogBuf = await ogRes.body();
+    expect(ogBuf[0]).toBe(0x89);
+    expect(ogBuf[1]).toBe(0x50);
+    expect(ogBuf[2]).toBe(0x4e);
+    expect(ogBuf[3]).toBe(0x47);
+    expect(ogBuf.readUInt32BE(16)).toBe(1200);
+    expect(ogBuf.readUInt32BE(20)).toBe(630);
+
+    // 5. Verify zero-tracker footer feedback link
+    const feedbackLink = page.locator('#link-report-edge-case');
+    await expect(feedbackLink).toBeVisible();
+    await expect(feedbackLink).toHaveText('Report a math edge case');
+    await expect(feedbackLink).toHaveAttribute('href', /github\.com\/RichardMalo\/MTGV5\/issues\/new/);
+    await expect(feedbackLink).toHaveAttribute('target', '_blank');
+    await expect(feedbackLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    // 6. Verify mobile CLS min-height reservation on chart container & zero overflow at 375px and 320px
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 812 });
+      const clsAudit = await page.evaluate(() => ({
+        chartMinH: parseFloat(getComputedStyle(document.getElementById('chart-balance')!).minHeight),
+        viewportMinH: parseFloat(getComputedStyle(document.getElementById('chart-carousel-viewport')!).minHeight),
+        cardMinH: parseFloat(getComputedStyle(document.getElementById('chart-card')!).minHeight),
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
+      }));
+      expect(clsAudit.chartMinH).toBeGreaterThanOrEqual(240);
+      expect(clsAudit.viewportMinH).toBeGreaterThanOrEqual(270);
+      expect(clsAudit.cardMinH).toBeGreaterThanOrEqual(400);
+      expect(clsAudit.overflow, `mobile overflow at ${width}px`).toBeLessThanOrEqual(0);
+    }
   });
 });

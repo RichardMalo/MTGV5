@@ -23,8 +23,8 @@
     <meta property="og:url" content="https://truemortgagemath.com/" />
     <meta property="og:image" content="https://truemortgagemath.com/assets/og-image.png" />
     <meta property="og:image:type" content="image/png" />
-    <meta property="og:image:width" content="1024" />
-    <meta property="og:image:height" content="1024" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
       content="True Mortgage Math — Private mortgage prepayment, renewal stress-test, and amortization calculator"
@@ -574,6 +574,8 @@
             </span>
           </summary>
           <div class="section-body">
+          <div class="return-impact-badge return-impact-badge-drawer" id="payoff-return-badge" hidden></div>
+
           <div class="field">
             <label for="in-extra">Extra each month</label>
             <div class="input-wrap">
@@ -651,6 +653,7 @@
           </div>
 
           <p class="hint" id="lump-sum-hint" aria-live="polite">Extra payments go straight to principal. Extra monthly payments are applied at the end of each month (with each payment). The yearly lump sum is applied at the end of each loan year (on each loan anniversary).</p>
+          <p class="hint prepay-cap-note" id="prepay-cap-hint">Most fixed-rate lenders cap penalty-free prepayments at 10%–20%/yr — check your contract.</p>
 
           <button type="button" class="goal-trigger-link" id="btn-open-goal-form">
             <span class="goal-trigger-lead">
@@ -869,7 +872,7 @@
                   <span class="starter-impact" id="idea-impact-extra"></span>
                 </div>
                 <h3 class="starter-card-title">The $5-a-day effect</h3>
-                <p class="starter-card-copy">
+                <p class="starter-card-copy" id="idea-copy-extra">
                   Every extra dollar goes 100% straight to principal — shrinking every future month's interest like a snowball.
                 </p>
                 <div class="starter-card-actions">
@@ -1130,6 +1133,7 @@
                 <span><i class="swatch plan"></i>Years saved (dashed)</span>
                 <span class="legend-note">💡 Click any point on curve to apply</span>
               </div>
+              <div class="return-impact-badge return-impact-badge-chart" id="extra-impact-return-badge" hidden></div>
             </div>
 
             <!-- Slide 6: Strategy Leaderboard -->
@@ -1425,6 +1429,15 @@
       <p>
         Estimates only. Your lender's figures may differ slightly due to rounding, fees, and rate changes at renewal.
         Everything runs in your browser — zero tracking or cloud storage.
+      </p>
+      <p class="disclaimer-feedback">
+        Spotted a regional quirk or lender rounding difference?
+        <a
+          id="link-report-edge-case"
+          href="https://github.com/RichardMalo/MTGV5/issues/new?title=Math%20edge%20case%3A%20&amp;body=Country%3A%20%0ALoan%20amount%3A%20%0ARate%20%26%20compounding%3A%20%0AFrequency%3A%20%0AExpected%20vs.%20actual%3A%20"
+          target="_blank"
+          rel="noopener noreferrer"
+        >Report a math edge case</a>
       </p>
       <p class="disclaimer-legal">
         True Mortgage Math is an independent educational calculator and is not a mortgage lender, broker, or affiliated with any financial institution.

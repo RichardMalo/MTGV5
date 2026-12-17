@@ -16,11 +16,12 @@ import {
   mtgSerializeUrlInputs,
   simulateScheduleSummary
 } from '../src/core/mortgage';
-import { MTG_DEFAULT_INPUTS, detectCountry, normalizeCountryCode } from '../src/core/regions';
+import { MTG_DEFAULT_INPUTS, MTG_REGIONS, detectCountry, normalizeCountryCode } from '../src/core/regions';
 import {
   mtgBuildCsvFilename,
   mtgBuildExecutiveSummary,
   mtgBuildScheduleCsv,
+  mtgCurrencySymbol,
   mtgFormatCurrencyInput,
   mtgFormatDuration,
   mtgFormatLiveCurrencyInput,
@@ -1017,13 +1018,22 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     expect(live3.caret).toBe(6);
   });
 
-  it('exports richer CSV with cumulative columns, descriptive filename, and executive summary brief', () => {
+  it('exports self-documenting CSV with 6 scenario header rows, cumulative columns, descriptive filename, and executive summary brief', () => {
     const a = analyzeMortgage(base({ country: 'CA', homePrice: 770_000, downPayment: 154_000, annualRate: 5 }));
     expect(mtgBuildCsvFilename(a)).toBe('truemortgagemath-CA-616k-5pct.csv');
 
     const csv = mtgBuildScheduleCsv(a);
     const lines = csv.split('\n');
-    expect(lines[0]).toContain('Cumulative Interest,Cumulative Principal / Equity');
+    expect(lines[0]).toContain('Country,Canada (CAD · $)');
+    expect(lines[1]).toContain('Home Price,"$770,000');
+    expect(lines[2]).toContain('Loan Amount,"$616,000');
+    expect(lines[3]).toContain('Rate & Compounding,5% (semi-annual compounding · 5.06% effective annual)');
+    expect(lines[4]).toContain('Payment Frequency,"Monthly ($3,582.69 per month · Start: 2026-01-01)"');
+    expect(lines[5]).toBe('Extra Payments,None');
+    expect(lines[6]).toBe('');
+    expect(lines[7]).toBe(
+      'Payment #,Date,Payment ($),Interest ($),Principal ($),Extra ($),Balance ($),Cumulative Interest ($),Cumulative Principal / Equity ($)'
+    );
     const lastCols = lines.at(-1)!.split(',');
     expect(parseFloat(lastCols[7]!)).toBeCloseTo(a.plan.totalInterest, 1);
     expect(parseFloat(lastCols[8]!)).toBeCloseTo(a.loanAmount, 1);
@@ -1032,6 +1042,56 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     expect(brief).toContain('True Mortgage Math — Executive Summary (Canada)');
     expect(brief).toContain('$616,000');
     expect(brief).toContain('repaid per');
+  });
+
+  it('uses £ everywhere in UK CSV, Executive Summary, and currency helpers, and defines regional prepayment-cap caveats for all 5 markets', () => {
+    expect(mtgCurrencySymbol('UK')).toBe('£');
+    for (const c of ['CA', 'US', 'AU', 'NZ'] as const) {
+      expect(mtgCurrencySymbol(c)).toBe('$');
+    }
+    for (const c of ['CA', 'US', 'UK', 'AU', 'NZ'] as const) {
+      expect(MTG_REGIONS[c].prepaymentCapCaveat.length).toBeGreaterThan(25);
+    }
+
+    const uk = analyzeMortgage(
+      base({
+        country: 'UK',
+        homePrice: 500_000,
+        downPayment: 100_000,
+        annualRate: 4.75,
+        amortizationYears: 25,
+        termYears: 5,
+        extraMonthly: 200,
+        annualLumpSum: 5_000,
+        oneTimeLumpSum: 10_000,
+        oneTimeLumpSumDate: '2027-01-01'
+      })
+    );
+
+    const ukCsv = mtgBuildScheduleCsv(uk);
+    expect(ukCsv).not.toContain('$');
+    const ukLines = ukCsv.split('\n');
+    expect(ukLines[0]).toContain('Country,United Kingdom (GBP · £)');
+    expect(ukLines[1]).toContain('£500,000');
+    expect(ukLines[1]).toContain('Deposit: £100,000');
+    expect(ukLines[2]).toContain('£400,000');
+    expect(ukLines[3]).toContain('4.75% (monthly compounding');
+    expect(ukLines[4]).toContain('£');
+    expect(ukLines[5]).toContain('+£200/mo');
+    expect(ukLines[5]).toContain('£5,000/yr');
+    expect(ukLines[5]).toContain('£10,000 one-time');
+    expect(ukLines[7]).toBe(
+      'Payment #,Date,Payment (£),Interest (£),Principal (£),Extra (£),Balance (£),Cumulative Interest (£),Cumulative Principal / Equity (£)'
+    );
+
+    const ukBrief = mtgBuildExecutiveSummary(uk);
+    expect(ukBrief).not.toContain('$');
+    expect(ukBrief).toContain('United Kingdom');
+    expect(ukBrief).toContain('£400,000');
+    expect(ukBrief).toContain('repaid per £1 borrowed');
+    expect(ukBrief).toContain('Extra Monthly: £200/mo');
+    expect(ukBrief).toContain('Yearly Lump Sum: £5,000/yr');
+    expect(ukBrief).toContain('One-Time Lump Sum: £10,000');
   });
 
   it('round-trips term, one-time lump sum, and AU offset via URL parameters', () => {

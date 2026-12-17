@@ -3,8 +3,7 @@
  */
 
 import { Country } from '../core/types.js';
-import { mtgFormatMoney } from '../core/format.js';
-import { MTG_REGIONS } from '../core/regions.js';
+import { mtgCurrencySymbol, mtgFormatMoney } from '../core/format.js';
 import type { MtgMilestoneData } from '../core/scenarios.js';
 
 export const MTG_FONT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
@@ -329,8 +328,7 @@ export const mtgGetNiceTicks = (maxValue: number, maxTicks = 5): number[] => {
  * Formats compact numbers for axis labels (e.g. $20k, $40k, $600k, $1.2M, -$50k).
  */
 export const mtgFormatCompactMoney = (val: number, country: Country = 'CA'): string => {
-  const r = MTG_REGIONS[country] || MTG_REGIONS.CA;
-  const sym = r.currency === 'GBP' ? '£' : '$';
+  const sym = mtgCurrencySymbol(country);
   if (!Number.isFinite(val)) return `${sym}0`;
   const abs = Math.abs(val);
   if (abs < 0.5) return `${sym}0`;

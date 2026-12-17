@@ -2383,6 +2383,7 @@ html[data-theme='dark'] .section.section-bubble,
 .chart-card {
   position: relative;
   overflow: hidden;
+  min-height: 410px;
 }
 
 .chart-header {
@@ -2558,6 +2559,7 @@ html[data-theme='dark'] .chart-expand-btn:hover,
 .chart-caption {
   margin: 12px 0 4px 0;
   padding: 10px 14px;
+  min-height: 44px;
   background: var(--mtg-input);
   border: 1px solid var(--mtg-border);
   border-radius: var(--mtg-radius-md);
@@ -2568,8 +2570,7 @@ html[data-theme='dark'] .chart-expand-btn:hover,
   transition: all 0.2s ease;
 }
 
-.chart-caption[hidden],
-.chart-caption:empty {
+.chart-caption[hidden] {
   display: none !important;
 }
 
@@ -2580,6 +2581,7 @@ html[data-theme='dark'] .chart-expand-btn:hover,
 
 .chart-carousel-viewport {
   width: 100%;
+  min-height: 274px;
   overflow-x: auto;
   overflow-y: hidden;
   scroll-snap-type: x mandatory;
@@ -2617,9 +2619,11 @@ html[data-theme='dark'] .chart-expand-btn:hover,
 .chart-container {
   width: 100%;
   height: 240px;
+  min-height: 240px;
   position: relative;
   overflow: hidden;
-  transition: height 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  contain: layout style;
+  transition: height 0.25s cubic-bezier(0.16, 1, 0.3, 1), min-height 0.25s cubic-bezier(0.16, 1, 0.3, 1);
   cursor: crosshair;
   touch-action: pan-y;
 }
@@ -2630,6 +2634,7 @@ html[data-theme='dark'] .chart-expand-btn:hover,
 
 #chart-card.expanded .chart-container {
   height: 420px;
+  min-height: 420px;
 }
 
 .chart-canvas {
@@ -4482,6 +4487,26 @@ td.col-balance {
   margin: 0;
 }
 
+.disclaimer .disclaimer-feedback {
+  margin-top: 8px;
+  font-size: 0.76rem;
+  color: var(--mtg-muted);
+}
+
+.disclaimer .disclaimer-feedback a {
+  color: var(--mtg-primary);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--mtg-primary) 42%, transparent);
+  margin-left: 4px;
+  transition: color 0.16s ease, border-color 0.16s ease;
+}
+
+.disclaimer .disclaimer-feedback a:hover,
+.disclaimer .disclaimer-feedback a:focus-visible {
+  border-bottom-color: currentColor;
+}
+
 .disclaimer .disclaimer-legal {
   margin-top: 6px;
   font-size: 0.74rem;
@@ -5037,6 +5062,13 @@ select:focus-visible {
    ========================================================================= */
 
 @media print {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+
   :root,
   html,
   html[data-theme='dark'],
@@ -5047,6 +5079,9 @@ select:focus-visible {
   :root[data-theme-level='4'],
   :root[data-theme-level='5'],
   body {
+    color-scheme: light !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
     --mtg-bg: #ffffff !important;
     --mtg-bg-subtle: #f5f5f5 !important;
     --mtg-card: #ffffff !important;
@@ -5091,6 +5126,13 @@ select:focus-visible {
 
   .inputs,
   .header-actions,
+  .brand-emblem,
+  .brand-tag,
+  .brand-chevron,
+  .suite-popover,
+  .theme-popover,
+  .share-tooltip,
+  .app-subtitle,
   .chart-tabs,
   .chart-active-title,
   .chart-caption,
@@ -5098,6 +5140,7 @@ select:focus-visible {
   .chart-footer,
   .chart-floating-tooltip,
   .legend-note,
+  .return-impact-badge,
   .schedule-actions,
   .schedule-switch,
   .btn-link,
@@ -5114,24 +5157,41 @@ select:focus-visible {
   .renewal-controls,
   .note-action-btn,
   .starter-guide,
-  .suite-popover,
-  .share-tooltip,
   .math-faq-section,
   .country-preset-nav,
-  .app-subtitle,
-  .brand-chevron {
+  .disclaimer-feedback {
     display: none !important;
   }
 
   .app-header {
-    padding: 0 0 12px 0 !important;
+    padding: 0 0 10px 0 !important;
     margin-bottom: 12px !important;
     border-bottom: 1px solid #cccccc !important;
+    max-width: 100% !important;
+  }
+
+  .brand {
+    cursor: default !important;
+    gap: 0 !important;
+  }
+
+  .brand-name {
+    color: #0a0a0a !important;
+    font-size: 11.5pt !important;
+  }
+
+  .layout,
+  html[data-layout='wide'] .layout,
+  html[data-layout='wide'] .results,
+  html[data-layout='wide'] .app-header,
+  html[data-layout='wide'] footer.disclaimer {
+    display: block !important;
+    max-width: 100% !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
   }
 
   .layout {
-    display: block !important;
-    max-width: 100% !important;
     padding: 0 !important;
   }
 
@@ -5142,10 +5202,12 @@ select:focus-visible {
     margin-bottom: 16px;
     padding: 16px !important;
     background: #ffffff !important;
+    color: #0a0a0a !important;
   }
 
   .chart-card {
     break-inside: auto !important;
+    min-height: 0 !important;
   }
 
   .chart-header {
@@ -5155,6 +5217,7 @@ select:focus-visible {
   .chart-carousel-viewport {
     overflow: visible !important;
     display: block !important;
+    min-height: 0 !important;
   }
 
   .chart-slide:not(.print-featured) {
@@ -5202,6 +5265,7 @@ select:focus-visible {
 
   .chart-container {
     height: auto !important;
+    min-height: 0 !important;
     overflow: visible !important;
   }
 
@@ -5231,6 +5295,7 @@ select:focus-visible {
 
   .hero {
     background: #ffffff !important;
+    background-image: none !important;
     color: #000000 !important;
     border: 2px solid #000000 !important;
     box-shadow: none !important;
@@ -5256,6 +5321,65 @@ select:focus-visible {
     border-top: 1px solid #d4d4d4 !important;
     font-size: 9.5pt !important;
     color: #262626 !important;
+  }
+
+  .stat-interactive {
+    cursor: default !important;
+  }
+
+  .savings,
+  .renewal-card,
+  .breakdown-card {
+    background: #ffffff !important;
+    color: #0a0a0a !important;
+  }
+
+  .savings-title,
+  .stat-value,
+  .renewal-eye,
+  .renewal-metric-val,
+  .milestone-card-date,
+  .metric-main {
+    color: #0a0a0a !important;
+  }
+
+  .savings-sub,
+  .savings-return,
+  .stat-label,
+  .stat-foot,
+  .renewal-meta,
+  .renewal-metric-label,
+  .milestone-card-desc,
+  .metric-sub {
+    color: #333333 !important;
+  }
+
+  .renewal-metrics,
+  .renewal-cushion,
+  .pinned-bar,
+  .note {
+    background: #f8f9fa !important;
+    color: #0a0a0a !important;
+    border-color: #d4d4d4 !important;
+  }
+
+  .renewal-metric-val.delta-up {
+    color: #be123c !important;
+  }
+
+  .renewal-metric-val.delta-down,
+  .savings-return strong,
+  .renewal-cushion strong {
+    color: #047857 !important;
+  }
+
+  footer.disclaimer {
+    padding: 12px 0 0 !important;
+    color: #404040 !important;
+  }
+
+  footer.disclaimer .disclaimer-legal {
+    color: #525252 !important;
   }
 
   .milestones-showcase-wrap {
@@ -6099,7 +6223,63 @@ html[data-theme='dark'] .stat-interactive.is-open .stat-target-hint,
   transform: none;
 }
 
-/* Guaranteed Equivalent Return inside Savings Card */
+/* Guaranteed Equivalent Return inside Savings Card & Compact Return Badges */
+.return-impact-badge {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: var(--mtg-radius-sm);
+  background: var(--mtg-good-soft);
+  border: 1px solid color-mix(in srgb, var(--mtg-good) 28%, var(--mtg-border));
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--mtg-text-secondary);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.return-impact-badge[hidden] {
+  display: none !important;
+}
+
+.return-impact-badge-drawer {
+  margin-bottom: 12px;
+}
+
+.return-impact-badge-chart {
+  margin-top: 10px;
+  padding: 7px 12px;
+  font-size: 0.78rem;
+  align-items: center;
+}
+
+.return-badge-glyph {
+  color: var(--mtg-good);
+  font-size: 0.8rem;
+  line-height: 1.3;
+  flex-shrink: 0;
+}
+
+.return-badge-text {
+  min-width: 0;
+}
+
+.return-impact-badge strong {
+  color: var(--mtg-good);
+  font-weight: 700;
+}
+
+.prepay-cap-note {
+  margin-top: 6px;
+  padding-left: 8px;
+  border-left: 2px solid color-mix(in srgb, var(--mtg-warn) 68%, transparent);
+  color: var(--mtg-muted);
+}
+
+#compounding-hint {
+  min-height: 1.4em;
+}
+
 .savings-return {
   margin-top: 6px;
   padding-top: 6px;

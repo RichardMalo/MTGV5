@@ -37,6 +37,8 @@ export interface Region {
   costsSubLabel: string;
   /** Concise compounding & term convention hint shown below the term pills. */
   compoundingNote: string;
+  /** One-line prepayment-cap caveat shown in the Pay it off faster drawer. */
+  prepaymentCapCaveat: string;
   /** Whether offset mortgage accounts are commonly offered in this region (Australia & New Zealand). */
   supportsOffset?: boolean;
   /** Typical annual prepayment allowance (fraction of original principal) before penalties, if commonly capped. */
@@ -70,6 +72,7 @@ export const MTG_REGIONS: Record<Country, Region> = {
     feesLabel: 'Condo fees',
     costsSubLabel: 'Tax, insurance, condo & CMHC · optional',
     compoundingNote: 'Canadian fixed rates compound semi-annually — applied automatically.',
+    prepaymentCapCaveat: 'Most fixed-rate lenders cap penalty-free prepayments at 10%–20%/yr — check your contract.',
     prepaymentCap: 0.2
   },
   US: {
@@ -90,7 +93,9 @@ export const MTG_REGIONS: Record<Country, Region> = {
     homeInsuranceLabel: 'Homeowners insurance',
     feesLabel: 'HOA fees',
     costsSubLabel: 'Tax, insurance, HOA & PMI · optional',
-    compoundingNote: 'US rates compound monthly — full-term fixed by default (pick 5y/7y/10y for ARM resets).'
+    compoundingNote: 'US rates compound monthly — full-term fixed by default (pick 5y/7y/10y for ARM resets).',
+    prepaymentCapCaveat:
+      'Most standard US fixed-rate mortgages allow penalty-free prepayments, though some non-conforming loans cap them — check your contract.'
   },
   UK: {
     name: 'United Kingdom',
@@ -112,6 +117,8 @@ export const MTG_REGIONS: Record<Country, Region> = {
     feesLabel: 'Service charge',
     costsSubLabel: 'Council tax, insurance & fees · optional',
     compoundingNote: 'UK mortgages compound monthly with typical 2–5 year fixed deals.',
+    prepaymentCapCaveat:
+      'Most UK fixed-rate lenders cap penalty-free overpayments at 10%/yr before Early Repayment Charges apply — check your contract.',
     prepaymentCap: 0.1,
     prepaymentCapIncludesIncrease: true
   },
@@ -134,6 +141,8 @@ export const MTG_REGIONS: Record<Country, Region> = {
     feesLabel: 'Strata fees',
     costsSubLabel: 'Council rates, strata & LMI · optional',
     compoundingNote: 'Australian mortgages compound monthly and support offset accounts.',
+    prepaymentCapCaveat:
+      'Most Australian fixed-rate lenders cap penalty-free extra repayments (often $10k–$30k/yr; variable loans are usually uncapped) — check your contract.',
     supportsOffset: true
   },
   NZ: {
@@ -156,6 +165,8 @@ export const MTG_REGIONS: Record<Country, Region> = {
     feesLabel: 'Body corporate',
     costsSubLabel: 'Council rates, insurance & fees · optional',
     compoundingNote: 'New Zealand mortgages compound monthly with 1–5 year fixed terms and offset support.',
+    prepaymentCapCaveat:
+      'Most NZ fixed-rate lenders cap penalty-free extra repayments at 5%–10%/yr — check your contract.',
     supportsOffset: true,
     prepaymentCap: 0.05,
     prepaymentCapIncludesIncrease: true

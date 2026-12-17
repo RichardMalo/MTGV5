@@ -1601,8 +1601,9 @@ export const mtgStrategiesChart: MtgInsightChart = {
     const fallback = list.filter((s) => !s.isCurrent && s.perDollar > 0);
     const pool = candidates.length > 0 ? candidates : fallback;
     const value = pool.length > 0 ? pool.reduce((best, s) => (s.perDollar > best.perDollar ? s : best), pool[0]!) : null;
+    const currencyUnit = MTG_REGIONS[a.inputs.country].currency === 'GBP' ? 'pound' : 'dollar';
     const valuePart = value
-      ? ` Best value per dollar: ${mtgBold(value.label)} at ${mtgBold(
+      ? ` Best value per ${currencyUnit}: ${mtgBold(value.label)} at ${mtgBold(
           mtgFormatMoney(value.perDollar, a.inputs.country, true)
         )} saved per ${money(a, 1)}.`
       : '';

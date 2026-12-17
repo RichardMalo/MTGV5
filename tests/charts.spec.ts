@@ -698,4 +698,35 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
     expect(postInsights.waitingIsExample).toBe(true);
     expect(postInsights.waiting.length).toBeGreaterThan(0);
   });
+
+  it('uses £ and pound wording across all UK chart tooltips, captions, compact axis labels, and spotlight pills', () => {
+    const uk = analyzeMortgage({
+      country: 'UK',
+      homePrice: 500_000,
+      downPayment: 100_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      termYears: 5,
+      extraMonthly: 200,
+      startDate: '2026-01-01'
+    });
+    const insights = mtgComputeInsights(uk);
+    const milestones = mtgBuildMilestones(uk);
+
+    expect(formatCompactMoney(400_000, 'UK')).toBe('£400k');
+    expect(buildBalanceHighlightLabel(uk, 60, milestones.find((m) => m.key === 'term')!)).toContain('£');
+    expect(buildBalanceHighlightLabel(uk, 60, null)).not.toContain('$');
+
+    for (const [id, chart] of Object.entries(MTG_INSIGHT_CHARTS)) {
+      const cap = chart.caption(uk, insights);
+      expect(cap, `UK ${id} caption must not contain $`).not.toContain('$');
+      expect(cap.toLowerCase(), `UK ${id} caption must not say dollar`).not.toContain('dollar');
+      const tip = chart.tooltip(1, uk, insights);
+      expect(tip, `UK ${id} tooltip must not contain $`).not.toContain('$');
+      expect(tip, `UK ${id} tooltip should use £`).toContain('£');
+    }
+
+    expect(MTG_INSIGHT_CHARTS.strategies.caption(uk, insights)).toContain('Best value per pound:');
+    expect(MTG_INSIGHT_CHARTS.extra.caption(uk, insights)).toContain('£');
+  });
 });
