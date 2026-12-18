@@ -34,8 +34,8 @@
   /* Financial Palette — Couture Jewel Tones */
   --tax-keep: #046c4e;
   --tax-keep-soft: rgba(4, 108, 78, 0.11);
-  --tax-gov: #be123c;
-  --tax-gov-soft: rgba(190, 18, 60, 0.11);
+  --tax-gov: #b91c1c;
+  --tax-gov-soft: rgba(185, 28, 28, 0.11);
   --tax-fed: #1d4ed8;
   --tax-fed-soft: rgba(29, 78, 216, 0.1);
   --tax-warn: #a84908;
@@ -91,8 +91,8 @@
   --tax-primary-soft: rgba(37, 99, 235, 0.08);
   --tax-keep: #059669;
   --tax-keep-soft: rgba(5, 150, 105, 0.09);
-  --tax-gov: #e11d48;
-  --tax-gov-soft: rgba(225, 29, 72, 0.09);
+  --tax-gov: #dc2626;
+  --tax-gov-soft: rgba(220, 38, 38, 0.09);
   --tax-fed: #2563eb;
   --tax-fed-soft: rgba(37, 99, 235, 0.08);
   --tax-warn: #d97706;
@@ -138,8 +138,8 @@
   --tax-primary-soft: rgba(19, 52, 153, 0.14);
   --tax-keep: #024c36;
   --tax-keep-soft: rgba(2, 76, 54, 0.15);
-  --tax-gov: #8e0c2d;
-  --tax-gov-soft: rgba(142, 12, 45, 0.15);
+  --tax-gov: #8c1414;
+  --tax-gov-soft: rgba(140, 20, 20, 0.15);
   --tax-fed: #133499;
   --tax-fed-soft: rgba(19, 52, 153, 0.14);
   --tax-warn: #7c3405;
@@ -185,8 +185,8 @@
   --tax-primary-soft: rgba(124, 181, 255, 0.16);
   --tax-keep: #45dfa8;
   --tax-keep-soft: rgba(69, 223, 168, 0.15);
-  --tax-gov: #ff8ea3;
-  --tax-gov-soft: rgba(255, 142, 163, 0.16);
+  --tax-gov: #ff6259;
+  --tax-gov-soft: rgba(248, 86, 78, 0.17);
   --tax-fed: #7cb5ff;
   --tax-fed-soft: rgba(124, 181, 255, 0.16);
   --tax-warn: #fcd34d;
@@ -233,8 +233,8 @@ html[data-theme='dark'],
   --tax-primary-soft: rgba(96, 165, 250, 0.12);
   --tax-keep: #34d399;
   --tax-keep-soft: rgba(52, 211, 153, 0.12);
-  --tax-gov: #fb7185;
-  --tax-gov-soft: rgba(251, 113, 133, 0.13);
+  --tax-gov: #ef4444;
+  --tax-gov-soft: rgba(239, 68, 68, 0.14);
   --tax-fed: #60a5fa;
   --tax-fed-soft: rgba(96, 165, 250, 0.12);
   --tax-warn: #fbbf24;
@@ -271,7 +271,8 @@ html[data-theme='dark'],
   --tax-on-accent: #181c26;
   --tax-primary: #7cb5ff;
   --tax-keep: #45dfa8;
-  --tax-gov: #ff8ea3;
+  --tax-gov: #ff6259;
+  --tax-gov-soft: rgba(248, 86, 78, 0.17);
   --tax-fed: #7cb5ff;
   --tax-warn: #fcd34d;
   --tax-pinned: #c4b5fd;
@@ -1254,7 +1255,7 @@ details[open] > summary .expand-pill-chevron { transform: rotate(180deg); }
   transform: translateX(16px);
 }
 
-/* ---------- Mini General Overview Card ($500,000 Scale) ---------- */
+/* ---------- Mini General Overview Card (Dynamic Scale) ---------- */
 
 .mini-overview-card {
   position: relative;
@@ -1331,7 +1332,8 @@ details[open] > summary .expand-pill-chevron { transform: rotate(180deg); }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   margin-bottom: 7px;
   font-size: 11.5px;
   color: var(--tax-text-secondary);
@@ -1342,6 +1344,17 @@ details[open] > summary .expand-pill-chevron { transform: rotate(180deg); }
   font-weight: 650;
   color: var(--tax-muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mini-500k-top-rate .ratio-keep {
+  color: var(--tax-keep);
+  font-weight: 700;
+}
+
+.mini-500k-top-rate .ratio-gov {
+  color: var(--tax-gov);
+  font-weight: 700;
 }
 
 .mini-bar {

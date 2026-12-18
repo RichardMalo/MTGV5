@@ -34,7 +34,40 @@ import {
 } from './types.js';
 
 export const TAX_MAX_INCOME = 10_000_000;
-export const TAX_OVERVIEW_MAX_INCOME = 500_000;
+export const TAX_OVERVIEW_SCALE_STEPS: readonly number[] = [
+  50_000,
+  75_000,
+  100_000,
+  150_000,
+  200_000,
+  250_000,
+  300_000,
+  400_000,
+  500_000,
+  750_000,
+  1_000_000,
+  1_500_000,
+  2_000_000,
+  2_500_000,
+  3_000_000,
+  4_000_000,
+  5_000_000,
+  7_500_000,
+  10_000_000
+] as const;
+
+/**
+ * Chooses a clean, monotonically expanding chart ceiling with ~25%+ visual headroom
+ * above the user's entered income (e.g. $65k -> $100k, $100k -> $150k, $200k -> $250k).
+ */
+export const computeOverviewMaxIncome = (income: number): number => {
+  const safe = taxClamp(income, 0, TAX_MAX_INCOME);
+  const target = Math.max(TAX_OVERVIEW_SCALE_STEPS[0]!, safe * 1.25);
+  for (const step of TAX_OVERVIEW_SCALE_STEPS) {
+    if (step >= target) return step;
+  }
+  return TAX_MAX_INCOME;
+};
 
 export const taxClamp = (v: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, Number.isFinite(v) ? v : min));
@@ -704,16 +737,12 @@ export const analyzeTax = (rawInputs: Partial<TaxInputs>): TaxAnalysis => {
         })
   );
 
-  // Mini General Overview benchmark: $0 to $500,000 gross earned income in the selected province & year
-  const overview500k = calculateProvinceTax(inputs.province, inputs.year, TAX_OVERVIEW_MAX_INCOME, {
-    rrspContribution: 0,
-    includeOhp: inputs.includeOhp,
-    includeEmploymentAmount: inputs.includeEmploymentAmount
-  });
-  const overview500kSeries = buildIncomeCurveSeries(
+  // Mini General Overview series: dynamically scaled around the user's earned income
+  const overviewMaxIncome = computeOverviewMaxIncome(inputs.income);
+  const overviewSeries = buildIncomeCurveSeries(
     inputs.province,
     inputs.year,
-    TAX_OVERVIEW_MAX_INCOME,
+    overviewMaxIncome,
     50,
     {
       includeOhp: inputs.includeOhp,
@@ -731,8 +760,8 @@ export const analyzeTax = (rawInputs: Partial<TaxInputs>): TaxAnalysis => {
     rrspEffectiveRefundRate,
     alternateYear,
     allProvinces,
-    overview500k,
-    overview500kSeries,
+    overviewMaxIncome,
+    overviewSeries,
     notes
   };
 };

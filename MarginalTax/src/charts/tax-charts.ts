@@ -2,7 +2,7 @@
  * True Marginal Tax — Interactive Retina Canvas Visualizations.
  *
  * Includes:
- * 1. MiniOverviewChart — Compact $0–$500,000 General Overview graph ("What You Keep vs. Government Takes")
+ * 1. MiniOverviewChart — Compact dynamic-scale General Overview graph ("What You Keep vs. Government Takes")
  * 2. TaxChartsManager — 5-Slide Personalized Interactive Carousel:
  *    - Slide 0: brackets   Your Income by Tax Bracket (progressive Keep vs. Tax ladder)
  *    - Slide 1: curve      Keep vs. Tax Curve (personalized around your entered income, click to jump)
@@ -16,11 +16,7 @@ import {
   taxFormatMoney,
   taxFormatPercent
 } from '../core/format.js';
-import {
-  TAX_OVERVIEW_MAX_INCOME,
-  buildIncomeCurveSeries,
-  calculateProvinceTax
-} from '../core/tax-engine.js';
+import { buildIncomeCurveSeries } from '../core/tax-engine.js';
 import { ProvinceCode, ProvinceTaxResult, TaxAnalysis, TaxInputs } from '../core/types.js';
 import {
   TaxChartDims,
@@ -48,8 +44,27 @@ const stripHtml = (html: string): string => html.replace(/<[^>]*>/g, '').replace
 const bold = (s: string): string => `<strong>${s}</strong>`;
 
 // =========================================================================
-// 1. Mini General Overview Chart ($0 to $500,000 Keep vs. Government Takes)
+// 1. Mini General Overview Chart (Dynamic Scale Keep vs. Government Takes)
 // =========================================================================
+
+const getOverviewAxisTicks = (maxVal: number, compactX = false): number[] => {
+  if (!Number.isFinite(maxVal) || maxVal <= 0) return [0, 50_000];
+  const mag = Math.pow(10, Math.floor(Math.log10(maxVal)));
+  const mantissa = Math.round((maxVal / mag) * 10) / 10;
+
+  let intervals = 4;
+  if (mantissa === 1.5 || mantissa === 3 || mantissa === 7.5) {
+    intervals = 3;
+  } else if (mantissa === 2.5 || mantissa === 5) {
+    intervals = compactX ? 2 : 5;
+  }
+
+  const ticks: number[] = [];
+  for (let i = 0; i <= intervals; i++) {
+    ticks.push(Math.round((maxVal * i) / intervals));
+  }
+  return ticks;
+};
 
 export class MiniOverviewChart {
   private container: HTMLElement;
@@ -73,7 +88,7 @@ export class MiniOverviewChart {
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'chart-canvas';
     this.canvas.setAttribute('role', 'img');
-    this.canvas.setAttribute('aria-label', 'General overview chart for up to $500,000 income: what you keep vs what the government takes');
+    this.canvas.setAttribute('aria-label', 'General overview chart: what you keep vs what the government takes across your income range');
     this.canvas.style.display = 'block';
     this.canvas.style.width = '100%';
     this.canvas.style.height = `${this.chartHeight}px`;
@@ -90,6 +105,10 @@ export class MiniOverviewChart {
 
   public render(analysis: TaxAnalysis) {
     this.analysis = analysis;
+    if (this.hoverIdx !== null && this.hoverIdx >= analysis.overviewSeries.length) {
+      this.hoverIdx = null;
+      this.tooltipEl.hidden = true;
+    }
     this.draw();
   }
 
@@ -118,25 +137,27 @@ export class MiniOverviewChart {
     const colors = taxGetThemeColors();
     ctx.clearRect(0, 0, dims.width, dims.height);
 
-    if (!a || a.overview500kSeries.length < 2) {
-      taxDrawEmptyState(ctx, dims.width, dims.height, colors, 'Select a province to preview $500k overview');
+    if (!a || a.overviewSeries.length < 2) {
+      taxDrawEmptyState(ctx, dims.width, dims.height, colors, 'Select a province to preview income overview');
       return;
     }
 
-    const pts = a.overview500kSeries;
-    const maxVal = TAX_OVERVIEW_MAX_INCOME;
+    const pts = a.overviewSeries;
+    const maxVal = a.overviewMaxIncome;
+    const endPt = pts[pts.length - 1]!;
     const getX = (inc: number) => dims.padding.left + (Math.min(inc, maxVal) / maxVal) * dims.plotWidth;
     const getY = (val: number) => dims.padding.top + dims.plotHeight - (val / maxVal) * dims.plotHeight;
 
-    // Horizontal money grid ($0, $100k, $250k, $500k)
-    taxDrawMoneyGrid(ctx, dims, colors, [0, 100_000, 250_000, 500_000], maxVal);
+    // Dynamic horizontal money grid scaled cleanly to overviewMaxIncome
+    const yTicks = getOverviewAxisTicks(maxVal, false);
+    taxDrawMoneyGrid(ctx, dims, colors, yTicks, maxVal);
 
-    // X-axis ticks ($0, $100k, $250k, $500k)
+    // Dynamic X-axis ticks (compact on very narrow viewports to avoid overlap)
     ctx.save();
     ctx.font = taxFont(10.5, 500);
     ctx.fillStyle = colors.mutedColor;
     ctx.textBaseline = 'top';
-    const xTicks = [0, 100_000, 250_000, 400_000, 500_000];
+    const xTicks = getOverviewAxisTicks(maxVal, dims.plotWidth < 255);
     for (const val of xTicks) {
       const x = getX(val);
       ctx.textAlign = val === 0 ? 'left' : val === maxVal ? 'right' : 'center';
@@ -199,28 +220,43 @@ export class MiniOverviewChart {
     ctx.stroke();
     ctx.restore();
 
-    // Subtle inline labels inside the two wedge regions near $420k
+    const userInc = a.inputs.income;
+    const hasMarkerInPlot = userInc > 0 && userInc <= maxVal;
+    const ux = hasMarkerInPlot ? getX(userInc) : -1;
+
+    // Subtle inline labels placed dynamically inside the red TAX wedge and green YOU KEEP region
     ctx.save();
     ctx.font = taxFont(10, 700);
     ctx.textAlign = 'right';
-    ctx.fillStyle = colors.govColor;
-    ctx.fillText('TAX', dims.padding.left + dims.plotWidth - 6, getY(maxVal * 0.78));
+    ctx.textBaseline = 'middle';
+    const rightX = dims.padding.left + dims.plotWidth - 6;
+
+    // Position TAX centered inside the red wedge near the right edge
+    const taxSampleIdx = Math.max(1, Math.min(pts.length - 1, Math.round(0.94 * (pts.length - 1))));
+    const taxSample = pts[taxSampleIdx]!;
+    const wedgeTop = getY(taxSample.income);
+    const wedgeBot = getY(taxSample.afterTax);
+    if (wedgeBot - wedgeTop >= 11) {
+      const taxY = Math.max(dims.padding.top + 8, Math.min(wedgeBot - 6, (wedgeTop + wedgeBot) / 2));
+      ctx.fillStyle = colors.govColor;
+      ctx.fillText('TAX', rightX, taxY);
+    }
+
+    // Position YOU KEEP cleanly inside the green area without colliding with the user guide line
+    const keepLabelW = ctx.measureText('YOU KEEP').width;
+    const collidesWithGuide = hasMarkerInPlot && ux >= rightX - keepLabelW - 8 && ux <= rightX + 4;
+    const keepLabelX = collidesWithGuide && ux - 10 - keepLabelW > dims.padding.left + 6 ? ux - 10 : rightX;
+    const keepRefVal = collidesWithGuide ? a.selected.afterTaxIncome : endPt.afterTax;
+    const keepY = Math.min(dims.padding.top + dims.plotHeight - 10, getY(keepRefVal * 0.42));
     ctx.fillStyle = colors.keepColor;
-    ctx.fillText('YOU KEEP', dims.padding.left + dims.plotWidth - 6, getY(a.overview500k.afterTaxIncome * 0.45));
+    ctx.fillText('YOU KEEP', keepLabelX, keepY);
     ctx.restore();
 
-    // User's entered income marker on the $500k landscape
-    const userInc = a.inputs.income;
-    if (userInc > 0 && userInc <= maxVal) {
-      const ux = getX(userInc);
+    // User's entered income marker on the dynamic landscape
+    if (hasMarkerInPlot) {
       taxDrawGuideLine(ctx, ux, dims, colors, true);
-      const userPt = calculateProvinceTax(a.inputs.province, a.inputs.year, userInc, {
-        rrspContribution: 0,
-        includeOhp: a.inputs.includeOhp,
-        includeEmploymentAmount: a.inputs.includeEmploymentAmount
-      });
-      taxDrawDot(ctx, ux, getY(userPt.afterTaxIncome), colors.keepColor, colors.cardBg, 4.5);
       taxDrawDot(ctx, ux, getY(userInc), colors.govColor, colors.cardBg, 3.8);
+      taxDrawDot(ctx, ux, getY(a.selected.afterTaxIncome), colors.keepColor, colors.cardBg, 4.5);
       if (this.hoverIdx === null) {
         taxDrawPill(ctx, `You (${taxFormatCompactMoney(userInc)})`, ux, dims.padding.top + 8, colors.accentColor, taxPillFg(colors), dims);
       }
@@ -233,22 +269,22 @@ export class MiniOverviewChart {
       const hp = pts[this.hoverIdx]!;
       const hx = getX(hp.income);
       taxDrawGuideLine(ctx, hx, dims, colors, false);
-      taxDrawDot(ctx, hx, getY(hp.afterTax), colors.keepColor, colors.cardBg, 5.5);
       taxDrawDot(ctx, hx, getY(hp.income), colors.govColor, colors.cardBg, 4.5);
+      taxDrawDot(ctx, hx, getY(hp.afterTax), colors.keepColor, colors.cardBg, 5.5);
     }
 
-    // Accessible aria-label
-    const o = a.overview500k;
+    // Accessible aria-label reflecting actual scale & selected income
+    const s = a.selected;
     this.canvas.setAttribute(
       'aria-label',
-      `$500,000 income general overview in ${o.provinceName} (${o.year}): you keep ${taxFormatMoney(o.afterTaxIncome)} (${taxFormatPercent(o.keepRate, 1)}) and government takes ${taxFormatMoney(o.totalTax)} (${taxFormatPercent(o.averageRate, 1)}).`
+      `Income overview scaled from $0 to ${taxFormatMoney(maxVal)} in ${s.provinceName} (${s.year}). At ${taxFormatMoney(s.grossIncome)} earned income, you keep ${taxFormatMoney(s.afterTaxIncome)} (${taxFormatPercent(s.keepRate, 1)}) and government takes ${taxFormatMoney(s.totalTax)} (${taxFormatPercent(s.averageRate, 1)}).`
     );
   }
 
   private showTooltip(idx: number, clientX: number, clientY: number) {
     const a = this.analysis;
-    if (!a || !a.overview500kSeries[idx]) return;
-    const pt = a.overview500kSeries[idx]!;
+    if (!a || !a.overviewSeries[idx]) return;
+    const pt = a.overviewSeries[idx]!;
     this.tooltipEl.innerHTML = `
       <div class="tip-header">${taxFormatMoney(pt.income)} <span class="tip-sub">· ${a.selected.shortName} ${a.inputs.year}</span></div>
       <div class="tip-row good"><span>You keep:</span> <strong>${taxFormatMoney(pt.afterTax)} (${taxFormatPercent(pt.keepPct, 1)})</strong></div>
@@ -279,12 +315,12 @@ export class MiniOverviewChart {
 
   private hitIndex(canvasX: number): number | null {
     const a = this.analysis;
-    if (!a || a.overview500kSeries.length < 2) return null;
+    if (!a || a.overviewSeries.length < 2) return null;
     const dims = this.getDims();
     const rel = canvasX - dims.padding.left;
     if (rel < -6 || rel > dims.plotWidth + 6) return null;
     const frac = Math.max(0, Math.min(1, rel / dims.plotWidth));
-    return Math.round(frac * (a.overview500kSeries.length - 1));
+    return Math.round(frac * (a.overviewSeries.length - 1));
   }
 
   private bindEvents() {
@@ -308,8 +344,10 @@ export class MiniOverviewChart {
       const rect = this.canvas.getBoundingClientRect();
       const idx = this.hitIndex(e.clientX - rect.left);
       if (idx === null) return;
-      const pt = a.overview500kSeries[idx];
+      const pt = a.overviewSeries[idx];
       if (!pt) return;
+      this.hoverIdx = null;
+      this.tooltipEl.hidden = true;
       this.onApply({
         patch: { income: pt.income },
         message: `Income set to ${taxFormatMoney(pt.income)}`

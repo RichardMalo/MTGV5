@@ -29,7 +29,7 @@
     <meta name="twitter:title" content="True Marginal Tax — Canadian Marginal Tax Rate Calculator (2026 &amp; 2027)" />
     <meta
       name="twitter:description"
-      content="Instant Canadian federal + provincial marginal tax rate, take-home pay, and $500k keep-vs-tax visualization across all 13 provinces &amp; territories."
+      content="Instant Canadian federal + provincial marginal tax rate, take-home pay, and interactive keep-vs-tax visualization across all 13 provinces &amp; territories."
     />
     <meta name="twitter:image" content="https://truemortgagemath.com/assets/og-image.png" />
     <script type="application/ld+json">
@@ -364,7 +364,7 @@
     </header>
 
     <main class="layout">
-      <!-- ================= LEFT RAIL: INPUTS + MINI $500K OVERVIEW ================= -->
+      <!-- ================= LEFT RAIL: INPUTS + DYNAMIC MINI OVERVIEW ================= -->
       <div class="sidebar">
         <form class="inputs" id="tax-form" autocomplete="off" novalidate>
           <div class="card input-bubble input-core">
@@ -515,11 +515,11 @@
           </details>
         </form>
 
-        <!-- MINI GENERAL OVERVIEW CARD: $500,000 Income Keep vs. Government Takes -->
+        <!-- MINI GENERAL OVERVIEW CARD: Dynamic Income Scale Keep vs. Government Takes -->
         <section class="card mini-overview-card" id="mini-overview-card" aria-labelledby="mini-overview-heading">
           <div class="mini-overview-head">
             <div>
-              <div class="mini-overview-eye">General Overview · $500,000 Scale</div>
+              <div class="mini-overview-eye" id="mini-overview-eye">General Overview · $100,000 Scale</div>
               <h2 class="mini-overview-title" id="mini-overview-heading">What you keep vs. government takes</h2>
             </div>
             <span class="mini-overview-badge" id="mini-overview-badge">Ont. · 2026</span>
@@ -535,7 +535,7 @@
 
           <div class="mini-500k-summary">
             <div class="mini-500k-label-row">
-              <span class="mini-500k-label">At <strong>$500,000</strong> earned income</span>
+              <span class="mini-500k-label" id="out-overview-income-label">At <strong id="out-overview-income">$75,000</strong> earned income</span>
               <span class="mini-500k-top-rate" id="out-500k-top-rate">—</span>
             </div>
             <div class="bar mini-bar" id="mini-500k-bar">

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('True Marginal Tax (/MarginalTax/) UI, Accuracy & Regression Tests', () => {
-  test('loads /MarginalTax with zero 404s, places 2026/2027 toggle beside Province selector, and renders $500k Mini Overview + Personal Graphs', async ({
+  test('loads /MarginalTax with zero 404s, places 2026/2027 toggle beside Province selector, and renders Dynamic Mini Overview + Personal Graphs', async ({
     page
   }) => {
     const failedUrls: string[] = [];
@@ -32,14 +32,33 @@ test.describe('True Marginal Tax (/MarginalTax/) UI, Accuracy & Regression Tests
     await expect(page.locator('#out-avg-rate')).toHaveText('17.69%');
     await expect(page.locator('#out-marginal-rate')).toHaveText('29.65%');
 
-    // Mini $500,000 General Overview card renders canvas & accurate Ontario 2026 $500k Keep vs Gov split
+    // Dynamic Mini General Overview card scales with income & displays actual selected income Keep vs Gov split & ratio
     await expect(page.locator('#mini-overview-card')).toBeVisible();
     await expect(page.locator('#chart-mini-overview canvas')).toBeVisible();
     await expect(page.locator('#mini-overview-badge')).toHaveText('Ont. · 2026');
-    const keep500k = await page.locator('#out-500k-keep').textContent();
-    const gov500k = await page.locator('#out-500k-gov').textContent();
-    expect(keep500k).toMatch(/^\$2\d\d,\d\d\d$/);
-    expect(gov500k).toMatch(/^\$2\d\d,\d\d\d$/);
+    await expect(page.locator('#mini-overview-eye')).toHaveText('General Overview · $100,000 Scale');
+    await expect(page.locator('#out-overview-income-label')).toHaveText('At $75,000 earned income');
+    await expect(page.locator('#out-500k-top-rate')).toHaveText('Ratio 82.3% : 17.7%');
+    await expect(page.locator('#out-500k-top-rate')).not.toContainText('Top marginal');
+    await expect(page.locator('#out-500k-keep')).toHaveText('$61,735');
+    await expect(page.locator('#out-500k-keep-pct')).toHaveText('82.3% kept');
+    await expect(page.locator('#out-500k-gov')).toHaveText('$13,265');
+    await expect(page.locator('#out-500k-gov-pct')).toHaveText('17.7% taxed');
+
+    // Verify dynamic scale expands smoothly at $65k -> $100k, $100k -> $150k, $200k -> $250k, $500k -> $750k
+    for (const [inc, expectedScale, expectedLabel] of [
+      ['65000', 'General Overview · $100,000 Scale', 'At $65,000 earned income'],
+      ['100000', 'General Overview · $150,000 Scale', 'At $100,000 earned income'],
+      ['200000', 'General Overview · $250,000 Scale', 'At $200,000 earned income'],
+      ['500000', 'General Overview · $750,000 Scale', 'At $500,000 earned income']
+    ] as const) {
+      await page.fill('#in-income', inc);
+      await expect(page.locator('#mini-overview-eye')).toHaveText(expectedScale);
+      await expect(page.locator('#out-overview-income-label')).toHaveText(expectedLabel);
+    }
+
+    // Restore $75,000 before checking 2027 indexation
+    await page.fill('#in-income', '75000');
 
     // Toggle to 2027 taxation year -> lower tax due to 2027 indexation
     const parseMoney = (s: string | null) => Number((s || '0').replace(/[^0-9.-]/g, ''));

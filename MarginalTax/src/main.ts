@@ -475,17 +475,40 @@ const syncInputsToDOM = (force = false) => {
 };
 
 const renderMiniOverview = (a: TaxAnalysis) => {
-  const o = a.overview500k;
-  el('mini-overview-badge').textContent = `${o.shortName} · ${o.year}`;
-  el('out-500k-top-rate').textContent = `Top marginal ${taxFormatPercent(o.marginal.ordinary)}`;
-  el('out-500k-keep').textContent = taxFormatMoney(o.afterTaxIncome);
-  el('out-500k-keep-pct').textContent = `${taxFormatPercent(o.keepRate, 1)} kept`;
-  el('out-500k-gov').textContent = taxFormatMoney(o.totalTax);
-  el('out-500k-gov-pct').textContent = `${taxFormatPercent(o.averageRate, 1)} taxed`;
+  const s = a.selected;
+  const scaleLabel =
+    a.overviewMaxIncome >= 1_000_000
+      ? taxFormatCompactMoney(a.overviewMaxIncome)
+      : taxFormatMoney(a.overviewMaxIncome);
+  el('mini-overview-eye').textContent = `General Overview · ${scaleLabel} Scale`;
+  el('mini-overview-badge').textContent = `${s.shortName} · ${s.year}`;
+  el('out-overview-income').textContent = taxFormatMoney(s.grossIncome);
 
-  const keepPct = Math.max(0, Math.min(100, o.keepRate * 100));
-  el('mini-bar-keep').style.width = `${keepPct.toFixed(2)}%`;
-  el('mini-bar-gov').style.width = `${(100 - keepPct).toFixed(2)}%`;
+  if (s.grossIncome > 0) {
+    const taxPct10 = Math.round(s.averageRate * 1000);
+    const keepPct10 = 1000 - taxPct10;
+    const keepPctText = `${(keepPct10 / 10).toFixed(1)}%`;
+    const taxPctText = `${(taxPct10 / 10).toFixed(1)}%`;
+
+    el('out-500k-top-rate').innerHTML =
+      `Ratio <span class="ratio-keep">${keepPctText}</span> : <span class="ratio-gov">${taxPctText}</span>`;
+    el('out-500k-keep').textContent = taxFormatMoney(s.afterTaxIncome);
+    el('out-500k-keep-pct').textContent = `${keepPctText} kept`;
+    el('out-500k-gov').textContent = taxFormatMoney(s.totalTax);
+    el('out-500k-gov-pct').textContent = `${taxPctText} taxed`;
+
+    const keepBarPct = Math.max(0, Math.min(100, s.keepRate * 100));
+    el('mini-bar-keep').style.width = `${keepBarPct.toFixed(2)}%`;
+    el('mini-bar-gov').style.width = `${(100 - keepBarPct).toFixed(2)}%`;
+  } else {
+    el('out-500k-top-rate').textContent = 'Enter income';
+    el('out-500k-keep').textContent = taxFormatMoney(0);
+    el('out-500k-keep-pct').textContent = '0.0% kept';
+    el('out-500k-gov').textContent = taxFormatMoney(0);
+    el('out-500k-gov-pct').textContent = '0.0% taxed';
+    el('mini-bar-keep').style.width = '0%';
+    el('mini-bar-gov').style.width = '0%';
+  }
 
   miniOverviewChart?.render(a);
 };
@@ -815,7 +838,7 @@ const render = (forceInputs = false) => {
     el('out-next-bracket-sub').textContent = `${taxFormatPercent(s.marginal.ordinary)} max combined rate`;
   }
 
-  // Render Mini $500k Overview, Pinned Comparison, Charts, and Tables
+  // Render Dynamic Mini Overview, Pinned Comparison, Charts, and Tables
   renderMiniOverview(a);
   renderPinnedComparison(a);
   chartsManager?.render(a, pinnedAnalysis);

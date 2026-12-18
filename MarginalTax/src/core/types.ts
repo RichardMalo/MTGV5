@@ -215,10 +215,10 @@ export interface TaxAnalysis {
   alternateYear: ProvinceTaxResult;
   /** All 13 provinces and territories evaluated at the user's taxable income & year. */
   allProvinces: ProvinceTaxResult[];
-  /** Fixed $500,000 benchmark evaluation for the Mini General Overview card. */
-  overview500k: ProvinceTaxResult;
-  /** Sampled $0..$500,000 curve for the Mini General Overview graph. */
-  overview500kSeries: IncomeCurvePoint[];
+  /** Dynamic income ceiling for the Mini General Overview chart (scales with entered income). */
+  overviewMaxIncome: number;
+  /** Sampled $0..overviewMaxIncome curve for the Mini General Overview graph. */
+  overviewSeries: IncomeCurvePoint[];
   /** Actionable contextual notes for the selected scenario. */
   notes: TaxNote[];
 }

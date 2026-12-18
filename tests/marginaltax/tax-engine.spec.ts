@@ -9,6 +9,7 @@ import {
   calculateProvinceTax,
   computeBpa,
   computeOntarioHealthPremium,
+  computeOverviewMaxIncome,
   taxParseUrlInputs,
   taxSerializeUrlInputs
 } from '../../MarginalTax/src/core/tax-engine.js';
@@ -177,9 +178,36 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
     expect(analysis.selected.taxableIncome).toBe(90_000);
     expect(analysis.rrspTaxSavings).toBeGreaterThan(2_900);
     expect(analysis.rrspTaxSavings).toBeLessThan(3_200);
-    expect(analysis.overview500k.grossIncome).toBe(500_000);
-    expect(analysis.overview500kSeries.length).toBe(51);
+    expect(analysis.overviewMaxIncome).toBe(150_000);
+    expect(analysis.overviewSeries.length).toBe(51);
+    expect(analysis.overviewSeries[0]!.income).toBe(0);
+    expect(analysis.overviewSeries[analysis.overviewSeries.length - 1]!.income).toBe(150_000);
     expect(analysis.allProvinces.length).toBe(13);
+  });
+
+  it('expands dynamic overview scale monotonically with comfortable headroom across income levels', () => {
+    expect(computeOverviewMaxIncome(0)).toBe(50_000);
+    expect(computeOverviewMaxIncome(35_000)).toBe(50_000);
+    expect(computeOverviewMaxIncome(50_000)).toBe(75_000);
+    expect(computeOverviewMaxIncome(65_000)).toBe(100_000);
+    expect(computeOverviewMaxIncome(75_000)).toBe(100_000);
+    expect(computeOverviewMaxIncome(100_000)).toBe(150_000);
+    expect(computeOverviewMaxIncome(150_000)).toBe(200_000);
+    expect(computeOverviewMaxIncome(200_000)).toBe(250_000);
+    expect(computeOverviewMaxIncome(257_000)).toBe(400_000);
+    expect(computeOverviewMaxIncome(400_000)).toBe(500_000);
+    expect(computeOverviewMaxIncome(500_000)).toBe(750_000);
+    expect(computeOverviewMaxIncome(1_000_000)).toBe(1_500_000);
+    expect(computeOverviewMaxIncome(10_000_000)).toBe(10_000_000);
+
+    // Strictly non-decreasing across full domain
+    let prev = 0;
+    for (const inc of [0, 10_000, 40_000, 65_000, 80_000, 100_000, 125_000, 200_000, 300_000, 500_000, 750_000, 2_000_000, 10_000_000]) {
+      const ceiling = computeOverviewMaxIncome(inc);
+      expect(ceiling).toBeGreaterThanOrEqual(prev);
+      expect(ceiling).toBeGreaterThanOrEqual(inc);
+      prev = ceiling;
+    }
   });
 
   it('round-trips URL parameters and formats currency/CSV outputs cleanly', () => {
