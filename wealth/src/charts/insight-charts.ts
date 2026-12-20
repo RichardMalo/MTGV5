@@ -795,7 +795,14 @@ export const wlthContributionChart: WlthInsightChart = {
     const freq = WLTH_FREQUENCIES[a.inputs.frequency];
     const bal = real ? p.realEndingBalance : p.endingBalance;
     const inc = real ? p.realMonthlySWR : p.monthlySWR;
-    const curBal = real ? a.plan.realEndingBalance : a.plan.endingBalance;
+    const curPt = d.sweep?.points[d.sweep.currentIndex];
+    const curBal = curPt
+      ? real
+        ? curPt.realEndingBalance
+        : curPt.endingBalance
+      : real
+        ? a.plan.realEndingBalance
+        : a.plan.endingBalance;
     const diff = bal - curBal;
     return `
       <div class="tip-header">${fmtM(a, p.amount)} ${freq.noun} <span class="tip-sub">(${fmtM(a, p.annualAmount)}/yr)</span></div>

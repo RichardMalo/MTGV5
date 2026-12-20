@@ -15,6 +15,7 @@ import {
   serializeHoldings,
   serializeWorkspace
 } from '../../stocks/src/core/portfolio.js';
+import { formatPrice, parseNumericInput, stkFormatMoney } from '../../stocks/src/core/format.js';
 import type { PortfolioHolding, PortfolioWorkspace, StockQuote } from '../../stocks/src/core/types.js';
 
 function makeQuote(
@@ -454,5 +455,29 @@ describe('Portfolio Position Math & Valuation', () => {
     expect(csv).toContain("Graham's Valuation (Native)");
     expect(csv).toContain('AAA Bond Yield Y (%)');
     expect(csv).toContain('335.00');
+  });
+
+  it('normalizes GBp/GBX pence display formatting, parses % numeric inputs, and guards stale previousClose in dayChangePct', () => {
+    expect(formatPrice(485, 'GBp')).toBe('£4.85');
+    expect(formatPrice(485, 'GBX')).toBe('£4.85');
+    expect(stkFormatMoney(2500, 'GBp')).toBe('£25.00');
+    expect(parseNumericInput('5.99%')).toBe(5.99);
+    expect(parseNumericInput('CA$145.50')).toBe(145.5);
+
+    const h = mutateHoldings([], { symbol: 'AAPL', shares: 10, avgCost: 200, mode: 'add' }).holdings;
+    const staleQuote: StockQuote = {
+      ...makeQuote('AAPL', 250, 25, 10, 'USD'),
+      previousClose: 100, // stale wild prevClose
+      fetchedAt: Date.now() - 48 * 60 * 60_000
+    };
+    const summary = computePortfolioSummary(h, new Map([['AAPL', staleQuote]]), {
+      isDark: false,
+      sortBy: 'marketValue',
+      sortDir: 'desc',
+      displayCurrency: 'USD',
+      usdToCadRate: 1.4
+    });
+    expect(summary.totalDayChange).toBe(0);
+    expect(summary.totalDayChangePct).toBe(0);
   });
 });

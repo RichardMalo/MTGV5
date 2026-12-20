@@ -462,7 +462,7 @@ export const TAX_PROVINCE_CONFIG: Record<TaxYear, Record<ProvinceCode, ProvinceY
       bpa: flatBpa(13_261, 0.0505),
       surtax: [
         { threshold: 5_940, rate: 0.20 },
-        { threshold: 7_602, rate: 0.36 }
+        { threshold: 7_603, rate: 0.36 }
       ],
       federalAbatementRate: 0,
       eligibleDivCredit: 0.10,
@@ -648,7 +648,7 @@ export const taxDetectDefaultProvince = (): ProvinceCode => {
     if (/Vancouver|Dawson_Creek|Fort_Nelson|Creston/i.test(tz)) return 'BC';
     if (/Edmonton/i.test(tz)) return 'AB';
     if (/Regina|Swift_Current/i.test(tz)) return 'SK';
-    if (/Winnipeg|Rankin_Inlet/i.test(tz)) return 'MB';
+    if (/Winnipeg/i.test(tz)) return 'MB';
     if (/Toronto|Thunder_Bay|Nipigon|Rainy_River|Atikokan/i.test(tz)) return 'ON';
     if (/Montreal|Blanc-Sablon/i.test(tz)) return 'QC';
     if (/Moncton/i.test(tz)) return 'NB';
@@ -656,7 +656,7 @@ export const taxDetectDefaultProvince = (): ProvinceCode => {
     if (/St_Johns/i.test(tz)) return 'NL';
     if (/Yellowknife|Inuvik/i.test(tz)) return 'NT';
     if (/Whitehorse|Dawson$/i.test(tz)) return 'YT';
-    if (/Iqaluit|Cambridge_Bay|Resolute|Coral_Harbour/i.test(tz)) return 'NU';
+    if (/Iqaluit|Cambridge_Bay|Resolute|Coral_Harbour|Rankin_Inlet/i.test(tz)) return 'NU';
   } catch {
     /* ignore */
   }

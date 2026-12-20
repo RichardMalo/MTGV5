@@ -3,7 +3,7 @@
  * Caches app shell & built assets so the calculator opens reliably anywhere, even with zero signal.
  */
 
-const CACHE_NAME = 'truemortgagemath-v5.13';
+const CACHE_NAME = 'truemortgagemath-v5.14';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -25,11 +25,20 @@ const PRECACHE_URLS = [
   '/MarginalTax/favicon.svg'
 ];
 
+const HASHED_ASSET_RE = /\/assets\/.+-[A-Za-z0-9_-]{6,}\.(?:js|css|woff2?)$/;
+
+const offlineResponse = () =>
+  new Response('Offline', {
+    status: 503,
+    statusText: 'Service Unavailable',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+  });
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .then((cache) => Promise.allSettled(PRECACHE_URLS.map((u) => cache.add(u))))
       .then(() => self.skipWaiting())
   );
 });
@@ -53,9 +62,10 @@ self.addEventListener('fetch', (event) => {
 
   // Navigation requests: network-first so new deployments appear immediately, offline fallback to matching app shell
   if (request.mode === 'navigate') {
-    const isWealth = url.pathname === '/wealth' || url.pathname.startsWith('/wealth/');
-    const isStocks = url.pathname === '/stocks' || url.pathname.startsWith('/stocks/');
-    const isTax = url.pathname === '/MarginalTax' || url.pathname.startsWith('/MarginalTax/');
+    const pathLower = url.pathname.toLowerCase();
+    const isWealth = pathLower === '/wealth' || pathLower.startsWith('/wealth/');
+    const isStocks = pathLower === '/stocks' || pathLower.startsWith('/stocks/');
+    const isTax = pathLower === '/marginaltax' || pathLower.startsWith('/marginaltax/');
     const shellKey = isTax
       ? '/MarginalTax/index.html'
       : isStocks
@@ -78,13 +88,18 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => caches.match(shellKey).then((cached) => cached || caches.match(fallbackUrl)))
+        .catch(() =>
+          caches
+            .match(shellKey)
+            .then((cached) => cached || caches.match(fallbackUrl))
+            .then((cached) => cached || offlineResponse())
+        )
     );
     return;
   }
 
-  // Hashed build assets (./assets/...): immutable cache-first with safe offline fallback
-  if (url.pathname.includes('/assets/')) {
+  // Hashed build assets (./assets/*-<hash>.js|css): immutable cache-first with safe offline fallback
+  if (HASHED_ASSET_RE.test(url.pathname)) {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;
@@ -101,13 +116,13 @@ self.addEventListener('fetch', (event) => {
             }
             return response;
           })
-          .catch(() => caches.match(request));
+          .catch(() => caches.match(request).then((fallback) => fallback || offlineResponse()));
       })
     );
     return;
   }
 
-  // Unhashed static assets (manifest, icons, favicon): stale-while-revalidate so updates propagate cleanly
+  // Unhashed static assets (manifest, icons, favicon, og-image): stale-while-revalidate so updates propagate cleanly
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)
@@ -123,7 +138,7 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => cached);
+        .catch(() => cached || offlineResponse());
       return cached || networkFetch;
     })
   );

@@ -241,5 +241,22 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
     // Verify all 13 configs exist for both 2026 & 2027
     expect(Object.keys(TAX_PROVINCE_CONFIG[2026]).length).toBe(13);
     expect(Object.keys(TAX_PROVINCE_CONFIG[2027]).length).toBe(13);
+    // Title row is properly CSV-quoted so commas inside "$125,000" do not split columns
+    expect(csv.split('\n')[0]!.startsWith('"Canada 2027')).toBe(true);
+    expect(csv.split('\n')[0]!.endsWith('"')).toBe(true);
+  });
+
+  it('enforces CRA 2027 Ontario surtax Tier 2 ($7,603), exact BPA boundary non-eligible dividends, Quebec abated BPA note, and empty URL param guards', () => {
+    expect(TAX_PROVINCE_CONFIG[2027].ON.surtax[1]!.threshold).toBe(7_603);
+    // Exact BPA in Alberta ($16,452 in 2026): positive net non-eligible dividend rate begins immediately
+    const abAtBpa = calculateProvinceTax('AB', 2026, 16_452);
+    expect(abAtBpa.marginal.nonEligibleDividends * 100).toBeCloseTo(5.72, 1);
+    // Quebec federal BPA phase-out note reflects 16.5% federal abatement (~24.46%, not 29.29%)
+    const qcClawback = analyzeTax({ province: 'QC', year: 2026, income: 210_000 });
+    const bpaNote = qcClawback.notes.find((n) => n.text.includes('BPA phase-out'));
+    expect(bpaNote?.text).toContain('24.46%');
+    expect(bpaNote?.text).not.toContain('29.29%');
+    // Empty query param ?income= should not parse as income: 0
+    expect(taxParseUrlInputs('?income=&rrsp=')).toBeNull();
   });
 });

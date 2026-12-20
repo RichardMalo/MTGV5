@@ -1636,9 +1636,10 @@ export class MortgageChartsManager {
           touchStartTime = Date.now();
         }
       },
-      { passive: true }
+      { passive: true, capture: true }
     );
 
+    // Capture phase ensures vertical page-scroll classification runs BEFORE child canvas bubbling touchmove handlers
     this.viewport.addEventListener(
       'touchmove',
       (e) => {
@@ -1660,7 +1661,7 @@ export class MortgageChartsManager {
           touchLastX = t.clientX;
         }
       },
-      { passive: true }
+      { passive: true, capture: true }
     );
 
     this.viewport.addEventListener(
@@ -1796,12 +1797,18 @@ export class MortgageChartsManager {
     mtgAddMqlListener(this.darkSchemeMql, this.onColorSchemeChange);
 
     // Display scale / DPR change listener (moving window between Retina and 1x external displays)
+    const supportsDppx = typeof window !== 'undefined' && window.matchMedia?.('(resolution: 1dppx)')?.media !== 'not all';
     const watchDpr = () => {
       if (this.dprMql && this.onDprChange) {
         removeMqlListener(this.dprMql, this.onDprChange);
       }
       const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-      this.dprMql = window.matchMedia?.(`(resolution: ${dpr}dppx)`) ?? null;
+      const query = supportsDppx ? `(resolution: ${dpr}dppx)` : `(-webkit-device-pixel-ratio: ${dpr})`;
+      this.dprMql = window.matchMedia?.(query) ?? null;
+      if (this.dprMql && this.dprMql.media === 'not all') {
+        this.dprMql = null;
+        return;
+      }
       this.onDprChange = () => {
         const activeSlide = this.slides[this.activeIndex];
         this.slides.forEach((s) => {

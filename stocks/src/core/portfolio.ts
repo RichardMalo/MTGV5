@@ -386,9 +386,15 @@ export function computePortfolioSummary(
         ? (unrealizedGainLoss / bookCost) * 100
         : null;
 
-    const trailingPE = quote?.trailingPE !== null && quote?.trailingPE !== undefined && quote.trailingPE > 0 ? quote.trailingPE : null;
-    const peBubble = evaluatePeBubble(trailingPE, holding.sector, holding.industry, isDark);
     const detail = details?.get(sym) ?? null;
+    const rawTrailingPE =
+      quote?.trailingPE !== null && quote?.trailingPE !== undefined && quote.trailingPE > 0
+        ? quote.trailingPE
+        : detail?.trailingPE !== null && detail?.trailingPE !== undefined && detail.trailingPE > 0
+        ? detail.trailingPE
+        : null;
+    const trailingPE = rawTrailingPE;
+    const peBubble = evaluatePeBubble(trailingPE, holding.sector, holding.industry, isDark);
     const grahamValuation = evaluateGrahamValuation({
       price,
       currency: nativeCurrency,
@@ -407,7 +413,12 @@ export function computePortfolioSummary(
 
     totalMarketValue += marketValueDisplay;
     totalDayChange += dayGainLossDisplay;
-    const prevPrice = quote?.previousClose ?? (price > 0 ? price - dayChange : 0);
+    const prevPrice =
+      dayChangeFresh && quote?.previousClose && quote.previousClose > 0
+        ? quote.previousClose
+        : price > 0
+        ? price - dayChange
+        : 0;
     if (prevPrice > 0) {
       totalPrevCloseValue += prevPrice * holding.shares * fxRateToDisplay;
     }
@@ -432,7 +443,7 @@ export function computePortfolioSummary(
       grahamCoveredCount += 1;
       grahamCoveredMarketValue += marketValueDisplay;
       grahamTotalIntrinsicValue += grahamPositionValueDisplay;
-      if (grahamValuation.upsidePct !== null && grahamValuation.upsidePct > 0) {
+      if (grahamValuation.tier === 'undervalued' || grahamValuation.tier === 'discount') {
         grahamUndervaluedCount += 1;
       }
     }
@@ -1134,7 +1145,7 @@ export function exportPortfolioCsv(summary: PortfolioSummary): string {
         r.holding.sector,
         r.holding.industry,
         r.holding.shares,
-        r.price > 0 ? r.price.toFixed(2) : '',
+        r.price > 0 ? r.price.toFixed(r.price < 1 ? 4 : 2) : '',
         r.quote ? r.dayChangePercent.toFixed(2) : '',
         r.holding.avgCost !== null ? r.holding.avgCost.toFixed(4) : '',
         r.marketValue.toFixed(2),

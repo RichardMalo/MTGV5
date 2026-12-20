@@ -102,7 +102,7 @@ export class StockChartInstance {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
     }
-    this.canvas.removeEventListener('pointerdown', this.onPointerMove);
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerLeave);
     this.canvas.removeEventListener('pointercancel', this.onPointerLeave);
@@ -110,7 +110,7 @@ export class StockChartInstance {
   }
 
   private bindEvents(): void {
-    this.canvas.addEventListener('pointerdown', this.onPointerMove);
+    this.canvas.addEventListener('pointerdown', this.onPointerDown);
     this.canvas.addEventListener('pointermove', this.onPointerMove);
     this.canvas.addEventListener('pointerup', this.onPointerLeave);
     this.canvas.addEventListener('pointercancel', this.onPointerLeave);
@@ -120,6 +120,15 @@ export class StockChartInstance {
       this.resizeObserver.observe(this.container);
     }
   }
+
+  private onPointerDown = (ev: PointerEvent): void => {
+    try {
+      this.canvas.setPointerCapture(ev.pointerId);
+    } catch {
+      // ignore unsupported pointer capture
+    }
+    this.onPointerMove(ev);
+  };
 
   private getPlotGeometry() {
     const isNarrow = this.width < 420;
@@ -471,7 +480,7 @@ export class StockChartInstance {
       ctx.stroke();
 
       // Right-axis price pill
-      const pTxt = pt.close >= 1000 ? pt.close.toFixed(1) : pt.close.toFixed(2);
+      const pTxt = pt.close >= 1000 ? pt.close.toFixed(1) : pt.close < 1 ? pt.close.toFixed(4) : pt.close.toFixed(2);
       ctx.font = stkFont(10.5, 600);
       const pillW = Math.min(g.padRight - 4, ctx.measureText(pTxt).width + 12);
       const pillX = g.padLeft + g.plotW + 3;
@@ -482,7 +491,7 @@ export class StockChartInstance {
       ctx.fillStyle = colors.pillText;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(pTxt, pillX + pillW / 2, pillY + 9.5);
+      ctx.fillText(pTxt, pillX + pillW / 2, pillY + 9.5, Math.max(20, pillW - 4));
 
       // Top-left floating hover pill inside plot
       const baseline = firstClose;

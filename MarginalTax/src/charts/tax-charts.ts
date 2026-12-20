@@ -16,7 +16,7 @@ import {
   taxFormatMoney,
   taxFormatPercent
 } from '../core/format.js';
-import { buildIncomeCurveSeries } from '../core/tax-engine.js';
+import { TAX_MAX_INCOME, buildIncomeCurveSeries } from '../core/tax-engine.js';
 import { ProvinceCode, ProvinceTaxResult, TaxAnalysis, TaxInputs } from '../core/types.js';
 import {
   TaxChartDims,
@@ -472,21 +472,29 @@ export class TaxChartsManager {
     this.pinned = pinned;
     this.hideTooltip(false);
 
-    // Precompute personalized series ceilings cleanly around user's income
+    // Precompute personalized series ceilings cleanly around user's income (capped at TAX_MAX_INCOME)
     const inc = analysis.inputs.income;
-    this.cachedCurveMax = this.niceCeiling(Math.max(150_000, inc * 1.45));
+    this.cachedCurveMax = Math.min(TAX_MAX_INCOME, this.niceCeiling(Math.max(150_000, inc * 1.45)));
     this.cachedCurvePts = buildIncomeCurveSeries(analysis.inputs.province, analysis.inputs.year, this.cachedCurveMax, 60, {
+      rrspContribution: analysis.inputs.rrspContribution,
       includeOhp: analysis.inputs.includeOhp,
       includeEmploymentAmount: analysis.inputs.includeEmploymentAmount
     });
 
-    this.cachedRateMax = this.niceCeiling(Math.max(300_000, inc * 1.35));
+    this.cachedRateMax = Math.min(TAX_MAX_INCOME, this.niceCeiling(Math.max(300_000, inc * 1.35)));
     this.cachedRatePts = buildIncomeCurveSeries(analysis.inputs.province, analysis.inputs.year, this.cachedRateMax, 80, {
+      rrspContribution: analysis.inputs.rrspContribution,
       includeOhp: analysis.inputs.includeOhp,
       includeEmploymentAmount: analysis.inputs.includeEmploymentAmount
     });
 
     const m = analysis.selected.marginal;
+    // Non-refundable dividend tax credits can offset existing tax owed, never create a refund below $0 total tax
+    const existingTaxCap = Math.max(0, analysis.selected.federalTax + analysis.selected.provincialBasicTax + analysis.selected.provincialSurtax);
+    const capNonRefundableTax = (rawTax: number) => (rawTax < 0 ? Math.max(-existingTaxCap, rawTax) : rawTax);
+    const nonEligTax10k = capNonRefundableTax(10_000 * m.nonEligibleDividends);
+    const eligTax10k = capNonRefundableTax(10_000 * m.eligibleDividends);
+
     this.cachedTypeBars = [
       {
         key: 'ordinary',
@@ -501,8 +509,8 @@ export class TaxChartsManager {
         label: 'Ineligible Div.',
         sublabel: '15% gross-up',
         rate: m.nonEligibleDividends,
-        taxOn10k: 10_000 * m.nonEligibleDividends,
-        keepOn10k: 10_000 * (1 - m.nonEligibleDividends)
+        taxOn10k: nonEligTax10k,
+        keepOn10k: 10_000 - nonEligTax10k
       },
       {
         key: 'capitalGains',
@@ -517,8 +525,8 @@ export class TaxChartsManager {
         label: 'Eligible Div.',
         sublabel: '38% gross-up',
         rate: m.eligibleDividends,
-        taxOn10k: 10_000 * m.eligibleDividends,
-        keepOn10k: 10_000 * (1 - m.eligibleDividends)
+        taxOn10k: eligTax10k,
+        keepOn10k: 10_000 - eligTax10k
       }
     ];
 
@@ -1183,13 +1191,14 @@ export class TaxChartsManager {
       }
       ctx.restore();
 
-      // Right label: Keep amount
+      // Right label: Keep amount (compact above $999,999 so $10M values never clip into bars)
       ctx.save();
       ctx.font = taxFont(10.5, isSelected ? 700 : 500);
       ctx.fillStyle = isSelected ? colors.accentColor : colors.mutedColor;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      ctx.fillText(taxFormatMoney(p.afterTaxIncome), dims.width - 6, y + barH / 2);
+      const rightLabel = p.afterTaxIncome >= 1_000_000 ? taxFormatCompactMoney(p.afterTaxIncome) : taxFormatMoney(p.afterTaxIncome);
+      ctx.fillText(rightLabel, dims.width - 6, y + barH / 2);
       ctx.restore();
     });
 
@@ -1223,8 +1232,9 @@ export class TaxChartsManager {
       const topSlice = s.combinedSlices[s.combinedSlices.length - 1];
       const freeSlice = s.combinedSlices.find((sl) => sl.combinedRate < 0.001);
       const freeText = freeSlice ? ` Your first ${bold(taxFormatMoney(freeSlice.incomeInSlice))} is completely tax-free.` : '';
+      const ohpNote = s.ontarioHealthPremium > 0 ? ` (excludes ${bold(taxFormatMoney(s.ontarioHealthPremium))} OHP)` : '';
       this.captionEl.innerHTML = topSlice
-        ? `Only the ${bold(taxFormatMoney(topSlice.incomeInSlice))} in your top tier is taxed at ${bold(taxFormatPercent(topSlice.combinedRate))} — keeping your true average tax rate at ${bold(taxFormatPercent(s.averageRate))}.${freeText}`
+        ? `Only the ${bold(taxFormatMoney(topSlice.incomeInSlice))} in your top tier is taxed at ${bold(taxFormatPercent(topSlice.combinedRate))} — keeping your true average tax rate at ${bold(taxFormatPercent(s.averageRate))}${ohpNote}.${freeText}`
         : `Your overall average tax rate is ${bold(taxFormatPercent(s.averageRate))}.`;
     } else if (slide.id === 'curve') {
       this.captionEl.innerHTML = `At ${bold(taxFormatMoney(s.grossIncome))} in ${s.provinceName}, you keep ${bold(taxFormatMoney(s.afterTaxIncome))} (${bold(taxFormatPercent(s.keepRate, 1))}) and pay ${bold(taxFormatMoney(s.totalTax))}. Click anywhere on the curve to jump to that income.`;
@@ -1232,9 +1242,12 @@ export class TaxChartsManager {
       const gap = Math.max(0, s.marginal.ordinary - s.averageRate);
       this.captionEl.innerHTML = `Progressive brackets keep your average tax rate (${bold(taxFormatPercent(s.averageRate))}) ${bold(taxFormatPercent(gap, 1))} below your marginal rate (${bold(taxFormatPercent(s.marginal.ordinary))}). Click any point to explore.`;
     } else if (slide.id === 'types') {
-      const cgSave = Math.max(0, 10_000 * (s.marginal.ordinary - s.marginal.capitalGains));
-      const elSave = Math.max(0, 10_000 * (s.marginal.ordinary - s.marginal.eligibleDividends));
-      this.captionEl.innerHTML = `On your next ${bold('$10,000')}, capital gains save ${bold(taxFormatMoney(cgSave))} vs. salary, and eligible Canadian dividends save ${bold(taxFormatMoney(elSave))} in ${s.provinceName} (${s.year}).`;
+      const ordBar = this.cachedTypeBars.find((b) => b.key === 'ordinary');
+      const cgBar = this.cachedTypeBars.find((b) => b.key === 'capitalGains');
+      const elBar = this.cachedTypeBars.find((b) => b.key === 'eligible');
+      const cgSave = Math.max(0, (ordBar?.taxOn10k ?? 0) - (cgBar?.taxOn10k ?? 0));
+      const elSave = Math.max(0, (ordBar?.taxOn10k ?? 0) - (elBar?.taxOn10k ?? 0));
+      this.captionEl.innerHTML = `At your current marginal rate on your next ${bold('$10,000')}, capital gains save ${bold(taxFormatMoney(cgSave))} vs. salary, and eligible Canadian dividends save ${bold(taxFormatMoney(elSave))} in ${s.provinceName} (${s.year}).`;
     } else if (slide.id === 'provinces') {
       const best = this.cachedRankedProvinces[0];
       const rankIdx = this.cachedRankedProvinces.findIndex((p) => p.province === s.province);
@@ -1508,6 +1521,13 @@ export class TaxChartsManager {
         if (idx !== null) this.applyAt(slide, idx);
       });
     }
+
+    // Dismiss touch-pinned tooltips when tapping outside the chart card
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.tooltipEl.hidden && !this.card.contains(e.target as Node)) {
+        this.hideTooltip(true);
+      }
+    });
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {

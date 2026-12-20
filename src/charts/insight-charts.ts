@@ -18,6 +18,7 @@ import {
   cappedPrepaymentPerYear,
   collectOneTimeLumpSums,
   equivalentPreTaxRange,
+  evaluateScheduledLumpSums,
   mtgParseDate,
   sameActiveLumpSums
 } from '../core/mortgage.js';
@@ -476,8 +477,8 @@ export const mtgTippingChart: MtgInsightChart = {
     strokePath(ctx, pts(d.planTip.series, 'principal'), colors.principalColor, 2.6);
 
     // Baseline tipping point (ghost)
-    const bx = d.baseTip.crossYears;
-    const px = d.planTip.crossYears;
+    const bx = d.baseTip.visualCrossYears ?? d.baseTip.crossYears;
+    const px = d.planTip.visualCrossYears ?? d.planTip.crossYears;
     if (a.hasStrategy && bx !== null && (px === null || Math.abs(bx - px) > 0.25)) {
       const x = g.getX(bx);
       guideLine(ctx, x, dims, colors);
@@ -503,7 +504,7 @@ export const mtgTippingChart: MtgInsightChart = {
       }
       mtgDrawPill(
         ctx,
-        px === 0 ? 'Tipping point · from day 1' : `Tipping point · ${monthYear(a, d.planTip.crossDate)}`,
+        d.planTip.crossYears === 0 ? 'Tipping point · from day 1' : `Tipping point · ${monthYear(a, d.planTip.crossDate)}`,
         x,
         dims.padding.top + 16,
         colors.extraColor,
@@ -1304,6 +1305,16 @@ export const mtgExtraChart: MtgInsightChart = {
     const p = d.sweep?.points[i];
     if (!p) return '';
     const regionCap = MTG_REGIONS[a.inputs.country].prepaymentCap;
+    const peakScheduledLump =
+      regionCap !== undefined
+        ? evaluateScheduledLumpSums(
+            a.inputs.startDate,
+            collectOneTimeLumpSums(a.inputs),
+            a.inputs.frequency,
+            a.inputs.amortizationYears,
+            a.plan.numPayments
+          ).peakYearAmount
+        : 0;
     const overCap =
       regionCap !== undefined &&
       cappedPrepaymentPerYear(
@@ -1312,7 +1323,8 @@ export const mtgExtraChart: MtgInsightChart = {
         a.inputs.annualLumpSum,
         a.paymentIncrease,
         a.plan.periodsPerYear
-      ) >
+      ) +
+        peakScheduledLump >
         a.loanAmount * regionCap + 0.5;
     const isCurrentExtra = Math.abs(p.extraMonthly - a.inputs.extraMonthly) < 0.05;
     return `
@@ -1597,6 +1609,12 @@ export const mtgStrategiesChart: MtgInsightChart = {
       )} sooner.${yours}`;
     }
     const topOverall = list.find((s) => !s.exceedsCap && s.interestSaved >= 1) ?? list[0]!;
+    const activeOffset = MTG_REGIONS[a.inputs.country].supportsOffset ? a.inputs.offsetBalance : 0;
+    if (activeOffset >= a.loanAmount && a.loanAmount > 0) {
+      return `Your ${mtgBold(money(a, activeOffset))} offset account already cancels 100% of mortgage interest (${mtgBold(
+        money(a, a.baseline.totalInterest)
+      )} saved) — additional prepayments cannot save further interest.`;
+    }
     const candidates = list.filter((s) => !s.isCurrent && !s.exceedsCap && s.perDollar > 0);
     const fallback = list.filter((s) => !s.isCurrent && s.perDollar > 0);
     const pool = candidates.length > 0 ? candidates : fallback;

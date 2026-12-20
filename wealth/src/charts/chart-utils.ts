@@ -52,7 +52,7 @@ export interface WlthChartThemeColors {
   histBandStroke: string;
 }
 
-// Polyfill roundRect for older browsers
+// Polyfill roundRect for older browsers (handles negative dimensions, 1-4 radii, and clamps >= 0)
 if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D.prototype.roundRect) {
   CanvasRenderingContext2D.prototype.roundRect = function (
     this: CanvasRenderingContext2D,
@@ -62,34 +62,43 @@ if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D
     h: number,
     radii?: number | number[]
   ) {
+    const absW = Math.abs(w);
+    const absH = Math.abs(h);
+    const x0 = w >= 0 ? x : x + w;
+    const y0 = h >= 0 ? y : y + h;
+    const clampR = (r: number | undefined) => Math.max(0, Math.min(Number(r) || 0, absW / 2, absH / 2));
     let rTL = 0;
     let rTR = 0;
     let rBR = 0;
     let rBL = 0;
     if (typeof radii === 'number') {
-      rTL = rTR = rBR = rBL = Math.min(radii, w / 2, h / 2);
+      rTL = rTR = rBR = rBL = clampR(radii);
     } else if (Array.isArray(radii)) {
       if (radii.length === 1) {
-        rTL = rTR = rBR = rBL = Math.min(radii[0] || 0, w / 2, h / 2);
+        rTL = rTR = rBR = rBL = clampR(radii[0]);
       } else if (radii.length === 2) {
-        rTL = rBR = Math.min(radii[0] || 0, w / 2, h / 2);
-        rTR = rBL = Math.min(radii[1] || 0, w / 2, h / 2);
-      } else if (radii.length === 4) {
-        rTL = Math.min(radii[0] || 0, w / 2, h / 2);
-        rTR = Math.min(radii[1] || 0, w / 2, h / 2);
-        rBR = Math.min(radii[2] || 0, w / 2, h / 2);
-        rBL = Math.min(radii[3] || 0, w / 2, h / 2);
+        rTL = rBR = clampR(radii[0]);
+        rTR = rBL = clampR(radii[1]);
+      } else if (radii.length === 3) {
+        rTL = clampR(radii[0]);
+        rTR = rBL = clampR(radii[1]);
+        rBR = clampR(radii[2]);
+      } else if (radii.length >= 4) {
+        rTL = clampR(radii[0]);
+        rTR = clampR(radii[1]);
+        rBR = clampR(radii[2]);
+        rBL = clampR(radii[3]);
       }
     }
-    this.moveTo(x + rTL, y);
-    this.lineTo(x + w - rTR, y);
-    if (rTR > 0) this.arcTo(x + w, y, x + w, y + rTR, rTR);
-    this.lineTo(x + w, y + h - rBR);
-    if (rBR > 0) this.arcTo(x + w, y + h, x + w - rBR, y + h, rBR);
-    this.lineTo(x + rBL, y + h);
-    if (rBL > 0) this.arcTo(x, y + h, x, y + h - rBL, rBL);
-    this.lineTo(x, y + rTL);
-    if (rTL > 0) this.arcTo(x, y, x + rTL, y, rTL);
+    this.moveTo(x0 + rTL, y0);
+    this.lineTo(x0 + absW - rTR, y0);
+    if (rTR > 0) this.arcTo(x0 + absW, y0, x0 + absW, y0 + rTR, rTR);
+    this.lineTo(x0 + absW, y0 + absH - rBR);
+    if (rBR > 0) this.arcTo(x0 + absW, y0 + absH, x0 + absW - rBR, y0 + absH, rBR);
+    this.lineTo(x0 + rBL, y0 + absH);
+    if (rBL > 0) this.arcTo(x0, y0 + absH, x0, y0 + absH - rBL, rBL);
+    this.lineTo(x0, y0 + rTL);
+    if (rTL > 0) this.arcTo(x0, y0, x0 + rTL, y0, rTL);
     this.closePath();
     return this;
   };
@@ -332,7 +341,7 @@ export const wlthGetThemeColors = (): WlthChartThemeColors => {
   if (attr === 'dark') return WLTH_THEME_PALETTES[5];
   if (attr === 'light') return WLTH_THEME_PALETTES[2];
   const isDark =
-    window.matchMedia('(prefers-color-scheme: dark)').matches ||
+    Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches) ||
     document.documentElement.classList.contains('dark');
   return isDark ? WLTH_THEME_PALETTES[5] : WLTH_THEME_PALETTES[2];
 };
@@ -418,7 +427,11 @@ export const wlthDrawMoneyGrid = (
   ctx.setLineDash([4, 4]);
   ctx.font = wlthFont(11, 500);
   ctx.textAlign = 'right';
-  const useCompact = dims.width < 520 || maxY >= 1_000_000;
+  const maxLabelWidth = Math.max(24, dims.padding.left - 12);
+  const useCompact =
+    dims.width < 520 ||
+    maxY >= 1_000_000 ||
+    ticks.some((v) => ctx.measureText(wlthFormatMoney(v, currency, false)).width > maxLabelWidth);
   ticks.forEach((v) => {
     const y = dims.padding.top + dims.plotHeight - (v / maxY) * dims.plotHeight;
     ctx.beginPath();
@@ -427,7 +440,7 @@ export const wlthDrawMoneyGrid = (
     ctx.stroke();
     ctx.fillStyle = colors.mutedColor;
     const label = useCompact ? wlthFormatCompactMoney(v, currency) : wlthFormatMoney(v, currency, false);
-    ctx.fillText(label, dims.padding.left - 8, y + 4);
+    ctx.fillText(label, dims.padding.left - 8, y + 4, maxLabelWidth);
   });
   ctx.restore();
 };

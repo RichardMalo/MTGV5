@@ -266,7 +266,8 @@ function createMarketMiddleware() {
           return;
         }
         try {
-          const fredRes = await fetch('https://fred.stlouisfed.org/graph/fredgraph.csv?id=DAAA', {
+          const sinceDate = new Date(now - 45 * 86_400_000).toISOString().slice(0, 10);
+          const fredRes = await fetch(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=DAAA&cosd=${sinceDate}`, {
             headers: { 'User-Agent': UA, Accept: 'text/csv,text/plain' },
             signal: AbortSignal.timeout(8000)
           });

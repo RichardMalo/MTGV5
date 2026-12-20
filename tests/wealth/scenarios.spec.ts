@@ -173,5 +173,20 @@ describe('TrueWealth Scenarios, Milestones & Analytical Solvers', () => {
     if (mCard) {
       expect(mCard.periodIndex).toBeGreaterThan(1);
     }
+
+    // 5. Strategy Leaderboard isolates step-up modes cleanly (Double Deposits resets Career Ladder)
+    const strategies = wlthStrategyLeaderboard(stepped);
+    const doubleStrat = strategies.find((s) => s.id === 'sp500-double')!;
+    expect(doubleStrat.patch?.ageStepEnabled).toBe(false);
+    expect(doubleStrat.patch?.intervalStepEnabled).toBe(false);
+    // Career Ladder omitted for startAge >= 50
+    const lateStart = analyzeWealth({ ...WLTH_DEFAULT_INPUTS, startAge: 55, endAge: 70 });
+    expect(wlthStrategyLeaderboard(lateStart).some((s) => s.id === 'sp500-career')).toBe(false);
+
+    // 6. comparePlans reconciles endingDelta == investedDelta + growthDelta in Today's Dollars mode
+    const realA = analyzeWealth({ ...WLTH_DEFAULT_INPUTS, contributionAmount: 250, showRealDollars: true });
+    const realB = analyzeWealth({ ...WLTH_DEFAULT_INPUTS, contributionAmount: 500, showRealDollars: true });
+    const cmpReal = comparePlans(realB, realA);
+    expect(cmpReal.endingDelta).toBeCloseTo(cmpReal.investedDelta + cmpReal.growthDelta, 2);
   });
 });

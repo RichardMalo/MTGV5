@@ -48,6 +48,31 @@ interface CacheEntry<T> {
 const stkChartCache = new Map<string, CacheEntry<StockChartSeries>>();
 const stkDetailCache = new Map<string, CacheEntry<StockDetail>>();
 
+/**
+ * Safari 14–16.3 / iOS 14–16.3 compatible timeout wrapper around fetch().
+ * Falls back cleanly to AbortController + setTimeout whenever AbortSignal.timeout is unavailable.
+ */
+async function fetchWithTimeout(input: string, init: RequestInit | undefined, timeoutMs: number): Promise<Response> {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return fetch(input, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  }
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await fetch(input, controller ? { ...init, signal: controller.signal } : init);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+function isPenceCurrency(currency: string | null | undefined): boolean {
+  return currency === 'GBp' || currency === 'GBX';
+}
+
+function scaleNullable(v: number | null, factor: number): number | null {
+  return v !== null && Number.isFinite(v) ? v * factor : null;
+}
+
 export function getApiBase(): string {
   try {
     const override = localStorage.getItem(STK_API_BASE_KEY);
@@ -163,19 +188,22 @@ export async function fetchAaaBondYield(): Promise<AaaBondYieldResult> {
   if (shouldTryProxyEndpoint()) {
     try {
       const base = getApiBase();
-      const res = await fetch(`${base}/api/market/bond-yield`, {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(7000)
-      });
+      const res = await fetchWithTimeout(
+        `${base}/api/market/bond-yield`,
+        { headers: { Accept: 'application/json' } },
+        7000
+      );
       const contentType = res.headers.get('content-type') || '';
       if (res.ok && contentType.includes('application/json')) {
         const data = (await res.json()) as { yield?: unknown; date?: unknown; source?: unknown };
         const val = numOrNull(data.yield);
-        if (val !== null && val >= 0.5 && val <= 25) {
+        const src = typeof data.source === 'string' ? data.source : 'fred-daaa';
+        // Never treat a local offline proxy fallback as fresh live data — let Tier 2 or valid cache answer instead
+        if (src !== 'fallback' && val !== null && val >= 0.5 && val <= 25) {
           const out: AaaBondYieldResult = {
             yield: clampAaaBondYield(val),
             date: typeof data.date === 'string' ? data.date : null,
-            source: typeof data.source === 'string' ? data.source : 'fred-daaa',
+            source: src,
             fetchedAt: now
           };
           saveCachedAaaBondYield(out);
@@ -188,15 +216,18 @@ export async function fetchAaaBondYield(): Promise<AaaBondYieldResult> {
   }
 
   try {
-    const res = await fetch('https://scanner.tradingview.com/bonds/scan', {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-      body: JSON.stringify({
-        symbols: { tickers: ['TVC:US20Y'] },
-        columns: ['close']
-      }),
-      signal: AbortSignal.timeout(6000)
-    });
+    const res = await fetchWithTimeout(
+      'https://scanner.tradingview.com/bonds/scan',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: JSON.stringify({
+          symbols: { tickers: ['TVC:US20Y'] },
+          columns: ['close']
+        })
+      },
+      6000
+    );
     if (res.ok) {
       const j = (await res.json()) as { data?: Array<{ d?: unknown[] }> };
       const us20y = numOrNull(j.data?.[0]?.d?.[0]);
@@ -378,12 +409,15 @@ async function queryTradingViewScanner(
 ): Promise<TvScanRow[]> {
   // CRITICAL: Use `text/plain;charset=UTF-8` so browsers treat this as a CORS Simple Request
   // (no OPTIONS preflight), which TradingView serves with `Access-Control-Allow-Origin: <origin>`.
-  const res = await fetch(`https://scanner.tradingview.com/${market}/scan`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(10000)
-  });
+  const res = await fetchWithTimeout(
+    `https://scanner.tradingview.com/${market}/scan`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify(payload)
+    },
+    10000
+  );
   if (!res.ok) {
     throw new Error(`TradingView ${market} feed returned HTTP ${res.status}`);
   }
@@ -450,6 +484,22 @@ function parseTvRowToQuoteAndDetail(
   const prevClose = price - changeAbs > 0 ? price - changeAbs : null;
   const trailingPE = numOrNull(d[13]);
   const divYield = numOrNull(d[17]);
+  const epsTTM = numOrNull(d[39]) ?? numOrNull(d[14]);
+  const epsForward = numOrNull(d[40]);
+  // Derive Forward P/E on Tier 2 static feeds when forward EPS is in the same reporting currency as price
+  let forwardPE: number | null = null;
+  if (epsForward !== null && epsForward > 0 && price > 0) {
+    const impliedTtmEps = trailingPE !== null && trailingPE > 0 ? price / trailingPE : null;
+    const sameCurrency =
+      epsTTM === null ||
+      epsTTM <= 0 ||
+      impliedTtmEps === null ||
+      (epsTTM / impliedTtmEps >= 0.74 && epsTTM / impliedTtmEps <= 1.35);
+    if (sameCurrency) {
+      const fpe = price / epsForward;
+      if (Number.isFinite(fpe) && fpe > 0 && fpe < 5000) forwardPE = fpe;
+    }
+  }
 
   const quote: StockQuote = {
     symbol: sym,
@@ -469,9 +519,9 @@ function parseTvRowToQuoteAndDetail(
     averageVolume: numOrNull(d[11]),
     marketCap: numOrNull(d[12]),
     trailingPE: trailingPE !== null && trailingPE > 0 ? trailingPE : null,
-    forwardPE: null,
-    epsTTM: numOrNull(d[39]) ?? numOrNull(d[14]),
-    epsForward: numOrNull(d[40]),
+    forwardPE,
+    epsTTM,
+    epsForward,
     epsCurrentYear: null,
     revenueGrowth: numOrNull(d[24]),
     pegRatio: numOrNull(d[27]),
@@ -481,7 +531,7 @@ function parseTvRowToQuoteAndDetail(
     bidSize: null,
     ask: null,
     askSize: null,
-    marketTime: Math.floor(now / 1000),
+    marketTime: null,
     fetchedAt: now
   };
 
@@ -495,7 +545,7 @@ function parseTvRowToQuoteAndDetail(
     website: null,
     summary: null,
     trailingPE: quote.trailingPE,
-    forwardPE: null,
+    forwardPE: quote.forwardPE,
     pegRatio: numOrNull(d[27]),
     epsTTM: quote.epsTTM,
     epsForward: quote.epsForward,
@@ -535,15 +585,18 @@ async function fetchDirectFxUsdCad(now: number): Promise<StockQuote | null> {
 
   // Primary: real-time FX_IDC:USDCAD via TradingView forex scanner (CORS simple POST, zero redirects)
   try {
-    const r = await fetch('https://scanner.tradingview.com/forex/scan', {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-      body: JSON.stringify({
-        symbols: { tickers: ['FX_IDC:USDCAD'] },
-        columns: ['close']
-      }),
-      signal: AbortSignal.timeout(6000)
-    });
+    const r = await fetchWithTimeout(
+      'https://scanner.tradingview.com/forex/scan',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: JSON.stringify({
+          symbols: { tickers: ['FX_IDC:USDCAD'] },
+          columns: ['close']
+        })
+      },
+      6000
+    );
     if (r.ok) {
       const j = (await r.json()) as { data?: Array<{ d?: unknown[] }> };
       rate = numOrNull(j.data?.[0]?.d?.[0]);
@@ -555,9 +608,7 @@ async function fetchDirectFxUsdCad(now: number): Promise<StockQuote | null> {
   // Secondary fallback: open.er-api.com (direct 200, ACAO: *)
   if (!rate || rate <= 0.8 || rate >= 2.2) {
     try {
-      const r = await fetch('https://open.er-api.com/v6/latest/USD', {
-        signal: AbortSignal.timeout(6000)
-      });
+      const r = await fetchWithTimeout('https://open.er-api.com/v6/latest/USD', undefined, 6000);
       if (r.ok) {
         const j = (await r.json()) as { rates?: { CAD?: number } };
         rate = numOrNull(j.rates?.CAD);
@@ -684,7 +735,7 @@ function mapRangeToCnbcPeriod(range: ChartRange): { period: string; cutoffDays: 
     case '1d':
       return { period: '1D', cutoffDays: null };
     case '5d':
-      return { period: '5D', cutoffDays: 7 };
+      return { period: '5D', cutoffDays: 10 };
     case '1mo':
       return { period: '1M', cutoffDays: 32 };
     case '3mo':
@@ -713,7 +764,7 @@ async function fetchDirectChart(
   const cnbcSym = toCnbcChartSymbol(sym);
   const { period, cutoffDays, ytd } = mapRangeToCnbcPeriod(range);
   const url = `https://ts-api.cnbc.com/harmony/app/charts/${period}.json?symbol=${encodeURIComponent(cnbcSym)}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+  const res = await fetchWithTimeout(url, undefined, 10000);
   if (!res.ok) {
     throw new Error(`Chart feed returned HTTP ${res.status}`);
   }
@@ -736,9 +787,12 @@ async function fetchDirectChart(
     const close = numOrNull(b.close);
     const tsMs = numOrNull(b.tradeTimeinMills);
     if (close === null || close <= 0 || tsMs === null) continue;
-    const open = numOrNull(b.open) ?? close;
-    const high = numOrNull(b.high) ?? Math.max(open, close);
-    const low = numOrNull(b.low) ?? Math.min(open, close);
+    const rawOpen = numOrNull(b.open);
+    const rawHigh = numOrNull(b.high);
+    const rawLow = numOrNull(b.low);
+    const open = rawOpen !== null && rawOpen > 0 ? rawOpen : close;
+    const high = Math.max(open, close, rawHigh !== null && rawHigh > 0 ? rawHigh : close);
+    const low = Math.min(open, close, rawLow !== null && rawLow > 0 ? rawLow : close);
     const volume = Math.max(0, numOrNull(b.volume) ?? 0);
     points.push({
       time: Math.floor(tsMs / 1000),
@@ -753,11 +807,13 @@ async function fetchDirectChart(
   if (points.length === 0) {
     throw new Error(`No historical bars returned for ${sym}`);
   }
+  points.sort((a, b) => a.time - b.time);
 
-  // Trim exact requested window relative to the latest bar timestamp
+  // Trim exact requested window relative to the latest bar timestamp (UTC year boundary prevents TZ-shift YTD bugs)
   const latestSec = points[points.length - 1].time;
   if (ytd) {
-    const yearStartSec = Math.floor(new Date(new Date(latestSec * 1000).getFullYear(), 0, 1).getTime() / 1000);
+    const latestYearUtc = new Date(latestSec * 1000).getUTCFullYear();
+    const yearStartSec = Math.floor(Date.UTC(latestYearUtc, 0, 1) / 1000);
     const trimmed = points.filter((p) => p.time >= yearStartSec);
     if (trimmed.length >= 2) points = trimmed;
   } else if (cutoffDays !== null) {
@@ -811,8 +867,9 @@ async function fetchDirectDetail(symbol: string): Promise<StockDetail> {
     summary: null,
     trailingPE: q.trailingPE,
     forwardPE: q.forwardPE,
-    pegRatio: null,
+    pegRatio: q.pegRatio ?? null,
     epsTTM: q.epsTTM,
+    epsForward: q.epsForward ?? null,
     priceToBook: q.priceToBook,
     priceToSales: null,
     marketCap: q.marketCap,
@@ -823,7 +880,7 @@ async function fetchDirectDetail(symbol: string): Promise<StockDetail> {
     profitMargins: null,
     operatingMargins: null,
     returnOnEquity: null,
-    revenueGrowth: null,
+    revenueGrowth: q.revenueGrowth ?? null,
     totalRevenue: null,
     fiftyTwoWeekHigh: q.fiftyTwoWeekHigh,
     fiftyTwoWeekLow: q.fiftyTwoWeekLow,
@@ -935,21 +992,28 @@ async function searchDirectSymbols(
 
 function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | null {
   const symbol = String(raw.symbol || '').toUpperCase();
-  const price = numOrNull(raw.regularMarketPrice);
-  if (!symbol || price === null || price <= 0) return null;
+  const rawPrice = numOrNull(raw.regularMarketPrice);
+  if (!symbol || rawPrice === null || rawPrice <= 0) return null;
 
   const catalog = STK_CATALOG_BY_SYMBOL.get(symbol);
-  const prevClose = numOrNull(raw.regularMarketPreviousClose);
+  const rawCurrency = String(raw.currency || catalog?.currency || 'USD');
+  // Normalize London Stock Exchange pence (GBp / GBX) to major GBP units so cost basis & charts stay in pounds
+  const isPence = isPenceCurrency(rawCurrency);
+  const scale = isPence ? 0.01 : 1;
+  const currency = isPence ? 'GBP' : rawCurrency;
+  const price = rawPrice * scale;
+
+  const prevClose = scaleNullable(numOrNull(raw.regularMarketPreviousClose), scale);
+  const rawChange = numOrNull(raw.regularMarketChange);
   const change =
-    numOrNull(raw.regularMarketChange) ??
-    (prevClose !== null ? price - prevClose : 0);
+    rawChange !== null ? rawChange * scale : prevClose !== null ? price - prevClose : 0;
   const changePct =
     numOrNull(raw.regularMarketChangePercent) ??
     (prevClose && prevClose > 0 ? ((price - prevClose) / prevClose) * 100 : 0);
 
   let divYieldPct: number | null = null;
   const trailingDivDec = numOrNull(raw.trailingAnnualDividendYield);
-  const trailingDivRate = numOrNull(raw.trailingAnnualDividendRate) ?? numOrNull(raw.dividendRate);
+  const trailingDivRate = scaleNullable(numOrNull(raw.trailingAnnualDividendRate) ?? numOrNull(raw.dividendRate), scale);
   const divYieldField = numOrNull(raw.dividendYield);
   if (trailingDivDec !== null && trailingDivDec > 0 && trailingDivDec < 0.35) {
     divYieldPct = trailingDivDec * 100;
@@ -967,29 +1031,29 @@ function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | n
     symbol,
     name: String(raw.longName || raw.shortName || catalog?.name || symbol),
     exchange: String(raw.fullExchangeName || raw.exchange || catalog?.exchange || 'US'),
-    currency: String(raw.currency || catalog?.currency || 'USD'),
+    currency,
     price,
     previousClose: prevClose,
-    open: numOrNull(raw.regularMarketOpen),
+    open: scaleNullable(numOrNull(raw.regularMarketOpen), scale),
     dayChange: change,
     dayChangePercent: changePct,
-    dayHigh: numOrNull(raw.regularMarketDayHigh),
-    dayLow: numOrNull(raw.regularMarketDayLow),
-    fiftyTwoWeekHigh: numOrNull(raw.fiftyTwoWeekHigh),
-    fiftyTwoWeekLow: numOrNull(raw.fiftyTwoWeekLow),
+    dayHigh: scaleNullable(numOrNull(raw.regularMarketDayHigh), scale),
+    dayLow: scaleNullable(numOrNull(raw.regularMarketDayLow), scale),
+    fiftyTwoWeekHigh: scaleNullable(numOrNull(raw.fiftyTwoWeekHigh), scale),
+    fiftyTwoWeekLow: scaleNullable(numOrNull(raw.fiftyTwoWeekLow), scale),
     volume: numOrNull(raw.regularMarketVolume),
     averageVolume: numOrNull(raw.averageDailyVolume3Month) ?? numOrNull(raw.averageDailyVolume10Day),
     marketCap: numOrNull(raw.marketCap),
     trailingPE: rawTrailingPE !== null && rawTrailingPE > 0 ? rawTrailingPE : null,
     forwardPE: rawForwardPE !== null && rawForwardPE > 0 ? rawForwardPE : null,
-    epsTTM: numOrNull(raw.epsTrailingTwelveMonths),
-    epsForward: numOrNull(raw.epsForward),
-    epsCurrentYear: numOrNull(raw.epsCurrentYear),
+    epsTTM: scaleNullable(numOrNull(raw.epsTrailingTwelveMonths), scale),
+    epsForward: scaleNullable(numOrNull(raw.epsForward), scale),
+    epsCurrentYear: scaleNullable(numOrNull(raw.epsCurrentYear), scale),
     dividendYield: divYieldPct,
     priceToBook: numOrNull(raw.priceToBook),
-    bid: numOrNull(raw.bid),
+    bid: scaleNullable(numOrNull(raw.bid), scale),
     bidSize: numOrNull(raw.bidSize),
-    ask: numOrNull(raw.ask),
+    ask: scaleNullable(numOrNull(raw.ask), scale),
     askSize: numOrNull(raw.askSize),
     marketTime: numOrNull(raw.regularMarketTime),
     fetchedAt: now
@@ -1021,10 +1085,7 @@ export async function fetchLiveQuotes(symbols: string[]): Promise<QuotesFetchRes
       let timestamp = Date.now();
       for (const batch of chunks) {
         const url = `${base}/api/market/quotes?symbols=${encodeURIComponent(batch.join(','))}`;
-        const res = await fetch(url, {
-          headers: { Accept: 'application/json' },
-          signal: AbortSignal.timeout(10000)
-        });
+        const res = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, 10000);
         const contentType = res.headers.get('content-type') || '';
         if (res.ok && contentType.includes('application/json')) {
           const data = (await res.json()) as {
@@ -1094,10 +1155,7 @@ export async function fetchStockChart(
     try {
       const base = getApiBase();
       const url = `${base}/api/market/chart?symbol=${encodeURIComponent(sym)}&range=${encodeURIComponent(range)}&interval=${encodeURIComponent(interval)}`;
-      const res = await fetch(url, {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(10000)
-      });
+      const res = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, 10000);
       const contentType = res.headers.get('content-type') || '';
       if (res.ok && contentType.includes('application/json')) {
         const body = (await res.json()) as {
@@ -1130,13 +1188,22 @@ export async function fetchStockChart(
           const closes = q.close ?? [];
           const volumes = q.volume ?? [];
 
+          const meta = result.meta ?? {};
+          const rawMetaCurrency = String(meta.currency || 'USD');
+          const chartIsPence = isPenceCurrency(rawMetaCurrency);
+          const chartScale = chartIsPence ? 0.01 : 1;
+
           let points: ChartPoint[] = [];
           for (let i = 0; i < timestamps.length; i++) {
-            const close = closes[i];
-            if (close === null || close === undefined || !Number.isFinite(close) || close <= 0) continue;
-            const open = opens[i] !== null && opens[i] !== undefined && Number.isFinite(opens[i]!) ? opens[i]! : close;
-            const high = highs[i] !== null && highs[i] !== undefined && Number.isFinite(highs[i]!) ? highs[i]! : Math.max(open, close);
-            const low = lows[i] !== null && lows[i] !== undefined && Number.isFinite(lows[i]!) ? lows[i]! : Math.min(open, close);
+            const rawClose = closes[i];
+            if (rawClose === null || rawClose === undefined || !Number.isFinite(rawClose) || rawClose <= 0) continue;
+            const close = rawClose * chartScale;
+            const rawOpen = opens[i];
+            const rawHigh = highs[i];
+            const rawLow = lows[i];
+            const open = rawOpen !== null && rawOpen !== undefined && Number.isFinite(rawOpen) && rawOpen > 0 ? rawOpen * chartScale : close;
+            const high = Math.max(open, close, rawHigh !== null && rawHigh !== undefined && Number.isFinite(rawHigh) && rawHigh > 0 ? rawHigh * chartScale : close);
+            const low = Math.min(open, close, rawLow !== null && rawLow !== undefined && Number.isFinite(rawLow) && rawLow > 0 ? rawLow * chartScale : close);
             const vol = volumes[i] !== null && volumes[i] !== undefined && Number.isFinite(volumes[i]!) ? Math.max(0, volumes[i]!) : 0;
             points.push({ time: timestamps[i], open, high, low, close, volume: vol });
           }
@@ -1148,13 +1215,12 @@ export async function fetchStockChart(
           }
 
           if (points.length >= 2) {
-            const meta = result.meta ?? {};
             const series: StockChartSeries = {
               symbol: sym,
               range,
               interval,
-              currency: String(meta.currency || 'USD'),
-              previousClose: numOrNull(meta.chartPreviousClose) ?? numOrNull(meta.previousClose),
+              currency: chartIsPence ? 'GBP' : rawMetaCurrency,
+              previousClose: scaleNullable(numOrNull(meta.chartPreviousClose) ?? numOrNull(meta.previousClose), chartScale),
               points,
               fetchedAt: Date.now()
             };
@@ -1242,10 +1308,7 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
     try {
       const base = getApiBase();
       const url = `${base}/api/market/detail?symbol=${encodeURIComponent(sym)}`;
-      const res = await fetch(url, {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(10000)
-      });
+      const res = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, 10000);
       const contentType = res.headers.get('content-type') || '';
       if (res.ok && contentType.includes('application/json')) {
         const body = (await res.json()) as {
@@ -1267,8 +1330,12 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
           const et = r.earningsTrend as { trend?: Array<Record<string, unknown>> } | undefined;
           const catalog = STK_CATALOG_BY_SYMBOL.get(sym);
 
+          const rawDetailCurrency = String(priceObj.currency || catalog?.currency || 'USD');
+          const detailIsPence = isPenceCurrency(rawDetailCurrency);
+          const detailScale = detailIsPence ? 0.01 : 1;
+
           const divDec = numOrNull(sd.dividendYield) ?? numOrNull(sd.trailingAnnualDividendYield);
-          const divYieldPct = divDec !== null && divDec > 0 ? divDec * 100 : null;
+          const divYieldPct = divDec !== null && divDec > 0 ? (divDec <= 0.5 ? divDec * 100 : divDec) : null;
 
           // Extract consensus 5-year annualized EPS growth (%) from Yahoo earningsTrend if present
           let epsGrowth5y: number | null = null;
@@ -1282,11 +1349,22 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
             }
           }
 
+          const rawAnalyst = buildAnalystConsensus(rt, fd);
+          const analyst =
+            rawAnalyst && detailIsPence
+              ? {
+                  ...rawAnalyst,
+                  targetMeanPrice: scaleNullable(rawAnalyst.targetMeanPrice, detailScale),
+                  targetHighPrice: scaleNullable(rawAnalyst.targetHighPrice, detailScale),
+                  targetLowPrice: scaleNullable(rawAnalyst.targetLowPrice, detailScale)
+                }
+              : rawAnalyst;
+
           const detail: StockDetail = {
             symbol: sym,
             longName: String(priceObj.longName || priceObj.shortName || catalog?.name || sym),
             exchange: String(priceObj.exchangeName || catalog?.exchange || 'US'),
-            currency: String(priceObj.currency || catalog?.currency || 'USD'),
+            currency: detailIsPence ? 'GBP' : rawDetailCurrency,
             sector: String(ap.sector || catalog?.sector || 'Other'),
             industry: String(ap.industry || catalog?.industry || 'General'),
             website: typeof ap.website === 'string' ? ap.website : null,
@@ -1294,8 +1372,8 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
             trailingPE: numOrNull(sd.trailingPE),
             forwardPE: numOrNull(sd.forwardPE) ?? numOrNull(ks.forwardPE),
             pegRatio: numOrNull(ks.pegRatio),
-            epsTTM: numOrNull(ks.trailingEps),
-            epsForward: numOrNull(ks.forwardEps),
+            epsTTM: scaleNullable(numOrNull(ks.trailingEps), detailScale),
+            epsForward: scaleNullable(numOrNull(ks.forwardEps), detailScale),
             epsGrowth5y,
             earningsGrowth: numOrNull(fd.earningsGrowth) !== null ? numOrNull(fd.earningsGrowth)! * 100 : null,
             priceToBook: numOrNull(ks.priceToBook),
@@ -1303,26 +1381,26 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
             marketCap: numOrNull(sd.marketCap) ?? numOrNull(priceObj.marketCap),
             enterpriseValue: numOrNull(ks.enterpriseValue),
             dividendYield: divYieldPct,
-            dividendRate: numOrNull(sd.dividendRate),
+            dividendRate: scaleNullable(numOrNull(sd.dividendRate), detailScale),
             beta: numOrNull(sd.beta) ?? numOrNull(ks.beta),
             profitMargins: numOrNull(fd.profitMargins) !== null ? numOrNull(fd.profitMargins)! * 100 : null,
             operatingMargins: numOrNull(fd.operatingMargins) !== null ? numOrNull(fd.operatingMargins)! * 100 : null,
             returnOnEquity: numOrNull(fd.returnOnEquity) !== null ? numOrNull(fd.returnOnEquity)! * 100 : null,
             revenueGrowth: numOrNull(fd.revenueGrowth) !== null ? numOrNull(fd.revenueGrowth)! * 100 : null,
             totalRevenue: numOrNull(fd.totalRevenue),
-            fiftyTwoWeekHigh: numOrNull(sd.fiftyTwoWeekHigh),
-            fiftyTwoWeekLow: numOrNull(sd.fiftyTwoWeekLow),
-            open: numOrNull(sd.open) ?? numOrNull(priceObj.regularMarketOpen),
-            previousClose: numOrNull(sd.previousClose) ?? numOrNull(priceObj.regularMarketPreviousClose),
-            dayHigh: numOrNull(sd.dayHigh) ?? numOrNull(priceObj.regularMarketDayHigh),
-            dayLow: numOrNull(sd.dayLow) ?? numOrNull(priceObj.regularMarketDayLow),
+            fiftyTwoWeekHigh: scaleNullable(numOrNull(sd.fiftyTwoWeekHigh), detailScale),
+            fiftyTwoWeekLow: scaleNullable(numOrNull(sd.fiftyTwoWeekLow), detailScale),
+            open: scaleNullable(numOrNull(sd.open) ?? numOrNull(priceObj.regularMarketOpen), detailScale),
+            previousClose: scaleNullable(numOrNull(sd.previousClose) ?? numOrNull(priceObj.regularMarketPreviousClose), detailScale),
+            dayHigh: scaleNullable(numOrNull(sd.dayHigh) ?? numOrNull(priceObj.regularMarketDayHigh), detailScale),
+            dayLow: scaleNullable(numOrNull(sd.dayLow) ?? numOrNull(priceObj.regularMarketDayLow), detailScale),
             volume: numOrNull(sd.volume) ?? numOrNull(priceObj.regularMarketVolume),
             averageVolume: numOrNull(sd.averageVolume) ?? numOrNull(sd.averageDailyVolume10Day),
-            bid: numOrNull(sd.bid),
+            bid: scaleNullable(numOrNull(sd.bid), detailScale),
             bidSize: numOrNull(sd.bidSize),
-            ask: numOrNull(sd.ask),
+            ask: scaleNullable(numOrNull(sd.ask), detailScale),
             askSize: numOrNull(sd.askSize),
-            analyst: buildAnalystConsensus(rt, fd),
+            analyst,
             fetchedAt: Date.now()
           };
 
@@ -1348,10 +1426,11 @@ export async function searchRemoteSymbols(
   if (shouldTryProxyEndpoint()) {
     try {
       const base = getApiBase();
-      const res = await fetch(`${base}/api/market/search?q=${encodeURIComponent(q)}`, {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(5000)
-      });
+      const res = await fetchWithTimeout(
+        `${base}/api/market/search?q=${encodeURIComponent(q)}`,
+        { headers: { Accept: 'application/json' } },
+        5000
+      );
       const contentType = res.headers.get('content-type') || '';
       if (res.ok && contentType.includes('application/json')) {
         const data = (await res.json()) as { quotes?: Array<Record<string, unknown>> };

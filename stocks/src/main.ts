@@ -335,14 +335,29 @@ function syncAaaYieldUI(): void {
   if (resetBtn) resetBtn.hidden = !isCustom;
 }
 
-function stkShowToast(message: string): void {
+function stkShowToast(message: string, undoAction?: () => void): void {
   const el = stkEl('toast');
-  el.textContent = message;
+  el.textContent = '';
+  const span = document.createElement('span');
+  span.textContent = message;
+  el.appendChild(span);
+  if (undoAction) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-undo-btn';
+    btn.textContent = 'Undo';
+    btn.addEventListener('click', () => {
+      el.hidden = true;
+      if (stkToastTimer !== null) window.clearTimeout(stkToastTimer);
+      undoAction();
+    });
+    el.appendChild(btn);
+  }
   el.hidden = false;
   if (stkToastTimer !== null) window.clearTimeout(stkToastTimer);
   stkToastTimer = window.setTimeout(() => {
     el.hidden = true;
-  }, 2600);
+  }, undoAction ? 5500 : 2600);
 }
 
 /**
@@ -411,6 +426,7 @@ function bindLogoErrorFallback(): void {
     true
   );
 
+  const logoPlateCache = new Map<string, boolean>();
   document.addEventListener(
     'load',
     (ev) => {
@@ -418,6 +434,11 @@ function bindLogoErrorFallback(): void {
       if (!(target instanceof HTMLImageElement)) return;
       const parent = target.closest('.micro-logo');
       if (!parent || !target.hasAttribute('crossorigin')) return;
+      const cacheKey = target.currentSrc || target.src;
+      if (cacheKey && logoPlateCache.has(cacheKey)) {
+        if (logoPlateCache.get(cacheKey)) parent.classList.add('is-dark-plate');
+        return;
+      }
       try {
         const canvas = document.createElement('canvas');
         canvas.width = 20;
@@ -442,7 +463,9 @@ function bindLogoErrorFallback(): void {
           const brightRatio = brightPixels / opaqueCount;
           // Auto-apply deep obsidian circular plate whenever artwork has predominantly white/silver glyphs
           // (e.g. white Apple, white AbbVie ring, white Amazon "a" + orange smile)
-          if (avgLum > 198 || brightRatio > 0.45) {
+          const needsDarkPlate = avgLum > 198 || brightRatio > 0.45;
+          if (cacheKey) logoPlateCache.set(cacheKey, needsDarkPlate);
+          if (needsDarkPlate) {
             parent.classList.add('is-dark-plate');
           }
         }
@@ -1342,6 +1365,35 @@ function getShareableContext(): {
   };
 }
 
+let stkShareModalReturnFocus: HTMLElement | null = null;
+
+function handleShareModalKeydown(e: KeyboardEvent): void {
+  if (!stkState.shareModalOpen) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    closeShareModal();
+    return;
+  }
+  if (e.key !== 'Tab') return;
+  const modal = stkEl('share-modal-backdrop').querySelector<HTMLElement>('.share-modal');
+  if (!modal) return;
+  const focusables = Array.from(
+    modal.querySelectorAll<HTMLElement>(
+      'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), a[href], [tabindex]:not([tabindex="-1"])'
+    )
+  ).filter((node) => node.offsetParent !== null);
+  if (focusables.length === 0) return;
+  const first = focusables[0]!;
+  const last = focusables[focusables.length - 1]!;
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 function openShareModal(): void {
   const hasAny = stkState.sharedPreview
     ? stkState.sharedPreview.payload.tabs.some((t) => t.holdings.length > 0)
@@ -1352,6 +1404,7 @@ function openShareModal(): void {
     return;
   }
 
+  stkShareModalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const nonEmptyCount = stkState.sharedPreview
     ? stkState.sharedPreview.payload.tabs.length
     : stkState.tabs.filter((t) => t.holdings.length > 0).length;
@@ -1360,6 +1413,7 @@ function openShareModal(): void {
   stkState.shareScope = activeEmpty && nonEmptyCount > 1 ? 'all' : 'current';
   stkState.shareModalOpen = true;
   stkEl('share-modal-backdrop').hidden = false;
+  document.addEventListener('keydown', handleShareModalKeydown);
   renderShareModal();
   window.setTimeout(() => stkEl('btn-share-copy-link').focus(), 20);
 }
@@ -1368,6 +1422,11 @@ function closeShareModal(): void {
   if (!stkState.shareModalOpen) return;
   stkState.shareModalOpen = false;
   stkEl('share-modal-backdrop').hidden = true;
+  document.removeEventListener('keydown', handleShareModalKeydown);
+  if (stkShareModalReturnFocus && document.contains(stkShareModalReturnFocus)) {
+    stkShareModalReturnFocus.focus();
+  }
+  stkShareModalReturnFocus = null;
 }
 
 function renderShareModal(): void {
@@ -1415,25 +1474,40 @@ function renderShareModal(): void {
 }
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
+  const fallbackCopy = (): boolean => {
     try {
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.setAttribute('readonly', '');
       ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.left = '-9999px';
+      ta.style.fontSize = '16px';
       ta.style.opacity = '0';
       document.body.appendChild(ta);
+      ta.focus({ preventScroll: true });
       ta.select();
+      try {
+        ta.setSelectionRange(0, text.length);
+      } catch {
+        // ignore on older inputs
+      }
       const ok = document.execCommand('copy');
       ta.remove();
       return ok;
     } catch {
       return false;
     }
+  };
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return fallbackCopy();
+    }
   }
+  return fallbackCopy();
 }
 
 /* =========================================================================
@@ -1676,7 +1750,8 @@ function renderPortfolioScreen(flashPriceTicks = false): void {
   const feedLabel = stkState.lastFeedSource.startsWith('yahoo') ? 'Yahoo Finance' : 'Live Market Feed';
   stkEl('out-print-meta').textContent = `${activeLabel} · Generated ${formatMarketTimestamp(Date.now())} · ${summary.holdingCount} holdings (${dispCur}) · Source: ${feedLabel}`;
   const srEl = document.getElementById('sr-summary');
-  if (srEl) {
+  // Avoid spamming screen readers on passive 30s background price-tick refreshes
+  if (srEl && !flashPriceTicks) {
     srEl.textContent =
       summary.holdingCount === 0
         ? 'Empty portfolio. Add stocks to begin tracking.'
@@ -2583,6 +2658,7 @@ function renderAutocompleteDropdown(query: string): void {
   if (!stkState.dropdownOpen) {
     dropdown.hidden = true;
     input.setAttribute('aria-expanded', 'false');
+    input.setAttribute('aria-activedescendant', '');
     return;
   }
 
@@ -2590,9 +2666,16 @@ function renderAutocompleteDropdown(query: string): void {
   input.setAttribute('aria-expanded', 'true');
 
   if (stkState.suggestions.length === 0) {
-    dropdown.innerHTML = `<div class="ac-empty">No matches yet for "${stkEscapeHtml(query)}". Press Enter to look up exact ticker on Yahoo Finance.</div>`;
+    input.setAttribute('aria-activedescendant', '');
+    dropdown.innerHTML = `<div class="ac-empty">No matches yet for "${stkEscapeHtml(query)}". Press Enter to look up exact ticker directly.</div>`;
     return;
   }
+
+  const activeIdx =
+    stkState.activeSuggestionIdx >= 0 && stkState.activeSuggestionIdx < stkState.suggestions.length
+      ? stkState.activeSuggestionIdx
+      : -1;
+  input.setAttribute('aria-activedescendant', activeIdx >= 0 ? `ac-opt-${activeIdx}` : '');
 
   dropdown.innerHTML = stkState.suggestions
     .map((item, idx) => {
@@ -2622,6 +2705,11 @@ function renderAutocompleteDropdown(query: string): void {
       `;
     })
     .join('');
+
+  if (activeIdx >= 0) {
+    const activeOpt = document.getElementById(`ac-opt-${activeIdx}`);
+    activeOpt?.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 async function selectStockForComposer(
@@ -2632,8 +2720,8 @@ async function selectStockForComposer(
   let suggestion: SearchSuggestion;
   if (typeof symbolOrSuggestion === 'string') {
     const rawSym = symbolOrSuggestion.trim().toUpperCase();
-    // Preserve exchange suffixes (.TO, .V, .NE, .L, .AX) while normalizing US class-share dots (BRK.B -> BRK-B)
-    const sym = /\.(TO|V|NE|L|AX|PA|DE)$/.test(rawSym) ? rawSym : rawSym.replace(/\./g, '-');
+    // Preserve exchange suffixes (.TO, .V, .NE, .L, .AX, .PA, .DE, .T, .HK, .SW, .AS, .KS, .NZ) while normalizing US class-share dots (BRK.B -> BRK-B)
+    const sym = /\.(TO|V|NE|L|AX|PA|DE|T|HK|SW|AS|SS|SZ|KS|SI|NZ)$/.test(rawSym) ? rawSym : rawSym.replace(/\./g, '-');
     const existing = stkState.holdings.find((h) => h.symbol === sym);
     const cat = STK_CATALOG_BY_SYMBOL.get(sym);
     const isTsx = Boolean(cat?.isTsx) || /\.(TO|V|NE)$/.test(sym);
@@ -2792,6 +2880,21 @@ function renderSelectedStockBanner(): void {
   stkEl('selected-name').textContent = sel.name;
   const q = stkState.selectedQuote ?? stkState.quotes.get(sel.symbol) ?? null;
   const selCur = q?.currency || sel.currency || inferCurrency(sel.symbol);
+  const costPrefixEl = document.getElementById('cost-currency-prefix');
+  if (costPrefixEl) {
+    costPrefixEl.textContent =
+      selCur === 'GBP'
+        ? '£'
+        : selCur === 'EUR'
+        ? '€'
+        : selCur === 'JPY' || selCur === 'CNY'
+        ? '¥'
+        : selCur === 'CAD'
+        ? 'CA$'
+        : selCur === 'AUD'
+        ? 'A$'
+        : '$';
+  }
   const exchTag = sel.exchange ? `${sel.exchange} · ${selCur}` : selCur;
   stkEl('selected-sector').textContent = `${exchTag} · ${sel.sector}${sel.industry && sel.industry !== sel.sector ? ` · ${sel.industry}` : ''}`;
   stkEl('selected-pe-slot').innerHTML = renderPeBubbleHtml(q?.trailingPE ?? null, sel.sector, sel.industry, true);
@@ -3461,7 +3564,7 @@ function stkBindEvents(): void {
       return;
     }
     const csv = exportPortfolioCsv(summary);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -3469,32 +3572,53 @@ function stkBindEvents(): void {
       ? 'shared'
       : `tab-${getActiveTabIndex() + 1}`;
     a.download = `true-stock-tracker-${slug}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
     stkShowToast('Exported portfolio CSV.');
   });
 
-  // Sample Portfolio Buttons
+  // Sample Portfolio Buttons (with instant Undo when overwriting existing positions)
   const loadSample = () => {
+    const prevHoldings = stkState.holdings.map((h) => ({ ...h }));
     stkState.holdings = createSamplePortfolio();
     persistActiveTab(true);
     stkState.expandedSymbol = null;
     stkState.sectorFilter = null;
     renderAll();
     void refreshPortfolioQuotes(false);
-    stkShowToast(`Loaded sample portfolio into ${getTabLabel(getActiveTab(), getActiveTabIndex())}.`);
+    const tabLabel = getTabLabel(getActiveTab(), getActiveTabIndex());
+    stkShowToast(
+      `Loaded sample portfolio into ${tabLabel}.`,
+      prevHoldings.length > 0
+        ? () => {
+            stkState.holdings = prevHoldings;
+            persistActiveTab(true);
+            renderAll();
+            stkShowToast(`Restored previous holdings in ${tabLabel}.`);
+          }
+        : undefined
+    );
   };
   stkEl('btn-empty-sample').addEventListener('click', loadSample);
   stkEl('btn-load-sample').addEventListener('click', loadSample);
 
   stkEl('btn-clear-all').addEventListener('click', () => {
     if (stkState.holdings.length === 0) return;
+    const prevHoldings = stkState.holdings.map((h) => ({ ...h }));
+    const tabLabel = getTabLabel(getActiveTab(), getActiveTabIndex());
     stkState.holdings = [];
     persistActiveTab(true);
     stkState.expandedSymbol = null;
     stkState.sectorFilter = null;
     renderAll();
-    stkShowToast(`Cleared all tracked positions in ${getTabLabel(getActiveTab(), getActiveTabIndex())}.`);
+    stkShowToast(`Cleared all tracked positions in ${tabLabel}.`, () => {
+      stkState.holdings = prevHoldings;
+      persistActiveTab(true);
+      renderAll();
+      stkShowToast(`Restored ${prevHoldings.length} holdings in ${tabLabel}.`);
+    });
   });
 
   // ================= SCREEN 2: AUTOCOMPLETE & COMPOSER =================
@@ -3539,10 +3663,21 @@ function stkBindEvents(): void {
           (stkState.activeSuggestionIdx - 1 + stkState.suggestions.length) % stkState.suggestions.length;
         renderAutocompleteDropdown(searchInput.value);
       }
-    } else if (e.key === 'Tab' && stkState.suggestions.length > 0 && stkState.dropdownOpen) {
-      e.preventDefault();
-      const pick = stkState.suggestions[Math.max(0, stkState.activeSuggestionIdx)];
-      if (pick) void selectStockForComposer(pick);
+    } else if (e.key === 'Tab' && stkState.dropdownOpen) {
+      // Only auto-complete on forward Tab when the user actively typed a search query; never trap Shift+Tab or empty Tab
+      const typed = searchInput.value.trim();
+      const isSelectedFormatted =
+        stkState.selectedSuggestion && typed.startsWith(`${stkState.selectedSuggestion.symbol} —`);
+      if (!e.shiftKey && typed.length > 0 && !isSelectedFormatted && stkState.suggestions.length > 0) {
+        e.preventDefault();
+        const pick = stkState.suggestions[Math.max(0, stkState.activeSuggestionIdx)];
+        if (pick) void selectStockForComposer(pick);
+      } else {
+        stkState.dropdownOpen = false;
+        stkEl('autocomplete-list').hidden = true;
+        searchInput.setAttribute('aria-expanded', 'false');
+        searchInput.setAttribute('aria-activedescendant', '');
+      }
     } else if (e.key === 'Enter' && stkState.dropdownOpen) {
       e.preventDefault();
       const pick = stkState.suggestions[Math.max(0, stkState.activeSuggestionIdx)];
@@ -3658,7 +3793,7 @@ function stkBindEvents(): void {
       stkState.costEntryMode = 'perShare';
       syncCostModeLabels();
       saveUiPrefs();
-      stkEl<HTMLInputElement>('in-cost').value = q.price.toFixed(2);
+      stkEl<HTMLInputElement>('in-cost').value = q.price.toFixed(q.price < 1 ? 4 : 2);
     }
     renderComposerPreview();
   });

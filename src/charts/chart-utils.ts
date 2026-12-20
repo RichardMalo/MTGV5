@@ -334,6 +334,10 @@ export const mtgFormatCompactMoney = (val: number, country: Country = 'CA'): str
   if (abs < 0.5) return `${sym}0`;
   const sign = val < 0 ? '−' : '';
 
+  if (abs >= 999_500_000) {
+    const b = Math.round((abs / 1_000_000_000) * 10) / 10;
+    return `${sign}${sym}${b % 1 === 0 ? b.toFixed(0) : b.toFixed(1)}B`;
+  }
   if (abs >= 999_950) {
     const m = Math.round((abs / 1_000_000) * 10) / 10;
     return `${sign}${sym}${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}M`;

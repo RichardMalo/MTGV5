@@ -7,8 +7,16 @@ const stkMoney2Cache = new Map<string, Intl.NumberFormat>();
 const stkMoney4Cache = new Map<string, Intl.NumberFormat>();
 const stkMoney0Cache = new Map<string, Intl.NumberFormat>();
 
-function stkGetMoneyFormatter(currency: string, decimals: 0 | 2 | 4): Intl.NumberFormat {
+function normalizeDisplayCurrency(value: number, currency: string): { value: number; code: string } {
+  if (currency === 'GBp' || currency === 'GBX') {
+    return { value: value / 100, code: 'GBP' };
+  }
   const code = currency && currency.length === 3 ? currency.toUpperCase() : 'USD';
+  return { value, code };
+}
+
+function stkGetMoneyFormatter(currency: string, decimals: 0 | 2 | 4): Intl.NumberFormat {
+  const code = currency === 'GBp' || currency === 'GBX' ? 'GBP' : currency && currency.length === 3 ? currency.toUpperCase() : 'USD';
   const cache = decimals === 0 ? stkMoney0Cache : decimals === 2 ? stkMoney2Cache : stkMoney4Cache;
   let fmt = cache.get(code);
   if (!fmt) {
@@ -34,30 +42,34 @@ function stkGetMoneyFormatter(currency: string, decimals: 0 | 2 | 4): Intl.Numbe
 
 export function stkFormatMoney(value: number, currency = 'USD', decimals: 0 | 2 | 4 = 2): string {
   if (!Number.isFinite(value)) return '—';
-  return stkGetMoneyFormatter(currency, decimals).format(value);
+  const norm = normalizeDisplayCurrency(value, currency);
+  return stkGetMoneyFormatter(norm.code, decimals).format(norm.value);
 }
 
 export function stkFormatSignedMoney(value: number, currency = 'USD'): string {
   if (!Number.isFinite(value)) return '—';
-  const clean = Math.abs(value) < 0.005 ? 0 : value;
+  const norm = normalizeDisplayCurrency(value, currency);
+  const clean = Math.abs(norm.value) < 0.005 ? 0 : norm.value;
   const sign = clean > 0 ? '+' : clean < 0 ? '−' : '';
-  return `${sign}${stkFormatMoney(Math.abs(clean), currency, 2)}`;
+  return `${sign}${stkFormatMoney(Math.abs(clean), norm.code, 2)}`;
 }
 
 export function formatPrice(value: number | null | undefined, currency = 'USD'): string {
   if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) return '—';
-  if (value < 1) {
-    return stkGetMoneyFormatter(currency, 4).format(value);
+  const norm = normalizeDisplayCurrency(value, currency);
+  if (norm.value < 1) {
+    return stkGetMoneyFormatter(norm.code, 4).format(norm.value);
   }
-  return stkGetMoneyFormatter(currency, 2).format(value);
+  return stkGetMoneyFormatter(norm.code, 2).format(norm.value);
 }
 
 export function formatAvgCost(value: number | null | undefined, currency = 'USD'): string {
   if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) return '—';
+  const norm = normalizeDisplayCurrency(value, currency);
   // Show up to 4 decimals when fractional cents exist (like brokerage avg cost), else 2 decimals
-  const rounded2 = Math.round(value * 100) / 100;
-  const hasExtraPrecision = Math.abs(value - rounded2) > 0.0005;
-  return stkGetMoneyFormatter(currency, hasExtraPrecision ? 4 : 2).format(value);
+  const rounded2 = Math.round(norm.value * 100) / 100;
+  const hasExtraPrecision = Math.abs(norm.value - rounded2) > 0.0005;
+  return stkGetMoneyFormatter(norm.code, hasExtraPrecision ? 4 : 2).format(norm.value);
 }
 
 export function formatSignedPercent(value: number | null | undefined, digits = 2): string {
@@ -97,7 +109,19 @@ export function formatCompactNumber(value: number | null | undefined): string {
 
 export function stkFormatCompactMoney(value: number | null | undefined, currency = 'USD'): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-  const sym = currency === 'GBP' ? '£' : currency === 'EUR' ? '€' : '$';
+  const code = currency === 'GBp' || currency === 'GBX' ? 'GBP' : (currency || 'USD').toUpperCase();
+  const sym =
+    code === 'GBP'
+      ? '£'
+      : code === 'EUR'
+      ? '€'
+      : code === 'JPY' || code === 'CNY'
+      ? '¥'
+      : code === 'CHF'
+      ? 'CHF '
+      : code === 'HKD'
+      ? 'HK$'
+      : '$';
   const abs = Math.abs(value);
   const sign = value < 0 ? '−' : '';
   if (abs >= 1e12) return `${sign}${sym}${(abs / 1e12).toFixed(2)}T`;
@@ -133,7 +157,8 @@ export function formatTimeShort(epochMs: number): string {
 export function parseNumericInput(raw: string): number {
   const cleaned = raw
     .replace(/−/g, '-')
-    .replace(/(?:CA|US|AU|NZ)?[$£€,\s]/gi, '');
+    .replace(/(?:CAD|USD|GBP|EUR|AUD|NZD|CHF|HKD|JPY)/gi, '')
+    .replace(/(?:CA|US|AU|NZ|HK)?[$£€¥%,\s]/gi, '');
   if (!cleaned) return NaN;
   const num = Number(cleaned);
   return Number.isFinite(num) ? num : NaN;

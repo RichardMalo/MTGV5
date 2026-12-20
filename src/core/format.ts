@@ -90,9 +90,20 @@ export const mtgFormatDuration = (totalMonths: number): string => {
 export const mtgIsoDate = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+/** Normalizes French-Canadian / European decimal-comma currency strings (e.g. "500 000,50 $") to dot decimals. */
+const normalizeDecimalComma = (raw: string): string => {
+  const trimmed = raw.trim();
+  if (!trimmed.includes('.') && /,\d{1,2}(?:\s*[$£€]|$)/.test(trimmed)) {
+    const lastComma = trimmed.lastIndexOf(',');
+    return `${trimmed.slice(0, lastComma)}.${trimmed.slice(lastComma + 1)}`;
+  }
+  return raw;
+};
+
 /** Parses a possibly comma- or currency-formatted numeric string into a finite number (or NaN). */
 export const mtgParseCurrencyInput = (raw: string): number => {
-  const cleaned = raw.replace(/[^0-9.-]/g, '');
+  const normalized = normalizeDecimalComma(raw);
+  const cleaned = normalized.replace(/[^0-9.-]/g, '');
   if (!cleaned || cleaned === '-' || cleaned === '.' || cleaned === '-.') return NaN;
   const n = parseFloat(cleaned);
   return Number.isFinite(n) ? n : NaN;
@@ -118,13 +129,14 @@ export const mtgFormatLiveCurrencyInput = (
   caretPos: number,
   maxDecimals = 2
 ): { value: string; caret: number } => {
-  const clampedCaret = Math.max(0, Math.min(raw.length, caretPos));
+  const source = normalizeDecimalComma(raw);
+  const clampedCaret = Math.max(0, Math.min(source.length, caretPos));
   // Count significant characters (digits and first decimal point) before the caret
   let sigBeforeCaret = 0;
   let seenDotBefore = false;
   let decBeforeCaret = 0;
   for (let i = 0; i < clampedCaret; i++) {
-    const ch = raw[i]!;
+    const ch = source[i]!;
     if (ch >= '0' && ch <= '9') {
       if (!seenDotBefore) {
         sigBeforeCaret++;
@@ -142,8 +154,8 @@ export const mtgFormatLiveCurrencyInput = (
   let intDigits = '';
   let decDigits = '';
   let hasDot = false;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i]!;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]!;
     if (ch >= '0' && ch <= '9') {
       if (hasDot) {
         if (decDigits.length < maxDecimals) decDigits += ch;
@@ -353,7 +365,9 @@ export const mtgBuildExecutiveSummary = (
         ? ` | CMHC: ${money(a.insurance.premium)}`
         : a.insurance.kind === 'lmi'
           ? ` | LMI: ${money(a.insurance.premium)}`
-          : '';
+          : a.insurance.kind === 'pmi' && a.insurance.pmiMonthly > 0
+            ? ` | PMI: ${money(a.insurance.pmiMonthly)}/mo`
+            : '';
     lines.push(
       `Home Price: ${money(inp.homePrice)} | ${downHeading}: ${money(inp.downPayment)} (${downPct}%, ${ltv}% ${region.ltvLabel})${insuranceTag}`
     );
@@ -384,6 +398,12 @@ export const mtgBuildExecutiveSummary = (
     if (a.monthsSaved > 0) parts.push(`${mtgFormatDuration(a.monthsSaved)} sooner`);
     const earStr = inp.annualRate > 0 ? ` · ${a.effectiveAnnualRate.toFixed(2)}% guaranteed tax-free return` : '';
     lines.push(`Prepayment Impact: ${parts.join(', ')}${earStr}`);
+  }
+
+  if (a.paymentIncrease > 0) {
+    lines.push(
+      `Payment Increase Privilege: +${money(a.paymentIncrease, true)}/pmt (Base: ${money(a.basePayment, true)})`
+    );
   }
 
   if (inp.extraMonthly > 0) {

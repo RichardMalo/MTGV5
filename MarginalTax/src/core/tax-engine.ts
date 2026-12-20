@@ -327,23 +327,19 @@ export const computeMarginalRatesAt = (
   // Dividend marginal rates: exact T1 + Form 428 rules.
   // Non-refundable DTC offsets tax owed when tax payable > 0 (and cannot reduce tax below $0).
   // In Ontario (Form ON428), surtax multiplies provincial bracket tax before subtracting ON DTC.
-  const fedHasTax = inc > fedZeroThreshold;
-  const provHasTax = inc > provZeroThreshold;
-
-  const fedEligDiv = fedHasTax
-    ? fedCfg.eligibleDivGrossUp * (fedRawRate - fedCfg.eligibleDivCredit) * (1 - provCfg.federalAbatementRate)
-    : 0;
-  const provEligDiv = provHasTax
-    ? fedCfg.eligibleDivGrossUp * (provincial - provCfg.eligibleDivCredit)
-    : 0;
+  // Positive net dividend tax starts at exact BPA (>=), while negative non-refundable credit offsets require existing tax (>).
+  const fedEligRaw =
+    fedCfg.eligibleDivGrossUp * (fedRawRate - fedCfg.eligibleDivCredit) * (1 - provCfg.federalAbatementRate);
+  const provEligRaw = fedCfg.eligibleDivGrossUp * (provincial - provCfg.eligibleDivCredit);
+  const fedEligDiv = (fedEligRaw >= 0 ? inc >= fedZeroThreshold : inc > fedZeroThreshold) ? fedEligRaw : 0;
+  const provEligDiv = (provEligRaw >= 0 ? inc >= provZeroThreshold : inc > provZeroThreshold) ? provEligRaw : 0;
   const eligibleDividends = fedEligDiv + provEligDiv;
 
-  const fedNonEligDiv = fedHasTax
-    ? fedCfg.nonEligibleDivGrossUp * (fedRawRate - fedCfg.nonEligibleDivCredit) * (1 - provCfg.federalAbatementRate)
-    : 0;
-  const provNonEligDiv = provHasTax
-    ? fedCfg.nonEligibleDivGrossUp * (provincial - provCfg.nonEligibleDivCredit)
-    : 0;
+  const fedNonEligRaw =
+    fedCfg.nonEligibleDivGrossUp * (fedRawRate - fedCfg.nonEligibleDivCredit) * (1 - provCfg.federalAbatementRate);
+  const provNonEligRaw = fedCfg.nonEligibleDivGrossUp * (provincial - provCfg.nonEligibleDivCredit);
+  const fedNonEligDiv = (fedNonEligRaw >= 0 ? inc >= fedZeroThreshold : inc > fedZeroThreshold) ? fedNonEligRaw : 0;
+  const provNonEligDiv = (provNonEligRaw >= 0 ? inc >= provZeroThreshold : inc > provZeroThreshold) ? provNonEligRaw : 0;
   const nonEligibleDividends = fedNonEligDiv + provNonEligDiv;
 
   return {
@@ -571,16 +567,16 @@ export const buildIncomeCurveSeries = (
   year: TaxYear,
   maxIncome: number,
   steps = 50,
-  options?: { includeOhp?: boolean; includeEmploymentAmount?: boolean }
+  options?: { rrspContribution?: number; includeOhp?: boolean; includeEmploymentAmount?: boolean }
 ): IncomeCurvePoint[] => {
-  const safeMax = Math.max(10_000, maxIncome);
+  const safeMax = Math.max(10_000, Math.min(TAX_MAX_INCOME, maxIncome));
   const safeSteps = Math.max(10, Math.round(steps));
   const points: IncomeCurvePoint[] = [];
 
   for (let i = 0; i <= safeSteps; i++) {
     const inc = Math.round((safeMax * i) / safeSteps);
     const r = calculateProvinceTax(province, year, inc, {
-      rrspContribution: 0,
+      rrspContribution: options?.rrspContribution ?? 0,
       includeOhp: options?.includeOhp,
       includeEmploymentAmount: options?.includeEmploymentAmount
     });
@@ -655,7 +651,7 @@ const buildTaxNotes = (
     if (selected.provincialSurtax >= 1) {
       notes.push({
         tone: 'warn',
-        text: `Ontario Surtax active: adds ${fmtMoney(selected.provincialSurtax)} (20% / 56% tiers on basic Ontario tax), raising your effective provincial marginal rate to ${fmtPct(selected.marginal.provincial)}.`
+        text: `Ontario Surtax active: adds ${fmtMoney(selected.provincialSurtax)} (20% + 36% tiers / 56% combined on basic Ontario tax), raising your effective provincial marginal rate to ${fmtPct(selected.marginal.provincial)}.`
       });
     }
     if (!inputs.includeOhp && selected.potentialOhp > 0) {
@@ -681,10 +677,19 @@ const buildTaxNotes = (
 
   // 5. Federal / Yukon / Manitoba BPA clawback band note
   const fedBpaRule = TAX_FEDERAL_CONFIG[inputs.year].bpa;
+  const provCfg = TAX_PROVINCE_CONFIG[inputs.year][inputs.province];
   if (selected.taxableIncome > fedBpaRule.phaseoutStart && selected.taxableIncome < fedBpaRule.phaseoutEnd) {
+    const fedClawback = computeBpaClawbackMarginalRate(selected.taxableIncome, fedBpaRule) * (1 - provCfg.federalAbatementRate);
     notes.push({
       tone: 'info',
-      text: `Federal enhanced BPA phase-out zone (${fmtMoney(fedBpaRule.phaseoutStart)}–${fmtMoney(fedBpaRule.phaseoutEnd)}): gradual BPA clawback adds ~0.29% to your effective federal marginal rate (29.29%).`
+      text: `Federal enhanced BPA phase-out zone (${fmtMoney(fedBpaRule.phaseoutStart)}–${fmtMoney(fedBpaRule.phaseoutEnd)}): gradual BPA clawback adds ~${fmtPct(fedClawback)} to your effective federal marginal rate (${fmtPct(selected.marginal.federal)}).`
+    });
+  }
+  if (inputs.province === 'YT' && selected.taxableIncome > provCfg.bpa.phaseoutStart && selected.taxableIncome < provCfg.bpa.phaseoutEnd) {
+    const ytClawback = computeBpaClawbackMarginalRate(selected.taxableIncome, provCfg.bpa);
+    notes.push({
+      tone: 'info',
+      text: `Yukon enhanced BPA phase-out zone (${fmtMoney(provCfg.bpa.phaseoutStart)}–${fmtMoney(provCfg.bpa.phaseoutEnd)}): reducing the territorial BPA adds ~${fmtPct(ytClawback)} to Yukon's effective marginal rate (${fmtPct(selected.marginal.provincial)}).`
     });
   }
   if (inputs.province === 'MB' && selected.taxableIncome > 200_000 && selected.taxableIncome < 400_000) {
@@ -745,6 +750,7 @@ export const analyzeTax = (rawInputs: Partial<TaxInputs>): TaxAnalysis => {
     overviewMaxIncome,
     50,
     {
+      rrspContribution: inputs.rrspContribution,
       includeOhp: inputs.includeOhp,
       includeEmploymentAmount: inputs.includeEmploymentAmount
     }
@@ -799,10 +805,10 @@ export const taxParseUrlInputs = (search: string): Partial<TaxInputs> | null => 
   if (year === '2026' || year === '2027') {
     out.year = Number(year) as TaxYear;
   }
-  if (income !== null && Number.isFinite(Number(income))) {
+  if (income !== null && income.trim() !== '' && Number.isFinite(Number(income))) {
     out.income = Number(income);
   }
-  if (rrsp !== null && Number.isFinite(Number(rrsp))) {
+  if (rrsp !== null && rrsp.trim() !== '' && Number.isFinite(Number(rrsp))) {
     out.rrspContribution = Number(rrsp);
   }
   if (ohp === '1' || ohp === 'true') out.includeOhp = true;

@@ -257,16 +257,10 @@ export function resolveGrahamGrowthRate(input: GrahamInput): ResolvedGrowth {
   }
 
   // 2a. Analyst Next-FY Forward EPS Growth (Yahoo v7: epsForward vs epsCurrentYear)
+  // Also handle declining/loss-turning estimates (epsFwd <= 0) instead of falling through to positive sector baselines.
   const epsFwd = detail?.epsForward ?? quote?.epsForward ?? null;
   const epsCurYr = quote?.epsCurrentYear ?? null;
-  if (
-    epsFwd !== null &&
-    epsCurYr !== null &&
-    Number.isFinite(epsFwd) &&
-    Number.isFinite(epsCurYr) &&
-    epsCurYr > 0 &&
-    epsFwd > 0
-  ) {
+  if (epsFwd !== null && epsCurYr !== null && Number.isFinite(epsFwd) && Number.isFinite(epsCurYr) && epsCurYr > 0) {
     const fwdPct = ((epsFwd - epsCurYr) / epsCurYr) * 100;
     return clampAutoGrowth(fwdPct, 'forward-eps', 'Forward EPS Est.');
   }
@@ -277,6 +271,13 @@ export function resolveGrahamGrowthRate(input: GrahamInput): ResolvedGrowth {
   if (tPe !== null && fPe !== null && tPe > 0 && fPe > 0) {
     const peImpliedPct = (tPe / fPe - 1) * 100;
     return clampAutoGrowth(peImpliedPct, 'forward-eps', 'Forward P/E Est.');
+  }
+
+  // 2c. Direct Forward EPS vs TTM EPS (used on static Tier 2 TradingView feeds when epsCurrentYear is unavailable)
+  const epsTtm = detail?.epsTTM ?? quote?.epsTTM ?? null;
+  if (epsFwd !== null && epsTtm !== null && Number.isFinite(epsFwd) && Number.isFinite(epsTtm) && epsTtm > 0) {
+    const ttmFwdPct = ((epsFwd - epsTtm) / epsTtm) * 100;
+    return clampAutoGrowth(ttmFwdPct, 'forward-eps', 'Forward EPS Est.');
   }
 
   // 3. Trailing Revenue Growth (smooth top-line growth from Yahoo v10 / TradingView CORS feed)
@@ -471,8 +472,25 @@ export function evaluateGrahamValuation(input: GrahamInput): GrahamValuation {
       };
 
   const badgeLabel = upsidePct !== null ? formatCompactSignedPct(upsidePct) : '—';
-  const curPrefix = input.currency === 'GBP' ? '£' : input.currency === 'EUR' ? '€' : '$';
-  const cappedNote = growth.growthWasCapped ? ' (capped)' : '';
+  const curCode = input.currency === 'GBp' || input.currency === 'GBX' ? 'GBP' : (input.currency || 'USD').toUpperCase();
+  const curPrefix =
+    curCode === 'GBP'
+      ? '£'
+      : curCode === 'EUR'
+      ? '€'
+      : curCode === 'JPY' || curCode === 'CNY'
+      ? '¥'
+      : curCode === 'CHF'
+      ? 'CHF '
+      : curCode === 'HKD'
+      ? 'HK$'
+      : '$';
+  const cappedNote =
+    growth.growthWasCapped && growth.rawGrowthRate !== null
+      ? ` (${growth.rawGrowthRate < growth.growthRate ? 'floored' : 'capped'} from ${growth.rawGrowthRate < 0 ? '−' : ''}${Math.abs(growth.rawGrowthRate).toFixed(1)}%)`
+      : growth.growthWasCapped
+      ? ' (capped)'
+      : '';
   const tooltip = `Graham's Valuation: ${curPrefix}${intrinsicValue.toFixed(2)} = ${curPrefix}${eps.toFixed(2)} × (8.5 + 2 × ${growth.growthRate.toFixed(1)}%) × 4.4 ÷ ${bondYield.toFixed(2)}% · g: ${growth.growthSourceLabel}${cappedNote} · ${visual.tierText}`;
 
   return {

@@ -161,6 +161,9 @@ export function stkGetActiveThemeLevel(): StkThemeLevel {
 }
 
 export function getChartColors(): StkChartThemeColors {
+  if (typeof window !== 'undefined' && Boolean(window.matchMedia?.('print')?.matches)) {
+    return STK_THEME_PALETTES[1];
+  }
   return STK_THEME_PALETTES[stkGetActiveThemeLevel()];
 }
 

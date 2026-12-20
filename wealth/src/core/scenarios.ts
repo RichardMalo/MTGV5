@@ -357,9 +357,7 @@ export const wlthCostOfWaiting = (a: WealthAnalysis): WlthDelayPoint[] => {
     const delayedInputs: WealthInputs = { ...a.inputs };
     const shiftedStart = wlthAddMonthsClamped(a.plan.startDate, delayYears * 12);
     delayedInputs.startDate = toIsoDate(shiftedStart);
-    if (delayedInputs.mode === 'age') {
-      delayedInputs.startAge = a.inputs.startAge + delayYears;
-    }
+    delayedInputs.startAge = Math.min(95, a.inputs.startAge + delayYears);
 
     const sim = runSimulation(delayedInputs, { skipFeeTwin: true });
     // Deflate to TODAY'S dollars using the full target horizon (not horizonYears - delayYears)
@@ -472,22 +470,30 @@ export const wlthStrategyLeaderboard = (a: WealthAnalysis): WealthStrategy[] => 
       patch: {
         annualReturn: 10.2,
         feeRate: 0.03,
+        ageStepEnabled: false,
+        annualEscalation: 0,
         intervalStepEnabled: true,
         intervalStepYears: intervalPreset.everyYears,
         intervalStepAmount: intervalPreset.amount
       }
     },
-    {
-      id: 'sp500-career',
-      label: 'S&P 500 · Career Ladder (By Age)',
-      detail: `Step deposits up at ages 25, 30, 40 & 50 as income grows`,
-      patch: {
-        annualReturn: 10.2,
-        feeRate: 0.03,
-        ageStepEnabled: true,
-        ageStepMilestones: careerPreset.milestones.map((m) => ({ ...m }))
-      }
-    },
+    ...(inp.mode === 'age' && inp.startAge < 50
+      ? [
+          {
+            id: 'sp500-career',
+            label: 'S&P 500 · Career Ladder (By Age)',
+            detail: `Step deposits up at ages 25, 30, 40 & 50 as income grows`,
+            patch: {
+              annualReturn: 10.2,
+              feeRate: 0.03,
+              intervalStepEnabled: false,
+              annualEscalation: 0,
+              ageStepEnabled: true,
+              ageStepMilestones: careerPreset.milestones.map((m) => ({ ...m }))
+            }
+          }
+        ]
+      : []),
     {
       id: 'sp500-double',
       label:
@@ -498,6 +504,9 @@ export const wlthStrategyLeaderboard = (a: WealthAnalysis): WealthStrategy[] => 
       patch: {
         annualReturn: 10.2,
         feeRate: 0.03,
+        ageStepEnabled: false,
+        intervalStepEnabled: false,
+        annualEscalation: 0,
         contributionAmount: doubledContrib
       }
     }
@@ -615,14 +624,19 @@ export const contributionSweep = (a: WealthAnalysis): ContributionSweep | null =
   const inp = a.inputs;
   const freq = WLTH_FREQUENCIES[inp.frequency];
   const curAmt = inp.contributionAmount;
-  const baseCeiling = Math.max(freq.presets[freq.presets.length - 1]! * 1.5, curAmt * 2.2, freq.sliderStep * 10);
+  const MAX_CONTRIB_CAP = 10_000_000;
+  const baseCeiling = Math.min(
+    MAX_CONTRIB_CAP,
+    Math.max(freq.presets[freq.presets.length - 1]! * 1.5, curAmt * 2.2, freq.sliderStep * 10)
+  );
   const step = niceRoundStep(baseCeiling, 8);
 
   const amounts = new Set<number>([0]);
   for (let i = 1; i <= 9; i++) {
-    amounts.add(wlthRound2(i * step));
+    const candidate = wlthRound2(i * step);
+    if (candidate <= MAX_CONTRIB_CAP) amounts.add(candidate);
   }
-  amounts.add(wlthRound2(curAmt));
+  amounts.add(wlthRound2(Math.min(MAX_CONTRIB_CAP, curAmt)));
 
   const sorted = Array.from(amounts).sort((x, y) => x - y);
   // If Age Step-Ups override the base contribution for the entire horizon, sweep flat contributions
@@ -984,13 +998,20 @@ export const comparePlans = (current: WealthAnalysis, pinned: WealthAnalysis): P
   const curInc = real ? current.plan.realMonthlySafeWithdrawal : current.plan.monthlySafeWithdrawal;
   const pinInc = real ? pinned.plan.realMonthlySafeWithdrawal : pinned.plan.monthlySafeWithdrawal;
 
+  const curLast = current.plan.rows[current.plan.rows.length - 1];
+  const pinLast = pinned.plan.rows[pinned.plan.rows.length - 1];
+  const curInvested = real && curLast ? curLast.realCumulativeContributed : current.plan.totalInvested;
+  const pinInvested = real && pinLast ? pinLast.realCumulativeContributed : pinned.plan.totalInvested;
+  const curMult = curInvested > 0 ? curEnd / curInvested : 0;
+  const pinMult = pinInvested > 0 ? pinEnd / pinInvested : 0;
+
   return {
     sameCurrency,
     endingDelta: sameCurrency ? curEnd - pinEnd : 0,
     realEndingDelta: sameCurrency ? current.plan.realEndingBalance - pinned.plan.realEndingBalance : 0,
-    investedDelta: sameCurrency ? current.plan.totalInvested - pinned.plan.totalInvested : 0,
+    investedDelta: sameCurrency ? curInvested - pinInvested : 0,
     growthDelta: sameCurrency ? curGrowth - pinGrowth : 0,
     monthlyIncomeDelta: sameCurrency ? curInc - pinInc : 0,
-    multiplierDelta: current.plan.growthMultiplier - pinned.plan.growthMultiplier
+    multiplierDelta: curMult - pinMult
   };
 };

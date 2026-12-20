@@ -265,4 +265,27 @@ describe("Benjamin Graham's Revised Valuation Formula (V = EPS × (8.5 + 2g) × 
     const badgeNa = evaluatePortfolioGrahamBadge(0, 0, 0, 5.99, true);
     expect(badgeNa.tierText).toBe('N/A');
   });
+
+  it('floors declining forward EPS estimates (epsForward <= 0) to 0% instead of falling back to sector baseline and uses epsForward vs epsTTM on static feeds', () => {
+    const declining = evaluateGrahamValuation({
+      price: 100,
+      sector: 'Information Technology',
+      quote: makeBaseQuote({ price: 100, epsTTM: 5, epsCurrentYear: 5, epsForward: -2, trailingPE: 20, forwardPE: null }),
+      aaaBondYield: 4.4
+    });
+    expect(declining.growthSource).toBe('forward-eps');
+    expect(declining.growthRate).toBe(0);
+    expect(declining.growthWasCapped).toBe(true);
+    expect(declining.tooltip).toContain('floored from');
+
+    // Tier 2 static feed: epsCurrentYear is null, forwardPE is null, but epsForward & epsTTM exist
+    const staticFeed = evaluateGrahamValuation({
+      price: 100,
+      sector: 'Utilities',
+      quote: makeBaseQuote({ price: 100, epsTTM: 5, epsCurrentYear: null, epsForward: 5.75, trailingPE: 20, forwardPE: null }),
+      aaaBondYield: 4.4
+    });
+    expect(staticFeed.growthSource).toBe('forward-eps');
+    expect(staticFeed.growthRate).toBeCloseTo(15, 1);
+  });
 });

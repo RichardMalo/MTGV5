@@ -289,15 +289,20 @@ export class WealthChartsManager {
     const b = (s: string) => `<strong>${s}</strong>`;
     if (id === 'growth') {
       const endBal = activeBalance(a.plan, real);
+      const lastRow = a.plan.rows[a.plan.rows.length - 1];
+      const investedDisplay = real && lastRow ? lastRow.realCumulativeContributed : a.plan.totalInvested;
+      const growthDisplay = real ? a.plan.realTotalGrowth : a.plan.totalGrowth;
+      const growthShareDisplay = endBal > 0 ? Math.max(0, Math.round((growthDisplay / endBal) * 100)) : 0;
+      const multDisplay = investedDisplay > 0 ? endBal / investedDisplay : 0;
       const lens = real ? " in today's dollars" : '';
       const targetStr =
         a.inputs.mode === 'age'
           ? `age ${Math.round(a.inputs.endAge)}`
           : wlthFormatMonthYear(a.plan.endDate, cur);
-      return `Your ${b(wlthFormatMoney(a.plan.totalInvested, cur))} invested grows to ${b(
+      return `Your ${b(wlthFormatMoney(investedDisplay, cur))} invested grows to ${b(
         wlthFormatMoney(endBal, cur)
-      )}${lens} by ${b(targetStr)} — ${b(`${Math.max(0, Math.round(a.plan.growthSharePct))}%`)} pure compounding (${b(
-        formatMultiplier(a.plan.growthMultiplier)
+      )}${lens} by ${b(targetStr)} — ${b(`${growthShareDisplay}%`)} pure compounding (${b(
+        formatMultiplier(multDisplay)
       )}).`;
     }
     if (id === 'annual') {
@@ -305,9 +310,9 @@ export class WealthChartsManager {
       if (!last) return '';
       const first = a.plan.years[0]!;
       return `In Year 1 your portfolio earns ${b(
-        `+${wlthFormatMoney(first.growth, cur)}`
+        wlthFormatSignedMoney(first.growth, cur)
       )}; by Year ${last.year} (${last.calendarYear}) annual compounding generates ${b(
-        `+${wlthFormatMoney(last.growth, cur)}`
+        wlthFormatSignedMoney(last.growth, cur)
       )} in a single year.`;
     }
     const nom = wlthFormatMoney(a.plan.endingBalance, cur);
@@ -393,11 +398,12 @@ export class WealthChartsManager {
       })
     ];
 
+    const pinSameCur = pinned && pinned.inputs.currency === cur && pinned.plan.years.length > 0;
     let peakVal = Math.max(
       1,
       ...series.map((s) => Math.max(s.total, s.invested, showSecondary ? s.secondary : 0))
     );
-    if (pinned && pinned.plan.years.length > 0) {
+    if (pinSameCur) {
       const pinPeak = activeBalance(pinned.plan, real);
       peakVal = Math.max(peakVal, pinPeak);
     }
@@ -514,8 +520,8 @@ export class WealthChartsManager {
       );
     }
 
-    // 5. Pinned Plan A Ghost Curve
-    if (pinned && pinned.plan.years.length > 0) {
+    // 5. Pinned Plan A Ghost Curve (only when currencies match)
+    if (pinSameCur) {
       const pinPts: Array<[number, number]> = [
         [getX(0), getY(pinned.plan.startingSum)],
         ...pinned.plan.years.map(
@@ -573,7 +579,7 @@ export class WealthChartsManager {
         drawDot(ctx, hx, getY(pt.secondary), colors.baselineColor, colors.cardBg, 3.8);
       }
 
-      if (pinned && pinned.plan.rows.length > 0) {
+      if (pinSameCur && pinned.plan.rows.length > 0) {
         const pinVal = balanceAtYears(pinned.plan, pt.elapsed, real);
         drawDot(ctx, hx, getY(pinVal), colors.pinnedColor, colors.cardBg, 4.3);
       }
@@ -583,11 +589,12 @@ export class WealthChartsManager {
       if (this.hoverGrowthMilestone) {
         const hit = this.growthMilestoneHits.find((h) => h.milestone.key === this.hoverGrowthMilestone!.key);
         if (hit) {
+          const pillY = hit.y - 13 < dims.padding.top + 20 ? hit.y + 30 : hit.y - 13;
           wlthDrawPill(
             ctx,
             `${hit.milestone.icon} ${hit.milestone.title}`,
             hit.x,
-            Math.max(dims.padding.top + 20, hit.y - 13),
+            pillY,
             hit.color,
             colors.isDark ? '#090b10' : '#ffffff',
             dims
@@ -720,10 +727,17 @@ export class WealthChartsManager {
 
     const startAmt = Math.max(0, a.plan.startingSum);
     const contribAmt = Math.max(0, a.plan.totalContributions);
+    const totalInvestedAmt = startAmt + contribAmt;
+    const isNetLoss = a.plan.totalGrowth < 0;
+    const lossAmt = isNetLoss ? Math.min(totalInvestedAmt, Math.abs(a.plan.totalGrowth)) : 0;
+    const endBalSafe = Math.max(0, a.plan.endingBalance);
+    // When negative returns erode capital, scale solid Start + Contrib slices proportionally to endingBalance
+    const solidScale = isNetLoss && totalInvestedAmt > 0 ? endBalSafe / totalInvestedAmt : 1;
+    const startDrawAmt = startAmt * solidScale;
+    const contribDrawAmt = contribAmt * solidScale;
     const growthAmt = Math.max(0, a.plan.totalGrowth);
     const feeAmt = Math.max(0, a.plan.totalFeeDrag);
-    const stackedNomTotal = startAmt + contribAmt + growthAmt;
-    const grossPotential = Math.max(a.plan.endingBalance, stackedNomTotal) + feeAmt;
+    const grossPotential = Math.max(endBalSafe, totalInvestedAmt) + feeAmt;
     const realEnd = Math.max(0, a.plan.realEndingBalance);
 
     const maxVal = Math.max(1, grossPotential, realEnd);
@@ -777,26 +791,29 @@ export class WealthChartsManager {
       ctx.restore();
     };
 
-    drawNomSeg(startAmt, colors.principalColor, colors.principalHover, 'start', contribAmt <= 0 && growthAmt <= 0);
-    drawNomSeg(contribAmt, colors.contribColor, colors.contribHover, 'contrib', growthAmt <= 0);
+    drawNomSeg(startDrawAmt, colors.principalColor, colors.principalHover, 'start', contribDrawAmt <= 0 && growthAmt <= 0);
+    drawNomSeg(contribDrawAmt, colors.contribColor, colors.contribHover, 'contrib', growthAmt <= 0);
     drawNomSeg(growthAmt, colors.growthColor, colors.growthHover, 'growth', true);
 
-    // Optional Fee Drag Ghost Cap above Nominal Bar
-    if (feeAmt >= 1) {
-      const feeH = Math.max(3, (feeAmt / maxY) * dims.plotHeight);
-      const feeTop = curY - feeH;
+    const solidNomTopY = curY;
+
+    // Dashed Market Loss cap when negative returns erode invested capital, or Fee Drag Ghost Cap
+    const ghostCapAmt = isNetLoss ? lossAmt : feeAmt >= 1 ? feeAmt : 0;
+    if (ghostCapAmt >= 1) {
+      const capH = Math.max(3, (ghostCapAmt / maxY) * dims.plotHeight);
+      const capTop = curY - capH;
       const isHovFee = this.hoverBreakdownSeg === 'fee';
       ctx.save();
       ctx.fillStyle = colors.lossSoft;
       ctx.beginPath();
-      ctx.roundRect(nomX, feeTop, barW, feeH, [5, 5, 0, 0]);
+      ctx.roundRect(nomX, capTop, barW, capH, [5, 5, 0, 0]);
       ctx.fill();
       ctx.strokeStyle = colors.lossColor;
       ctx.lineWidth = isHovFee ? 1.8 : 1.2;
       ctx.setLineDash([3, 3]);
       ctx.stroke();
       ctx.restore();
-      curY = feeTop;
+      curY = capTop;
     }
 
     // Nominal top total label & X-axis title
@@ -804,7 +821,8 @@ export class WealthChartsManager {
     ctx.textAlign = 'center';
     ctx.font = wlthFont(12, 700);
     ctx.fillStyle = colors.textColor;
-    ctx.fillText(wlthFormatCompactMoney(a.plan.endingBalance, cur), nomCenterX, Math.max(dims.padding.top + 10, curY - 7));
+    const labelY = Math.max(dims.padding.top + 10, (ghostCapAmt >= 1 ? curY : solidNomTopY) - 7);
+    ctx.fillText(wlthFormatCompactMoney(a.plan.endingBalance, cur), nomCenterX, labelY);
     ctx.font = wlthFont(11.5, 600);
     ctx.fillText('Nominal Wealth', nomCenterX, floor + 22);
     ctx.restore();
@@ -975,7 +993,13 @@ export class WealthChartsManager {
     this.isResizeSnapping = true;
     clearTimeout(this.scrollDebounceTimer);
     clearTimeout(this.programmaticScrollTimer);
-    this.viewport.scrollTo({ left: targetLeft, behavior: 'instant' as ScrollBehavior });
+    // Avoid scrollTo({ behavior: 'instant' }) which throws TypeError in Safari 14–15.3 / Chrome < 111
+    const prevBehavior = this.viewport.style.scrollBehavior;
+    this.viewport.style.scrollBehavior = 'auto';
+    this.viewport.scrollLeft = targetLeft;
+    requestAnimationFrame(() => {
+      if (this.viewport) this.viewport.style.scrollBehavior = prevBehavior;
+    });
     this.programmaticScrollTimer = setTimeout(() => {
       this.isProgrammaticScrolling = false;
       this.isResizeSnapping = false;
@@ -985,6 +1009,7 @@ export class WealthChartsManager {
   public toggleExpand() {
     this.isExpanded = !this.isExpanded;
     this.card.classList.toggle('expanded', this.isExpanded);
+    this.card.closest('.results')?.classList.toggle('has-expanded-chart', this.isExpanded);
     this.expandBtn.classList.toggle('is-expanded', this.isExpanded);
     const labelEl = this.expandBtn.querySelector<HTMLElement>('.chart-expand-label');
     if (labelEl) {
@@ -1188,7 +1213,13 @@ export class WealthChartsManager {
         this.drawSlide(this.slides[this.activeIndex]);
       }
     };
-    this.darkSchemeMql?.addEventListener('change', this.onColorSchemeChange);
+    if (this.darkSchemeMql) {
+      if (typeof this.darkSchemeMql.addEventListener === 'function') {
+        this.darkSchemeMql.addEventListener('change', this.onColorSchemeChange);
+      } else if (typeof (this.darkSchemeMql as MediaQueryList & { addListener?: (fn: () => void) => void }).addListener === 'function') {
+        (this.darkSchemeMql as MediaQueryList & { addListener: (fn: () => void) => void }).addListener(this.onColorSchemeChange);
+      }
+    }
 
     this.onWindowScroll = () => this.hideTooltip(true);
     window.addEventListener('scroll', this.onWindowScroll, { passive: true });
@@ -1483,10 +1514,10 @@ export class WealthChartsManager {
         clientY,
         `
           <div class="tip-header">${header}</div>
-          <div class="tip-row good"><span><i class="swatch growth"></i>Investment growth:</span> <strong>+${wlthFormatMoney(yr.growth, cur)}</strong></div>
+          <div class="tip-row ${yr.growth < 0 ? 'interest' : 'good'}"><span><i class="swatch growth"></i>Investment ${yr.growth < 0 ? 'loss' : 'growth'}:</span> <strong>${wlthFormatSignedMoney(yr.growth, cur)}</strong></div>
           <div class="tip-row plan"><span><i class="swatch contrib"></i>Your contributions:</span> <strong>${wlthFormatMoney(yr.contributed, cur)}</strong></div>
           <div class="tip-divider"></div>
-          <div class="tip-row total"><span>Total wealth added:</span> <strong>+${wlthFormatMoney(totalAdded, cur)}</strong></div>
+          <div class="tip-row total"><span>Total wealth ${totalAdded < 0 ? 'change' : 'added'}:</span> <strong>${wlthFormatSignedMoney(totalAdded, cur)}</strong></div>
           <div class="tip-row muted"><span>Year-end balance:</span> <strong>${wlthFormatMoney(yr.endBalance, cur)}</strong></div>
         `
       );
@@ -1501,6 +1532,15 @@ export class WealthChartsManager {
       }
     });
 
+    this.canvasAnnual.addEventListener(
+      'touchstart',
+      (e) => {
+        clearTimeout(this.touchHideTimer);
+        this.isTouchScrubbing = true;
+        if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
+      },
+      { passive: true }
+    );
     this.canvasAnnual.addEventListener(
       'touchmove',
       (e) => {
@@ -1613,6 +1653,32 @@ export class WealthChartsManager {
         this.drawBreakdownChart();
       }
     });
+    this.canvasBreakdown.addEventListener(
+      'touchstart',
+      (e) => {
+        clearTimeout(this.touchHideTimer);
+        this.isTouchScrubbing = true;
+        if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
+      },
+      { passive: true }
+    );
+    this.canvasBreakdown.addEventListener(
+      'touchmove',
+      (e) => {
+        clearTimeout(this.touchHideTimer);
+        this.isTouchScrubbing = true;
+        if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
+      },
+      { passive: true }
+    );
+    this.canvasBreakdown.addEventListener('touchend', () => {
+      clearTimeout(this.touchHideTimer);
+      this.touchHideTimer = setTimeout(() => {
+        this.hoverBreakdownCol = null;
+        this.hideTooltip();
+        this.drawBreakdownChart();
+      }, 1500);
+    });
 
     const legend = document.getElementById('chart-legend-breakdown');
     legend?.querySelectorAll<HTMLElement>('.legend-item').forEach((item) => {
@@ -1638,7 +1704,11 @@ export class WealthChartsManager {
       this.onWindowScroll = null;
     }
     if (this.darkSchemeMql && this.onColorSchemeChange) {
-      this.darkSchemeMql.removeEventListener('change', this.onColorSchemeChange);
+      if (typeof this.darkSchemeMql.removeEventListener === 'function') {
+        this.darkSchemeMql.removeEventListener('change', this.onColorSchemeChange);
+      } else if (typeof (this.darkSchemeMql as MediaQueryList & { removeListener?: (fn: () => void) => void }).removeListener === 'function') {
+        (this.darkSchemeMql as MediaQueryList & { removeListener: (fn: () => void) => void }).removeListener(this.onColorSchemeChange);
+      }
       this.onColorSchemeChange = null;
       this.darkSchemeMql = null;
     }

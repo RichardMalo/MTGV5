@@ -38,6 +38,21 @@ export const wlthFormatCompactMoney = (val: number, currency: CurrencyCode = 'US
   if (abs < 0.5) return `${sym}0`;
   const sign = val < 0 ? '−' : '';
 
+  if (abs >= 999_500_000_000) {
+    if (abs >= 1e15) return `${sign}${sym}${abs.toExponential(1)}`;
+    const t = Math.round((abs / 1_000_000_000_000) * 100) / 100;
+    const str =
+      t >= 100
+        ? t.toFixed(0)
+        : t >= 10
+          ? t % 1 === 0
+            ? t.toFixed(0)
+            : t.toFixed(1)
+          : t % 1 === 0
+            ? t.toFixed(0)
+            : t.toFixed(2).replace(/0$/, '');
+    return `${sign}${sym}${str}T`;
+  }
   if (abs >= 999_500_000) {
     const b = Math.round((abs / 1_000_000_000) * 100) / 100;
     const str =
@@ -358,7 +373,7 @@ export const wlthBuildExecutiveSummary = (a: WealthAnalysis, pinned?: WealthAnal
     lines.push(`Compounding Advantage vs. 4% HYSA: +${money(a.advantageOverHysa)}`);
   }
 
-  if (pinned && pinned.hasPlan) {
+  if (pinned && pinned.hasPlan && pinned.inputs.currency === cur) {
     const diffNom = a.plan.endingBalance - pinned.plan.endingBalance;
     const diffReal = a.plan.realEndingBalance - pinned.plan.realEndingBalance;
     lines.push(

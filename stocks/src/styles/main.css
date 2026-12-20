@@ -422,6 +422,7 @@ body {
   margin: 0;
   width: 100%;
   max-width: 100%;
+  overflow-x: hidden;
   overflow-x: clip;
   overscroll-behavior-x: none;
   touch-action: manipulation;
@@ -1606,9 +1607,14 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 
 .share-modal-backdrop {
   position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   z-index: 100;
   background: rgba(9, 11, 16, 0.56);
+  -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
   display: grid;
   place-items: center;
@@ -1617,6 +1623,7 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 
 .share-modal {
   width: min(490px, 100%);
+  max-height: calc(100vh - 32px);
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
   border-radius: var(--stk-radius-lg);
@@ -1815,6 +1822,7 @@ html[data-theme='dark'] .ptab-add-btn:hover,
   font-size: 0.74rem;
   font-weight: 600;
   cursor: pointer;
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   transition: all 0.15s ease;
 }
@@ -3208,15 +3216,21 @@ html[data-theme='dark'] .holding-row.is-expanded .expand-caret,
 
 .chart-loading-overlay {
   position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
+  background: var(--stk-card);
   background: color-mix(in srgb, var(--stk-card) 82%, transparent);
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--stk-muted);
+  -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
 }
 
@@ -5783,5 +5797,62 @@ html[data-layout='wide'] .btn-layout-wide {
   .card {
     box-shadow: none !important;
     border: 1px solid #cccccc !important;
+    break-inside: avoid;
+    margin-bottom: 12pt;
+  }
+
+  .holdings-table-wrap {
+    overflow: visible !important;
+  }
+
+  .holdings-table {
+    font-size: 7.5pt !important;
+  }
+
+  .holdings-table th,
+  .holdings-table td {
+    padding: 4pt 3pt !important;
+  }
+
+  .expand-caret,
+  .sort-arrow {
+    display: none !important;
+  }
+
+  tr.holding-row,
+  .detail-drawer {
+    break-inside: avoid;
+  }
+
+  .pe-bubble,
+  .graham-sub-pill,
+  .alloc-seg,
+  .weight-bar-fill {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+
+.toast-undo-btn {
+  margin-left: 10px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+/* Prevent iOS Safari / iPadOS forced viewport zoom on focused < 16px form inputs */
+@media screen and (max-width: 760px), (hover: none) and (pointer: coarse) {
+  .input-wrap input,
+  .holdings-search-wrap input,
+  .compact-wrap input,
+  .graham-mini-input input,
+  .share-url-row input {
+    font-size: 16px;
   }
 }

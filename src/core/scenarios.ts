@@ -149,8 +149,17 @@ export const extraPaymentSweep = (a: Analysis, steps = 20, nudge = 100): ExtraSw
 
   const region = MTG_REGIONS[a.inputs.country];
   const perYear = a.plan.periodsPerYear;
-  // Room left under the cap once the lump sum (and, where counted, the payment increase) is used.
-  const otherPrepay = cappedPrepaymentPerYear(a.inputs.country, 0, a.inputs.annualLumpSum, a.paymentIncrease, perYear);
+  const scheduledLumps = evaluateScheduledLumpSums(
+    a.inputs.startDate,
+    collectOneTimeLumpSums(a.inputs),
+    a.inputs.frequency,
+    a.inputs.amortizationYears,
+    a.plan.numPayments
+  );
+  // Room left under the cap once yearly lump sums, scheduled one-time lump sums, and payment increases are counted.
+  const otherPrepay =
+    cappedPrepaymentPerYear(a.inputs.country, 0, a.inputs.annualLumpSum, a.paymentIncrease, perYear) +
+    scheduledLumps.peakYearAmount;
   const capExtraMonthly = region.prepaymentCap
     ? Math.max(0, (a.loanAmount * region.prepaymentCap - otherPrepay) / 12)
     : null;
@@ -511,8 +520,8 @@ export const mtgStrategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs
     );
   }
 
-  // Yearly lump sum (~2% of the loan, rounded to 500), respecting the user's lump sum timing preference.
-  const lump = Math.max(1000, Math.round((a.loanAmount * 0.02) / 500) * 500);
+  // Yearly lump sum (~2% of the loan, rounded to 500, capped at loanAmount for tiny loans).
+  const lump = Math.min(a.loanAmount, Math.max(1000, Math.round((a.loanAmount * 0.02) / 500) * 500));
   const lumpTiming = a.inputs.lumpSumTiming;
   const lumpSched = simulateScheduleSummary({
     ...base,
@@ -665,6 +674,8 @@ export interface TippingPoint {
   series: YearSplit[];
   /** Elapsed years when principal first matches interest (null = never). */
   crossYears: number | null;
+  /** Exact interpolated crossing X on the plotted annual-average polylines (for chart marker alignment). */
+  visualCrossYears: number | null;
   crossDate: Date | null;
   /** 1-based loan year when annual principal+extra first matches interest. */
   crossYear: number | null;
@@ -701,6 +712,7 @@ export const tippingPoint = (s: ScheduleResult, startDate: string): TippingPoint
   });
 
   let crossYears: number | null = null;
+  let visualCrossYears: number | null = null;
   let crossYear: number | null = null;
   let crossRowIndex: number | null = null;
   let crossDate: Date | null = null;
@@ -748,9 +760,20 @@ export const tippingPoint = (s: ScheduleResult, startDate: string): TippingPoint
       ? tipRow.date
       : paymentDate(mtgParseDate(startDate), Math.max(1, Math.round((i + 0.5) * 12)), 'monthly');
     crossYears = crossRowIndex <= 1 ? 0 : (crossRowIndex - 1) / perYear;
+    if (sustainedIdx === 0) {
+      visualCrossYears = 0;
+    } else {
+      const prevPt = series[sustainedIdx - 1]!;
+      const curPt = series[sustainedIdx]!;
+      const d0 = prevPt.principal - prevPt.interest;
+      const d1 = curPt.principal - curPt.interest;
+      const denom = d1 - d0;
+      const t = denom > 1e-9 ? Math.max(0, Math.min(1, -d0 / denom)) : 1;
+      visualCrossYears = prevPt.x + t * (curPt.x - prevPt.x);
+    }
   }
 
-  const res = { series, crossYears, crossDate, crossYear, crossRowIndex };
+  const res = { series, crossYears, visualCrossYears, crossDate, crossYear, crossRowIndex };
   byDate.set(startDate, res);
   return res;
 };

@@ -171,8 +171,9 @@ export const taxBuildCsvFilename = (a: TaxAnalysis): string => {
 };
 
 export const taxBuildComparisonCsv = (a: TaxAnalysis): string => {
+  const titleLine = `Canada ${a.inputs.year} Personal Tax Comparison — Gross Income: ${taxFormatMoney(a.inputs.income)}${a.inputs.rrspContribution > 0 ? ` (RRSP Deduction: ${taxFormatMoney(a.inputs.rrspContribution)})` : ''}`;
   const lines = [
-    `Canada ${a.inputs.year} Personal Tax Comparison — Gross Income: ${taxFormatMoney(a.inputs.income)}${a.inputs.rrspContribution > 0 ? ` (RRSP Deduction: ${taxFormatMoney(a.inputs.rrspContribution)})` : ''}`,
+    `"${titleLine.replace(/"/g, '""')}"`,
     'Province,Code,Taxable Income,Federal Tax,Provincial/Territorial Tax,Total Tax Payable,After-Tax Income,Average Tax Rate,Marginal Tax Rate,Marginal Capital Gains,Marginal Eligible Dividends,Marginal Ineligible Dividends'
   ];
 

@@ -994,6 +994,7 @@ body {
 .theme-dot {
   position: relative;
   z-index: 1;
+  -webkit-appearance: none;
   appearance: none;
   background: transparent;
   border: none;
@@ -1394,7 +1395,7 @@ html[data-theme='dark'] .input-bubble,
 }
 
 @media (max-width: 520px) {
-  .row-2:not(:has(.pct)) {
+  .row-2:not(.row-2-keep-inline) {
     flex-direction: column;
     align-items: stretch;
     gap: 12px;
@@ -2540,6 +2541,21 @@ html[data-theme='dark'] .chart-expand-btn:hover,
   }
 }
 
+@supports not (container-type: inline-size) {
+  @media (max-width: 1050px) {
+    .chart-tabs {
+      overflow-x: auto;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+    .chart-tab-btn {
+      flex: 0 0 auto;
+      padding: 6px 10px;
+      font-size: 0.75rem;
+    }
+  }
+}
+
 @media (max-width: 640px) {
   .chart-header {
     row-gap: 8px;
@@ -3293,6 +3309,7 @@ html[data-theme='dark'] .chart-expand-btn:hover,
 }
 
 .milestone-foot-btn {
+  -webkit-appearance: none;
   appearance: none;
   background: transparent;
   border: none;
@@ -3743,12 +3760,14 @@ table {
   max-width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
+  font-size: 0.78rem;
   font-size: clamp(0.72rem, 2.2cqi, 0.82rem);
   font-variant-numeric: tabular-nums lining-nums;
   line-height: 1.2;
 }
 
 table[data-view="monthly"] {
+  font-size: 0.72rem;
   font-size: clamp(0.66rem, 1.95cqi, 0.78rem);
 }
 
@@ -3773,6 +3792,7 @@ thead th {
   background: var(--mtg-card);
   color: var(--mtg-muted);
   font-weight: 600;
+  font-size: 0.7rem;
   font-size: clamp(0.64rem, 1.8cqi, 0.74rem);
   letter-spacing: 0.02em;
   text-transform: uppercase;
@@ -7225,6 +7245,7 @@ html[data-layout='wide'] .btn-layout-wide {
 /* Prevent iOS / iPadOS Safari auto-zoom on coarse-pointer touch devices (portrait & landscape) */
 @media (pointer: coarse) {
   input:not(.hero-payment-input),
+  .input-wrap.is-readonly input,
   select,
   textarea,
   .goal-date-pair select,
@@ -7236,7 +7257,37 @@ html[data-layout='wide'] .btn-layout-wide {
     height: 36px;
     min-height: 36px;
     max-height: 36px;
-    width: 96px;
+    width: 106px;
+  }
+  .input-wrap.pct {
+    width: 104px;
+  }
+  .slider-wrap {
+    min-height: 34px;
+  }
+  .stepper-btn {
+    min-width: 34px;
+    min-height: 32px;
+  }
+}
+
+/* iOS Safari date input alignment */
+input[type='date']::-webkit-date-and-time-value {
+  text-align: left;
+}
+
+/* Safari 14–15.3 keyboard focus ring fallback where :focus-visible is unsupported */
+@supports not selector(:focus-visible) {
+  button:focus,
+  a:focus,
+  summary:focus,
+  .chart-carousel-viewport:focus {
+    outline: 2px solid var(--mtg-primary);
+    outline-offset: 2px;
+  }
+  .input-wrap:focus-within {
+    border-color: var(--mtg-border-focus);
+    box-shadow: var(--mtg-shadow-glow);
   }
 }
 

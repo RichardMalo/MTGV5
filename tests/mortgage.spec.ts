@@ -10,6 +10,7 @@ import {
   equivalentPreTaxRange,
   isLumpSumPeriod,
   mtgParseUrlInputs,
+  mtgRound2,
   paymentDate,
   periodicRate,
   mtgSanitizeInputs,
@@ -1454,5 +1455,49 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     expect(nzPreset.country).toBe('NZ');
     expect(nzPreset.amortizationYears).toBe(30);
     expect(nzPreset.termYears).toBe(2);
+  });
+
+  it('rounds half-up symmetrically, parses fr-CA decimal commas, enforces US HPA PMI midpoint & monthly escrow parity, and validates URL enums', () => {
+    // 1. Symmetric magnitude-scaled rounding
+    expect(mtgRound2(35.855)).toBe(35.86);
+    expect(mtgRound2(-35.855)).toBe(-35.86);
+    expect(mtgRound2(-1.005)).toBe(-1.01);
+
+    // 2. Quebec fr-CA & European decimal-comma currency parsing
+    expect(mtgParseCurrencyInput('500 000,00 $')).toBe(500_000);
+    expect(mtgParseCurrencyInput('500 000,50 $')).toBe(500_000.5);
+    expect(mtgFormatLiveCurrencyInput('500 000,50', 10, 2).value).toBe('500,000.50');
+
+    // 3. US HPA PMI midpoint cap (12 U.S.C. § 4902(c)) on high-rate 30y loan
+    const highRateUs = analyzeMortgage(
+      base({ country: 'US', homePrice: 400_000, downPayment: 20_000, annualRate: 12, amortizationYears: 30, pmiRate: 0.5 })
+    );
+    // Midpoint of 360 months is month 180 -> auto-terminates at or before month 181 (not month 201)
+    expect(highRateUs.insurance.pmiTotal).toBeLessThanOrEqual(181 * highRateUs.insurance.pmiMonthly + 0.01);
+
+    // 4. Monthly vs Bi-Weekly US PMI escrow parity (bi-weekly should not overbill monthly PMI)
+    const usMonthly = analyzeMortgage(
+      base({ country: 'US', homePrice: 500_000, downPayment: 50_000, annualRate: 6, amortizationYears: 30, frequency: 'monthly', pmiRate: 0.5 })
+    );
+    const usBiweekly = analyzeMortgage(
+      base({ country: 'US', homePrice: 500_000, downPayment: 50_000, annualRate: 6, amortizationYears: 30, frequency: 'bi-weekly', pmiRate: 0.5 })
+    );
+    expect(usBiweekly.insurance.pmiTotal).toBe(usMonthly.insurance.pmiTotal);
+
+    // 5. Invalid URL enum/numeric params do not trigger bogus hydration
+    expect(mtgParseUrlInputs('?mode=bogus&freq=daily&price=abc')).toBeNull();
+
+    // 6. Executive summary includes US PMI and payment increase privilege
+    const usInc = analyzeMortgage(
+      base({ country: 'US', homePrice: 500_000, downPayment: 50_000, annualRate: 6, amortizationYears: 30, pmiRate: 0.5, paymentIncreaseEnabled: true, customPayment: 3200 })
+    );
+    const brief = mtgBuildExecutiveSummary(usInc);
+    expect(brief).toContain('PMI:');
+    expect(brief).toContain('Payment Increase Privilege:');
+
+    // 7. CMHC below minimum down error note includes 1-click minimum down fix action
+    const belowMin = analyzeMortgage(base({ homePrice: 770_000, downPayment: 38_500 }));
+    const minNote = belowMin.notes.find((n) => n.level === 'error' && n.text.includes('52,000'));
+    expect(minNote?.action?.patch.downPayment).toBe(52_000);
   });
 });

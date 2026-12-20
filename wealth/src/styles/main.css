@@ -1339,7 +1339,7 @@ html[data-theme='dark'] .input-bubble,
 }
 
 @media (max-width: 520px) {
-  .row-2:not(:has(.freq-select-wrap)) {
+  .row-2:not(.row-2-keep-inline) {
     flex-direction: column;
     align-items: stretch;
     gap: 12px;
@@ -2987,7 +2987,8 @@ html[data-theme='dark'] .stat-interactive.is-open .stat-target-hint,
   padding: 0 10px 0 9px;
   border-radius: var(--wlth-radius-pill);
   background-color: var(--wlth-growth-soft);
-  border: 1px solid color-mix(in srgb, var(--wlth-growth) 30%, var(--wlth-border));
+  border: 1px solid var(--wlth-border-hover);
+  border-color: color-mix(in srgb, var(--wlth-growth) 30%, var(--wlth-border));
   color: var(--wlth-growth);
   font-family: inherit;
   font-size: 0.73rem;
@@ -3060,6 +3061,21 @@ html[data-theme='dark'] .chart-expand-btn:hover,
     flex: 0 0 auto;
     padding: 6px 10px;
     font-size: 0.74rem;
+  }
+}
+
+@supports not (container-type: inline-size) {
+  @media (max-width: 960px) {
+    .chart-tabs {
+      overflow-x: auto;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+    .chart-tab-btn {
+      flex: 0 0 auto;
+      padding: 6px 10px;
+      font-size: 0.74rem;
+    }
   }
 }
 
@@ -3187,7 +3203,10 @@ html[data-theme='dark'] .chart-expand-btn:hover,
 .chart-dot::after {
   content: '';
   position: absolute;
-  inset: -8px -6px;
+  top: -8px;
+  right: -6px;
+  bottom: -8px;
+  left: -6px;
 }
 
 .chart-dot.active {
@@ -4060,6 +4079,19 @@ html[data-theme='dark'] .chart-expand-btn:hover,
   }
 }
 
+@supports not (container-type: inline-size) {
+  @media (max-width: 680px) {
+    .milestones-showcase,
+    .milestones-showcase[data-cols='5'] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .milestones-showcase .milestone-card:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
 /* Schedule Table */
 .table-wrap {
   width: 100%;
@@ -4075,12 +4107,14 @@ table {
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
+  font-size: 0.78rem;
   font-size: clamp(0.71rem, 2.15cqi, 0.82rem);
   font-variant-numeric: tabular-nums lining-nums;
   line-height: 1.25;
 }
 
 table[data-view='period'] {
+  font-size: 0.72rem;
   font-size: clamp(0.64rem, 1.85cqi, 0.77rem);
 }
 
@@ -4103,6 +4137,7 @@ thead th {
   background: var(--wlth-card);
   color: var(--wlth-muted);
   font-weight: 600;
+  font-size: 0.68rem;
   font-size: clamp(0.62rem, 1.75cqi, 0.73rem);
   letter-spacing: 0.025em;
   text-transform: uppercase;
@@ -4161,9 +4196,10 @@ table[data-view='period'] .col-balance {
   font-weight: 600;
 }
 
-#schedule-body tr {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 28px;
+table[data-view='yearly'] .col-growth.col-growth-neg,
+table[data-view='period'] .col-growth.col-growth-neg,
+.stat-value-loss {
+  color: var(--wlth-loss) !important;
 }
 
 tbody tr:nth-child(even) {
@@ -4786,23 +4822,27 @@ html[data-layout='wide'] .btn-layout-wide {
     font-variant-numeric: tabular-nums lining-nums;
   }
 
-  /* When chart is enlarged (+), Breakdown cleanly drops below at full panoramic width */
+  /* When chart is enlarged (+), Breakdown cleanly drops below at full panoramic width (JS class + :has() fallback) */
+  html[data-layout='wide'] .results.has-expanded-chart .breakdown-card,
   html[data-layout='wide'] .results:has(#chart-card.expanded) .breakdown-card {
     grid-column: 1 / -1;
   }
 
+  html[data-layout='wide'] .results.has-expanded-chart .breakdown-card .bar-legend,
   html[data-layout='wide'] .results:has(#chart-card.expanded) .breakdown-card .bar-legend {
     flex-direction: row;
     flex-wrap: wrap;
     gap: 12px 20px;
   }
 
+  html[data-layout='wide'] .results.has-expanded-chart .breakdown-card .bar-legend > span,
   html[data-layout='wide'] .results:has(#chart-card.expanded) .breakdown-card .bar-legend > span {
     padding: 0;
     background: none;
     border: none;
   }
 
+  html[data-layout='wide'] .results.has-expanded-chart .breakdown-card .bar-legend > span strong,
   html[data-layout='wide'] .results:has(#chart-card.expanded) .breakdown-card .bar-legend > span strong {
     margin-left: 4px;
   }
@@ -5026,5 +5066,41 @@ html[data-layout='wide'] .btn-layout-wide {
   ::view-transition-old(*),
   ::view-transition-new(*) {
     animation: none !important;
+  }
+}
+
+/* Cross-device touch ergonomics, tooltip wrapping, and accessible focus rings */
+.hero-toggle input:focus-visible ~ .hero-toggle-track,
+[role='button']:focus-visible,
+.chart-carousel-viewport:focus-visible {
+  outline: 2px solid var(--wlth-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+  .chart-floating-tooltip {
+    white-space: normal;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .compact-wrap input,
+  .input-wrap input,
+  select {
+    font-size: 16px;
+  }
+
+  .slider-wrap {
+    padding: 8px 0;
+  }
+
+  .hairline-slider::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+  }
+
+  .hairline-slider::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
   }
 }

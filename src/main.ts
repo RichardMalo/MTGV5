@@ -109,7 +109,7 @@ const mtgLoadFromUrl = (): Partial<MortgageInputs> | null => {
 const mtgClearUrlQueryIfPresent = () => {
   if (typeof window !== 'undefined' && window.location.search) {
     try {
-      window.history.replaceState(null, '', window.location.pathname);
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash || ''}`);
     } catch {
       /* ignore restricted history environments (e.g. sandboxed iframes / file://) */
     }
@@ -134,6 +134,15 @@ const mtgLoadState = (): MortgageInputs => {
   if (mtgInitialUrlPatch) {
     // Allow country-aware defaults when URL specifies country without explicit term or amortization
     const baseSeed: Partial<MortgageInputs> = { ...MTG_DEFAULT_INPUTS, startDate: mtgDefaultStartDate(), ...mtgInitialUrlPatch };
+    // When a URL supplies `price` without `down`, default to 20% down instead of inheriting a larger default that clamps to 100% down ($0 loan)
+    if (
+      mtgInitialUrlPatch.homePrice !== undefined &&
+      mtgInitialUrlPatch.downPayment === undefined &&
+      Number.isFinite(mtgInitialUrlPatch.homePrice) &&
+      mtgInitialUrlPatch.homePrice > 0
+    ) {
+      baseSeed.downPayment = Math.round(mtgInitialUrlPatch.homePrice * 0.2);
+    }
     if (mtgInitialUrlPatch.country && mtgInitialUrlPatch.termYears === undefined) {
       delete baseSeed.termYears;
     }
@@ -2135,8 +2144,10 @@ const mtgRender = (forceInputs = false) => {
       const ltv = ((inp.homePrice - inp.downPayment) / inp.homePrice) * 100;
       const ratioLabel = region.ltvLabel;
       let status = c === 'AU' || c === 'NZ' ? 'Standard' : 'Conventional';
+      const minDownCA = c === 'CA' ? canadianMinimumDown(inp.homePrice) : 0;
+      const minDownTolCA = Math.min(0.5, minDownCA * 0.01);
       if (ltv > 80 + 1e-7) {
-        if (c === 'CA' && inp.downPayment + 0.5 < canadianMinimumDown(inp.homePrice)) status = 'Below Min Down';
+        if (c === 'CA' && inp.downPayment + minDownTolCA < minDownCA) status = 'Below Min Down';
         else if (a.insurance.kind === 'cmhc') status = 'Insured (CMHC)';
         else if (a.insurance.kind === 'pmi') status = 'PMI Required';
         else if (a.insurance.kind === 'lmi') status = 'LMI Required';
@@ -2152,11 +2163,13 @@ const mtgRender = (forceInputs = false) => {
   // Live CMHC readout field in Other Housing Costs (Canada purchase mode)
   const cmhcField = mtgEl<HTMLInputElement>('out-cmhc-field');
   if (cmhcField && c === 'CA' && inp.mode === 'purchase') {
+    const minDownCA = canadianMinimumDown(inp.homePrice);
+    const minDownTolCA = Math.min(0.5, minDownCA * 0.01);
     if (a.insurance.kind === 'cmhc' && a.insurance.premium > 0) {
       cmhcField.value = `${(a.insurance.premiumRate * 100).toFixed(2)}% · +${money(a.insurance.premium)}`;
-    } else if (inp.homePrice >= MTG_CMHC_MAX_PRICE && inp.downPayment < inp.homePrice * 0.2) {
+    } else if (inp.homePrice >= MTG_CMHC_MAX_PRICE && inp.downPayment + minDownTolCA < inp.homePrice * 0.2) {
       cmhcField.value = 'Min. 20% down ($1.5M+)';
-    } else if (inp.homePrice > 0 && inp.downPayment + 0.5 < canadianMinimumDown(inp.homePrice)) {
+    } else if (inp.homePrice > 0 && inp.downPayment + minDownTolCA < minDownCA) {
       cmhcField.value = 'Below min. down';
     } else {
       cmhcField.value = '0% · Not required';
@@ -2610,12 +2623,18 @@ const legacyCopyText = (text: string): boolean => {
     ta.value = text;
     ta.setAttribute('readonly', '');
     ta.style.position = 'fixed';
-    ta.style.top = '-9999px';
+    ta.style.top = '0';
     ta.style.left = '-9999px';
+    ta.style.fontSize = '16px';
     ta.style.opacity = '0';
     document.body.appendChild(ta);
-    ta.focus();
+    ta.focus({ preventScroll: true });
     ta.select();
+    try {
+      ta.setSelectionRange(0, text.length);
+    } catch {
+      /* ignore */
+    }
     const ok = document.execCommand('copy');
     ta.remove();
     return ok;
@@ -2625,7 +2644,7 @@ const legacyCopyText = (text: string): boolean => {
 };
 
 const copyTextWithFallback = (text: string, onSuccess: () => void, onFailure: () => void) => {
-  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+  if (window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
     navigator.clipboard.writeText(text).then(onSuccess, () => {
       if (legacyCopyText(text)) onSuccess();
       else onFailure();
@@ -2884,6 +2903,8 @@ const bind = () => {
     sliderExtra.addEventListener('pointerdown', startExtraDrag);
     sliderExtra.addEventListener('mousedown', startExtraDrag);
     sliderExtra.addEventListener('touchstart', startExtraDrag, { passive: true });
+    sliderExtra.addEventListener('focus', startExtraDrag);
+    sliderExtra.addEventListener('keydown', startExtraDrag);
     sliderExtra.addEventListener('pointerup', endExtraDrag);
     sliderExtra.addEventListener('mouseup', endExtraDrag);
     sliderExtra.addEventListener('touchend', endExtraDrag);
@@ -3883,12 +3904,14 @@ const bind = () => {
 };
 
 let mtgPrintPrepared = false;
+let mtgPrintPreparedWidth = 0;
 let mtgScheduleWasClosedBeforePrint = false;
 
 const prepareForPrint = () => {
-  if (mtgPrintPrepared) return;
+  const curW = window.innerWidth || 0;
+  if (mtgPrintPrepared && Math.abs(curW - mtgPrintPreparedWidth) < 24) return;
   const details = document.querySelector<HTMLDetailsElement>('details.schedule');
-  if (details && !details.open) {
+  if (!mtgPrintPrepared && details && !details.open) {
     mtgScheduleWasClosedBeforePrint = true;
     details.open = true;
   }
@@ -3897,6 +3920,7 @@ const prepareForPrint = () => {
     mtgScheduleDirty = false;
   }
   mtgPrintPrepared = true;
+  mtgPrintPreparedWidth = curW;
   setPrintLightMode(true);
   mtgChartsManager?.preparePrintCharts();
 };

@@ -37,7 +37,9 @@ import {
 import { mtgFormatMoney, mtgFormatMonthYear } from './format.js';
 
 export const mtgRound2 = (x: number): number => {
-  const v = Math.round((x + Number.EPSILON) * 100) / 100;
+  if (!Number.isFinite(x) || x === 0) return 0;
+  const sign = x < 0 ? -1 : 1;
+  const v = (sign * Math.round(Math.abs(x) * 100 * (1 + Number.EPSILON))) / 100;
   return v === 0 ? 0 : v;
 };
 
@@ -172,26 +174,57 @@ export const mtgParseUrlInputs = (search: string): Partial<MortgageInputs> | nul
   if (!search) return null;
   const p = new URLSearchParams(search);
   const patch: Partial<MortgageInputs> = {};
+  const setNum = (key: string, assign: (n: number) => void) => {
+    if (!p.has(key)) return;
+    const raw = (p.get(key) || '').trim();
+    if (!raw) return;
+    const n = parseFloat(raw);
+    if (Number.isFinite(n)) assign(n);
+  };
 
   if (p.has('country')) {
     const normalizedCountry = normalizeCountryCode(p.get('country'));
     if (normalizedCountry) patch.country = normalizedCountry;
   }
-  if (p.has('mode')) patch.mode = p.get('mode') as MortgageInputs['mode'];
-  if (p.has('price')) patch.homePrice = parseFloat(p.get('price') || '');
-  if (p.has('down')) patch.downPayment = parseFloat(p.get('down') || '');
-  if (p.has('balance')) patch.currentBalance = parseFloat(p.get('balance') || '');
-  if (p.has('rate')) patch.annualRate = parseFloat(p.get('rate') || '');
-  if (p.has('years')) patch.amortizationYears = parseFloat(p.get('years') || '');
-  if (p.has('term')) patch.termYears = parseFloat(p.get('term') || '');
-  if (p.has('freq')) patch.frequency = p.get('freq') as MortgageInputs['frequency'];
-  if (p.has('start')) patch.startDate = p.get('start') || undefined;
-  if (p.has('extra')) patch.extraMonthly = parseFloat(p.get('extra') || '');
-  if (p.has('extraTiming')) patch.extraMonthlyTiming = p.get('extraTiming') as ExtraMonthlyTiming;
-  if (p.has('lump')) patch.annualLumpSum = parseFloat(p.get('lump') || '');
-  if (p.has('lumpTiming')) patch.lumpSumTiming = p.get('lumpTiming') as LumpSumTiming;
-  if (p.has('once')) patch.oneTimeLumpSum = parseFloat(p.get('once') || '');
-  if (p.has('onceDate')) patch.oneTimeLumpSumDate = p.get('onceDate') || undefined;
+  const rawMode = p.get('mode');
+  if (rawMode === 'purchase' || rawMode === 'existing') patch.mode = rawMode;
+  setNum('price', (n) => {
+    patch.homePrice = n;
+  });
+  setNum('down', (n) => {
+    patch.downPayment = n;
+  });
+  setNum('balance', (n) => {
+    patch.currentBalance = n;
+  });
+  setNum('rate', (n) => {
+    patch.annualRate = n;
+  });
+  setNum('years', (n) => {
+    patch.amortizationYears = n;
+  });
+  setNum('term', (n) => {
+    patch.termYears = n;
+  });
+  const rawFreq = p.get('freq');
+  if (rawFreq && rawFreq in MTG_FREQUENCIES) patch.frequency = rawFreq as MortgageInputs['frequency'];
+  const rawStart = p.get('start');
+  if (rawStart && isValidIsoDate(rawStart)) patch.startDate = rawStart;
+  setNum('extra', (n) => {
+    patch.extraMonthly = n;
+  });
+  const rawExtraTiming = p.get('extraTiming');
+  if (rawExtraTiming === 'start' || rawExtraTiming === 'end') patch.extraMonthlyTiming = rawExtraTiming;
+  setNum('lump', (n) => {
+    patch.annualLumpSum = n;
+  });
+  const rawLumpTiming = p.get('lumpTiming');
+  if (rawLumpTiming === 'start' || rawLumpTiming === 'end') patch.lumpSumTiming = rawLumpTiming;
+  setNum('once', (n) => {
+    patch.oneTimeLumpSum = n;
+  });
+  const rawOnceDate = p.get('onceDate');
+  if (rawOnceDate && isValidIsoDate(rawOnceDate)) patch.oneTimeLumpSumDate = rawOnceDate;
   if (p.has('lumps')) {
     const rawLumps = (p.get('lumps') || '').trim();
     if (rawLumps) {
@@ -215,7 +248,9 @@ export const mtgParseUrlInputs = (search: string): Partial<MortgageInputs> | nul
       if (parsed.length > 0) patch.additionalLumpSums = parsed;
     }
   }
-  if (p.has('offset')) patch.offsetBalance = parseFloat(p.get('offset') || '');
+  setNum('offset', (n) => {
+    patch.offsetBalance = n;
+  });
   if (p.has('custom')) {
     const customVal = parseFloat(p.get('custom') || '');
     if (Number.isFinite(customVal) && customVal > 0) {
@@ -223,11 +258,21 @@ export const mtgParseUrlInputs = (search: string): Partial<MortgageInputs> | nul
       patch.customPayment = customVal;
     }
   }
-  if (p.has('tax')) patch.propertyTaxYearly = parseFloat(p.get('tax') || '');
-  if (p.has('ins')) patch.homeInsuranceYearly = parseFloat(p.get('ins') || '');
-  if (p.has('fees')) patch.feesMonthly = parseFloat(p.get('fees') || '');
-  if (p.has('pmi')) patch.pmiRate = parseFloat(p.get('pmi') || '');
-  if (p.has('lmi')) patch.lmiRate = parseFloat(p.get('lmi') || '');
+  setNum('tax', (n) => {
+    patch.propertyTaxYearly = n;
+  });
+  setNum('ins', (n) => {
+    patch.homeInsuranceYearly = n;
+  });
+  setNum('fees', (n) => {
+    patch.feesMonthly = n;
+  });
+  setNum('pmi', (n) => {
+    patch.pmiRate = n;
+  });
+  setNum('lmi', (n) => {
+    patch.lmiRate = n;
+  });
 
   return Object.keys(patch).length > 0 ? patch : null;
 };
@@ -877,7 +922,12 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
       if (!meetsMinDown) {
         notes.push({
           level: 'error',
-          text: `In Canada the minimum down payment for a ${money(homePrice)} home is ${money(minDown)}.`
+          text: `In Canada the minimum down payment for a ${money(homePrice)} home is ${money(minDown)}.`,
+          action: {
+            label: `Set to ${money(minDown)}`,
+            patch: { downPayment: minDown },
+            toastMessage: `Down payment set to Canadian minimum (${money(minDown)})`
+          }
         });
       }
       const rate =
@@ -898,7 +948,12 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
         if (inputs.amortizationYears > MTG_CMHC_MAX_AMORTIZATION) {
           notes.push({
             level: 'error',
-            text: `Insured mortgages in Canada (less than 20% down) are limited to a ${MTG_CMHC_MAX_AMORTIZATION}-year amortization.`
+            text: `Insured mortgages in Canada (less than 20% down) are limited to a ${MTG_CMHC_MAX_AMORTIZATION}-year amortization.`,
+            action: {
+              label: `Cap at ${MTG_CMHC_MAX_AMORTIZATION} yrs`,
+              patch: { amortizationYears: MTG_CMHC_MAX_AMORTIZATION },
+              toastMessage: `Amortization capped at ${MTG_CMHC_MAX_AMORTIZATION} years for insured mortgage`
+            }
           });
         } else if (inputs.amortizationYears > 25) {
           notes.push({
@@ -972,16 +1027,17 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
 
   // US PMI (Homeowners Protection Act, 12 U.S.C. § 4902):
   // - Borrower-requested cancellation at 80% LTV (§ 4902(a)) can be accelerated by prepayments (`plan.rows`).
-  // - Automatic lender termination at 78% LTV (§ 4902(b)) follows the initial amortization schedule (`baseline.rows`),
-  //   capped by early loan payoff (`plan.payoffDate`).
+  // - Automatic lender termination at the earlier of 78% LTV on the initial schedule (§ 4902(b))
+  //   OR the midpoint of the amortization period (§ 4902(c)), capped by early loan payoff (`plan.payoffDate`).
+  // - US PMI is escrowed monthly (12×/yr), so total PMI counts monthly escrow cycles up to `pmiEndDate`
+  //   rather than overbilling bi-weekly/weekly schedules due to 364/365.25 day drift.
   if (insurance.kind === 'pmi') {
-    const reqThreshold = inputs.homePrice * MTG_PMI_REQUEST_CANCEL_LTV;
-    const autoThreshold = inputs.homePrice * MTG_PMI_AUTO_CANCEL_LTV;
-    const perPayment = (loanAmount * inputs.pmiRate) / 100 / plan.periodsPerYear;
+    const reqThreshold = mtgRound2(inputs.homePrice * MTG_PMI_REQUEST_CANCEL_LTV);
+    const autoThreshold = mtgRound2(inputs.homePrice * MTG_PMI_AUTO_CANCEL_LTV);
 
     let planOpening = loanAmount;
     for (const row of plan.rows) {
-      if (!insurance.pmiRequestDate && planOpening <= reqThreshold) {
+      if (!insurance.pmiRequestDate && planOpening <= reqThreshold + 1e-6) {
         insurance.pmiRequestDate = row.date;
         break;
       }
@@ -991,11 +1047,18 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     let baseOpening = loanAmount;
     let baselineAutoDate: Date | null = null;
     for (const row of baseline.rows) {
-      if (baseOpening <= autoThreshold) {
+      if (baseOpening <= autoThreshold + 1e-6) {
         baselineAutoDate = row.date;
         break;
       }
       baseOpening = row.balance;
+    }
+
+    // Federal HPA midpoint rule (12 U.S.C. § 4902(c)): first payment after the amortization midpoint
+    const midpointIdx = Math.ceil(baseline.rows.length / 2);
+    const midpointRow = baseline.rows[midpointIdx];
+    if (midpointRow && (!baselineAutoDate || midpointRow.date.getTime() < baselineAutoDate.getTime())) {
+      baselineAutoDate = midpointRow.date;
     }
 
     if (!insurance.pmiRequestDate && plan.payoffDate) {
@@ -1009,25 +1072,23 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
       insurance.pmiEndDate = baselineAutoDate ?? plan.payoffDate;
     }
 
-    let count = 0;
+    let pmiMonths = 0;
     if (insurance.pmiEndDate) {
       const endMs = insurance.pmiEndDate.getTime();
-      for (const row of plan.rows) {
+      for (const row of baseline.rows) {
         if (row.date.getTime() >= endMs) break;
-        count++;
+        pmiMonths++;
       }
-      // If loan pays off before baseline 78% LTV is reached, the final payoff row is still billed PMI
-      // unless its opening balance was already <= 78% LTV on the original schedule.
+      // If loan pays off before baseline 78% LTV / midpoint is reached, include the payoff month
       if (
         plan.payoffDate &&
-        insurance.pmiEndDate.getTime() === plan.payoffDate.getTime() &&
-        (!baselineAutoDate || plan.payoffDate.getTime() < baselineAutoDate.getTime()) &&
-        count < plan.rows.length
+        endMs === plan.payoffDate.getTime() &&
+        (!baselineAutoDate || endMs < baselineAutoDate.getTime())
       ) {
-        count = plan.rows.length;
+        pmiMonths = Math.min(baseline.rows.length, pmiMonths + 1);
       }
     }
-    insurance.pmiTotal = mtgRound2(count * perPayment);
+    insurance.pmiTotal = mtgRound2(pmiMonths * insurance.pmiMonthly);
 
     const reqDateStr = insurance.pmiRequestDate ? mtgFormatMonthYear(insurance.pmiRequestDate, inputs.country) : '';
     const autoDateStr = insurance.pmiEndDate ? mtgFormatMonthYear(insurance.pmiEndDate, inputs.country) : '';

@@ -748,7 +748,11 @@ const syncFormControls = (a: WealthAnalysis, forceInputs = false) => {
   });
   const realNet = a.plan.realEffectiveAnnualReturn;
   wlthEl('return-hint').textContent = matchedBench
-    ? `${matchedBench.description} Net real return after ${inp.inflationRate}% inflation & ${inp.feeRate}% fee: ${realNet.toFixed(1)}%/yr.`
+    ? `${matchedBench.description}${
+        matchedBench.id === 'sp500-real' && inp.inflationRate === 0
+          ? ` Inflation set to 0% to avoid double-deflating · Net return after ${inp.feeRate}% fee: ${realNet.toFixed(1)}%/yr.`
+          : ` Net real return after ${inp.inflationRate}% inflation & ${inp.feeRate}% fee: ${realNet.toFixed(1)}%/yr.`
+      }`
     : `Custom rate (${inp.annualReturn}% nominal). Net real return after ${inp.inflationRate}% inflation & ${inp.feeRate}% fee: ${realNet.toFixed(1)}%/yr.`;
 
   // Fee preset pills
@@ -996,12 +1000,12 @@ const renderPinnedBar = (a: WealthAnalysis) => {
   bar.hidden = false;
   const p = wlthPinnedAnalysis.inputs;
   const freq = WLTH_FREQUENCIES[p.frequency];
-  const cur = a.inputs.currency;
+  const pinCur = p.currency;
   const horizonLabel =
     p.mode === 'age' ? `Age ${p.startAge}→${p.endAge}` : `${formatYearsShort(wlthPinnedAnalysis.plan.horizonYears)}`;
-  wlthEl('pinned-bar-meta').textContent = `· ${horizonLabel} · ${wlthFormatCompactMoney(p.contributionAmount, cur)}${
+  wlthEl('pinned-bar-meta').textContent = `· ${horizonLabel} · ${wlthFormatCompactMoney(p.contributionAmount, pinCur)}${
     freq.shortLabel
-  } @ ${p.annualReturn}% (${wlthFormatCompactMoney(activeBalance(wlthPinnedAnalysis.plan, a.inputs.showRealDollars), cur)})`;
+  } @ ${p.annualReturn}% (${wlthFormatCompactMoney(activeBalance(wlthPinnedAnalysis.plan, a.inputs.showRealDollars), pinCur)})`;
 };
 
 const renderResults = (a: WealthAnalysis) => {
@@ -1081,10 +1085,11 @@ const renderResults = (a: WealthAnalysis) => {
     cur
   )}${freq.shortLabel} · ${inp.annualReturn}% return · ${inp.feeRate}% fee · ${inp.inflationRate}% inflation`;
 
-  // Stat 1: Total Invested
-  wlthEl('out-invested').textContent = wlthFormatMoney(a.plan.totalInvested, cur);
-  wlthEl('out-invested-sub').textContent =
-    a.hasStepUps && a.finalRecurringAmount > inp.contributionAmount + 0.5
+  // Stat 1: Total Invested (reconciles with Hero + Stat 2 in Today's Dollars mode)
+  wlthEl('out-invested').textContent = wlthFormatMoney(investedDisplay, cur);
+  wlthEl('out-invested-sub').textContent = real
+    ? `Today's $ cost · ${wlthFormatCompactMoney(a.plan.totalInvested, cur)} nominal put in`
+    : a.hasStepUps && a.finalRecurringAmount > inp.contributionAmount + 0.5
       ? `${wlthFormatCompactMoney(inp.contributionAmount, cur)} → ${wlthFormatCompactMoney(a.finalRecurringAmount, cur)}${freq.shortLabel} stepped`
       : inp.startingSum > 0 && a.plan.totalContributions > 0
         ? `${wlthFormatCompactMoney(inp.startingSum, cur)} start + ${wlthFormatCompactMoney(a.plan.totalContributions, cur)} deposits`
@@ -1092,11 +1097,18 @@ const renderResults = (a: WealthAnalysis) => {
           ? 'Lump sum starting capital only'
           : `${wlthFormatMoney(inp.contributionAmount, cur)}${freq.shortLabel} recurring`;
 
-  // Stat 2: Compound Growth
-  wlthEl('out-growth').textContent = wlthFormatSignedMoney(growthDisplay, cur);
+  // Stat 2: Compound Growth (or Net Loss when returns are negative)
+  const outGrowthEl = wlthEl('out-growth');
+  outGrowthEl.textContent = wlthFormatSignedMoney(growthDisplay, cur);
+  outGrowthEl.classList.toggle('stat-value-loss', growthDisplay < 0);
+  outGrowthEl.classList.toggle('stat-value-good', growthDisplay >= 0);
   wlthEl('out-growth-sub').textContent = real
-    ? `Real gain above inflation · ${a.plan.realEffectiveAnnualReturn.toFixed(1)}%/yr`
-    : `${Math.max(0, a.plan.growthSharePct).toFixed(1)}% of final wealth · ${formatMultiplier(a.plan.growthMultiplier)}`;
+    ? growthDisplay < 0
+      ? `Real loss vs. inflation · ${a.plan.realEffectiveAnnualReturn.toFixed(1)}%/yr`
+      : `Real gain above inflation · ${a.plan.realEffectiveAnnualReturn.toFixed(1)}%/yr`
+    : growthDisplay < 0
+      ? `Net market loss · ${formatMultiplier(a.plan.growthMultiplier)} ending ratio`
+      : `${Math.max(0, a.plan.growthSharePct).toFixed(1)}% of final wealth · ${formatMultiplier(a.plan.growthMultiplier)}`;
 
   // Stat 3: Sustainable Retirement Income (Interactive Goal Trigger)
   wlthEl('out-income-label').textContent = `${inp.safeWithdrawalRate}% Monthly income`;
@@ -1459,17 +1471,27 @@ const renderMilestoneExplainPanel = () => {
   panel.hidden = false;
 };
 
-const renderSchedule = (a: WealthAnalysis, milestones: WlthMilestoneData[]) => {
+let wlthScheduleDirty = false;
+
+const renderSchedule = (a: WealthAnalysis, milestones: WlthMilestoneData[], forceRender = false) => {
+  const details = document.getElementById('schedule-details') as HTMLDetailsElement | null;
+  const freq = WLTH_FREQUENCIES[a.inputs.frequency];
+  wlthEl('schedule-title').textContent =
+    wlthScheduleView === 'yearly' ? 'Yearly compounding schedule' : `${freq.label} compounding schedule`;
+
+  if (!forceRender && details && !details.open) {
+    wlthScheduleDirty = true;
+    return;
+  }
+  wlthScheduleDirty = false;
+
   const table = wlthEl('schedule-table');
   const theadRow = wlthEl('schedule-thead-row');
   const tbody = wlthEl('schedule-body');
   const cur = a.inputs.currency;
   const real = a.inputs.showRealDollars;
-  const freq = WLTH_FREQUENCIES[a.inputs.frequency];
 
   table.dataset.view = wlthScheduleView;
-  wlthEl('schedule-title').textContent =
-    wlthScheduleView === 'yearly' ? 'Yearly compounding schedule' : `${freq.label} compounding schedule`;
 
   if (wlthLastRenderedTheadView !== wlthScheduleView) {
     wlthLastRenderedTheadView = wlthScheduleView;
@@ -1543,7 +1565,7 @@ const renderSchedule = (a: WealthAnalysis, milestones: WlthMilestoneData[]) => {
         return `<tr data-row-year="${y.year}"${rowCls}>
           <td class="col-year">${wlthEscapeHtml(yrLabel)}${badges}</td>
           <td class="col-contrib">${fmtCell(y.contributed)}</td>
-          <td class="col-growth">${wlthFormatSignedMoney(y.growth, cur)}</td>
+          <td class="col-growth${y.growth < 0 ? ' col-growth-neg' : ''}">${wlthFormatSignedMoney(y.growth, cur)}</td>
           <td class="col-invested">${fmtCell(y.cumulativeContributed)}</td>
           <td class="col-balance">${fmtCell(balVal)}</td>
         </tr>`;
@@ -1567,7 +1589,7 @@ const renderSchedule = (a: WealthAnalysis, milestones: WlthMilestoneData[]) => {
           <td class="col-num">${r.n}</td>
           <td class="col-date">${wlthEscapeHtml(wlthFormatMonthYear(r.date, cur))}${badges}</td>
           <td class="col-contrib">${fmtCell(r.contribution)}</td>
-          <td class="col-growth">${wlthFormatSignedMoney(r.growth, cur)}</td>
+          <td class="col-growth${r.growth < 0 ? ' col-growth-neg' : ''}">${wlthFormatSignedMoney(r.growth, cur)}</td>
           <td class="col-invested">${fmtCell(r.cumulativeContributed)}</td>
           <td class="col-balance">${fmtCell(balVal)}</td>
         </tr>`;
@@ -1579,6 +1601,9 @@ const renderSchedule = (a: WealthAnalysis, milestones: WlthMilestoneData[]) => {
 const locateMilestoneRow = (year: number, periodIndex: number) => {
   const details = wlthEl<HTMLDetailsElement>('schedule-details');
   if (!details.open) details.open = true;
+  if (wlthScheduleDirty && wlthLastAnalysis) {
+    renderSchedule(wlthLastAnalysis, wlthLastMilestones, true);
+  }
 
   const selector =
     wlthScheduleView === 'yearly' ? `tr[data-row-year="${year}"]` : `tr[data-row-period="${periodIndex}"]`;
@@ -1790,7 +1815,15 @@ const wlthBindEvents = () => {
     btn.addEventListener('click', () => {
       const r = parseFloat(btn.dataset.return || '10.2');
       wlthTriggerKineticPulse();
-      wlthUpdate({ annualReturn: r }, true);
+      // "Real 7%" is already inflation-adjusted — zero inflation to avoid double-deflating;
+      // switching back to a nominal preset restores default 2.5% inflation if previously zeroed.
+      if (Math.abs(r - 7) < 0.05) {
+        wlthUpdate({ annualReturn: r, inflationRate: 0 }, true);
+      } else if (wlthState.inflationRate === 0) {
+        wlthUpdate({ annualReturn: r, inflationRate: WLTH_DEFAULT_INPUTS.inflationRate }, true);
+      } else {
+        wlthUpdate({ annualReturn: r }, true);
+      }
     });
   });
 
@@ -2208,14 +2241,59 @@ const wlthBindEvents = () => {
     wlthShowToast('Comparison cleared');
   });
 
+  // Lazy-render growth schedule when user expands <details id="schedule-details">
+  const scheduleDetailsEl = document.getElementById('schedule-details') as HTMLDetailsElement | null;
+  scheduleDetailsEl?.addEventListener('toggle', () => {
+    if (scheduleDetailsEl.open && wlthScheduleDirty && wlthLastAnalysis) {
+      renderSchedule(wlthLastAnalysis, wlthLastMilestones, true);
+    }
+  });
+
+  // Portable clipboard helper (with iOS Safari / non-HTTPS textarea fallback)
+  const wlthCopyText = async (text: string): Promise<boolean> => {
+    const legacyCopy = (): boolean => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '0';
+        ta.style.left = '-9999px';
+        ta.style.fontSize = '16px';
+        document.body.appendChild(ta);
+        ta.focus({ preventScroll: true });
+        ta.select();
+        try {
+          ta.setSelectionRange(0, text.length);
+        } catch {
+          /* ignore */
+        }
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch {
+        return false;
+      }
+    };
+    if (window.isSecureContext && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        return legacyCopy();
+      }
+    }
+    return legacyCopy();
+  };
+
   // Header Action: Share Link
   wlthEl('btn-share').addEventListener('click', async () => {
     const query = wlthSerializeUrlInputs(wlthState);
     const url = `${window.location.origin}${window.location.pathname}${query}`;
-    try {
-      await navigator.clipboard.writeText(url);
+    const ok = await wlthCopyText(url);
+    if (ok) {
       wlthShowToast('Shareable wealth plan link copied');
-    } catch {
+    } else {
       window.history.replaceState(null, '', `${window.location.pathname}${query}`);
       wlthShowToast('URL updated — copy from your address bar to share');
     }
@@ -2232,16 +2310,24 @@ const wlthBindEvents = () => {
 
   // Print Statement (ensures pristine light-mode canvases and expanded schedule table)
   let scheduleWasClosedBeforePrint = false;
+  let wlthPrintPrepared = false;
   const enterPrintMode = () => {
+    if (wlthPrintPrepared) return;
+    wlthPrintPrepared = true;
     const details = wlthEl<HTMLDetailsElement>('schedule-details');
     if (details && !details.open) {
       scheduleWasClosedBeforePrint = true;
       details.open = true;
     }
+    if (wlthScheduleDirty && wlthLastAnalysis) {
+      renderSchedule(wlthLastAnalysis, wlthLastMilestones, true);
+    }
     setPrintLightMode(true);
     wlthChartsManager?.preparePrintCharts();
   };
   const exitPrintMode = () => {
+    if (!wlthPrintPrepared) return;
+    wlthPrintPrepared = false;
     if (scheduleWasClosedBeforePrint) {
       const details = wlthEl<HTMLDetailsElement>('schedule-details');
       if (details) details.open = false;
@@ -2256,6 +2342,11 @@ const wlthBindEvents = () => {
   };
   window.addEventListener('beforeprint', enterPrintMode);
   window.addEventListener('afterprint', exitPrintMode);
+  const printMql = window.matchMedia?.('print') ?? null;
+  wlthAddMqlListener(printMql, () => {
+    if (printMql?.matches) enterPrintMode();
+    else exitPrintMode();
+  });
   wlthEl('btn-print').addEventListener('click', triggerPrint);
   wlthEl('btn-print-table').addEventListener('click', triggerPrint);
 
@@ -2278,12 +2369,12 @@ const wlthBindEvents = () => {
     });
   });
 
-  // Download CSV
+  // Download CSV (UTF-8 BOM for Windows/macOS Excel + delayed revoke for Safari)
   wlthEl('btn-csv').addEventListener('click', () => {
     if (!wlthLastAnalysis || !wlthLastAnalysis.hasPlan) return;
     const csv = wlthBuildScheduleCsv(wlthLastAnalysis, wlthScheduleView);
     const filename = wlthBuildCsvFilename(wlthLastAnalysis, wlthScheduleView);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -2291,7 +2382,7 @@ const wlthBindEvents = () => {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
     wlthShowToast(`Exported ${filename}`);
   });
 
@@ -2299,12 +2390,8 @@ const wlthBindEvents = () => {
   wlthEl('btn-copy-summary').addEventListener('click', async () => {
     if (!wlthLastAnalysis || !wlthLastAnalysis.hasPlan) return;
     const text = wlthBuildExecutiveSummary(wlthLastAnalysis, wlthPinnedAnalysis);
-    try {
-      await navigator.clipboard.writeText(text);
-      wlthShowToast('Executive wealth summary copied to clipboard');
-    } catch {
-      wlthShowToast('Unable to access clipboard in this context');
-    }
+    const ok = await wlthCopyText(text);
+    wlthShowToast(ok ? 'Executive wealth summary copied to clipboard' : 'Unable to access clipboard in this context');
   });
 };
 
