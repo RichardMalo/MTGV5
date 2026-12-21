@@ -123,6 +123,8 @@ export interface StockQuote {
   epsForward?: number | null;
   /** Current fiscal year consensus EPS (used with epsForward for implied growth rate g) */
   epsCurrentYear?: number | null;
+  /** Historical 5-year annualized diluted EPS CAGR in % (e.g. 11.4 for 11.4%) */
+  epsGrowth5yHistorical?: number | null;
   /** YoY revenue growth in % (e.g. 12.5 for 12.5%) */
   revenueGrowth?: number | null;
   /** PEG ratio when returned by quote feed */
@@ -172,6 +174,10 @@ export interface StockDetail {
   epsForward?: number | null;
   /** Consensus 5-year annualized EPS growth rate in % (e.g. 11.4 for 11.4%) */
   epsGrowth5y?: number | null;
+  /** Consensus next-fiscal-year (+1y) EPS growth rate in % from earningsTrend */
+  epsGrowthNextYear?: number | null;
+  /** Historical 5-year annualized diluted EPS CAGR in % */
+  epsGrowth5yHistorical?: number | null;
   /** Trailing/quarterly earnings growth in % */
   earningsGrowth?: number | null;
   priceToBook: number | null;
@@ -242,6 +248,7 @@ export type GrahamGrowthSource =
   | 'custom'
   | 'consensus-5y'
   | 'forward-eps'
+  | 'historical-5y'
   | 'revenue-growth'
   | 'sector-baseline';
 

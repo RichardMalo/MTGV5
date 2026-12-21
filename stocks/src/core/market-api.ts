@@ -26,7 +26,8 @@ import { STK_CATALOG_BY_SYMBOL } from '../data/stock-catalog.js';
 import { STK_DEFAULT_AAA_BOND_YIELD, clampAaaBondYield } from './graham-valuation.js';
 import { inferCurrency } from './portfolio.js';
 
-const STK_QUOTE_CACHE_KEY = 'truestock:quoteCache:v1';
+const STK_QUOTE_CACHE_KEY = 'truestock:quoteCache:v2';
+const STK_LEGACY_QUOTE_CACHE_KEY = 'truestock:quoteCache:v1';
 const STK_FX_CACHE_KEY = 'truestock:fxUsdCad:v1';
 const STK_AAA_YIELD_CACHE_KEY = 'truestock:aaaYield:v1';
 const STK_API_BASE_KEY = 'truestock:apiBase';
@@ -379,6 +380,7 @@ export function saveCachedQuotes(quotes: Map<string, StockQuote>): void {
       obj[sym] = q;
     }
     localStorage.setItem(STK_QUOTE_CACHE_KEY, JSON.stringify(obj));
+    localStorage.removeItem(STK_LEGACY_QUOTE_CACHE_KEY);
   } catch {
     // ignore quota errors
   }
@@ -442,7 +444,8 @@ const STK_TV_QUOTE_COLUMNS = [
   'industry', // 37
   'currency', // 38
   'earnings_per_share_diluted_ttm', // 39
-  'earnings_per_share_forecast_next_fy' // 40
+  'earnings_per_share_forecast_next_fy', // 40 (NOTE: current unreported fiscal year 0y, NOT +1y!)
+  'earnings_per_share_diluted_5y_growth_fy' // 41 (5-year cumulative diluted EPS growth %)
 ] as const;
 
 export function toTradingViewName(symbol: string): { market: string; tvName: string; preferredExchanges: string[] } {
@@ -591,37 +594,50 @@ function parseTvRowToQuoteAndDetail(
   now: number
 ): { quote: StockQuote; detail: StockDetail } | null {
   const d = row.d;
-  const price = numOrNull(d[4]);
-  if (price === null || price <= 0) return null;
+  const rawPrice = numOrNull(d[4]);
+  if (rawPrice === null || rawPrice <= 0) return null;
 
   const sym = requestedSymbol.toUpperCase();
   const cat = STK_CATALOG_BY_SYMBOL.get(sym);
   const exchange = String(d[2] || cat?.exchange || (sym.endsWith('.TO') || sym.endsWith('.NE') ? 'TSX' : 'US'));
-  const currency = String(
-    d[38] || cat?.currency || (sym.endsWith('.TO') || sym.endsWith('.V') || sym.endsWith('.NE') ? 'CAD' : 'USD')
-  );
+  const rawCurrency = String(d[38] || cat?.currency || inferCurrency(sym));
+  const isSubUnit = isSubUnitCurrency(rawCurrency);
+  const scale = isSubUnit ? 0.01 : 1;
+  const currency = isSubUnit ? majorCurrencyCode(rawCurrency) : rawCurrency;
+  const price = rawPrice * scale;
   const name = String(cat?.name || d[1] || sym);
   const changePct = numOrNull(d[5]) ?? 0;
-  const changeAbs = numOrNull(d[6]) ?? 0;
+  const rawChangeAbs = numOrNull(d[6]) ?? 0;
+  const changeAbs = rawChangeAbs * scale;
   const prevClose = price - changeAbs > 0 ? price - changeAbs : null;
-  const trailingPE = numOrNull(d[13]);
+  const rawTrailingPE = numOrNull(d[13]);
+  const trailingPE = rawTrailingPE !== null && rawTrailingPE > 0 ? rawTrailingPE : null;
   const divYield = numOrNull(d[17]);
-  const epsTTM = numOrNull(d[39]) ?? numOrNull(d[14]);
-  const epsForward = numOrNull(d[40]);
-  // Derive Forward P/E on Tier 2 static feeds when forward EPS is in the same reporting currency as price
-  let forwardPE: number | null = null;
-  if (epsForward !== null && epsForward > 0 && price > 0) {
-    const impliedTtmEps = trailingPE !== null && trailingPE > 0 ? price / trailingPE : null;
-    const sameCurrency =
-      epsTTM === null ||
-      epsTTM <= 0 ||
-      impliedTtmEps === null ||
-      (epsTTM / impliedTtmEps >= 0.74 && epsTTM / impliedTtmEps <= 1.35);
-    if (sameCurrency) {
-      const fpe = price / epsForward;
-      if (Number.isFinite(fpe) && fpe > 0 && fpe < 5000) forwardPE = fpe;
-    }
-  }
+  const impliedMajorEps = trailingPE !== null && price > 0 ? price / trailingPE : null;
+  const epsTTM = normalizeSubUnitEps(numOrNull(d[39]) ?? numOrNull(d[14]), isSubUnit, null, impliedMajorEps);
+  // TradingView's `earnings_per_share_forecast_next_fy` is the current unreported fiscal year (0y,
+  // matching Yahoo's `epsCurrentYear`), NOT next-FY (+1y). Never label it `epsForward` or derive
+  // partial-year `forwardPE` from it (which shrinks annual growth to 1–2 quarters near fiscal year-end).
+  const epsCurrentYear = normalizeSubUnitEps(numOrNull(d[40]), isSubUnit, null, impliedMajorEps);
+  // Convert TradingView's 5-year cumulative diluted EPS growth (%) into exact annualized 5Y EPS CAGR (%).
+  const raw5yCumPct = numOrNull(d[41]);
+  const epsGrowth5yHistorical =
+    raw5yCumPct !== null
+      ? raw5yCumPct > -99
+        ? (Math.pow(1 + raw5yCumPct / 100, 1 / 5) - 1) * 100
+        : -100
+      : null;
+
+  const rawAnalyst = buildTvAnalystConsensus(d);
+  const analyst =
+    rawAnalyst && isSubUnit
+      ? {
+          ...rawAnalyst,
+          targetMeanPrice: scaleNullable(rawAnalyst.targetMeanPrice, scale),
+          targetHighPrice: scaleNullable(rawAnalyst.targetHighPrice, scale),
+          targetLowPrice: scaleNullable(rawAnalyst.targetLowPrice, scale)
+        }
+      : rawAnalyst;
 
   const quote: StockQuote = {
     symbol: sym,
@@ -630,21 +646,22 @@ function parseTvRowToQuoteAndDetail(
     currency,
     price,
     previousClose: prevClose,
-    open: numOrNull(d[7]),
+    open: scaleNullable(numOrNull(d[7]), scale),
     dayChange: changeAbs,
     dayChangePercent: changePct,
-    dayHigh: numOrNull(d[8]),
-    dayLow: numOrNull(d[9]),
-    fiftyTwoWeekHigh: numOrNull(d[18]),
-    fiftyTwoWeekLow: numOrNull(d[19]),
+    dayHigh: scaleNullable(numOrNull(d[8]), scale),
+    dayLow: scaleNullable(numOrNull(d[9]), scale),
+    fiftyTwoWeekHigh: scaleNullable(numOrNull(d[18]), scale),
+    fiftyTwoWeekLow: scaleNullable(numOrNull(d[19]), scale),
     volume: numOrNull(d[10]),
     averageVolume: numOrNull(d[11]),
     marketCap: numOrNull(d[12]),
-    trailingPE: trailingPE !== null && trailingPE > 0 ? trailingPE : null,
-    forwardPE,
+    trailingPE,
+    forwardPE: null,
     epsTTM,
-    epsForward,
-    epsCurrentYear: null,
+    epsForward: null,
+    epsCurrentYear,
+    epsGrowth5yHistorical,
     revenueGrowth: numOrNull(d[24]),
     pegRatio: numOrNull(d[27]),
     dividendYield: divYield !== null && divYield > 0 ? divYield : null,
@@ -671,6 +688,7 @@ function parseTvRowToQuoteAndDetail(
     pegRatio: numOrNull(d[27]),
     epsTTM: quote.epsTTM,
     epsForward: quote.epsForward,
+    epsGrowth5yHistorical,
     priceToBook: quote.priceToBook,
     priceToSales: numOrNull(d[16]),
     marketCap: quote.marketCap,
@@ -695,7 +713,7 @@ function parseTvRowToQuoteAndDetail(
     bidSize: null,
     ask: null,
     askSize: null,
-    analyst: buildTvAnalystConsensus(d),
+    analyst,
     fetchedAt: now
   };
 
@@ -1000,6 +1018,7 @@ async function fetchDirectDetail(symbol: string): Promise<StockDetail> {
     pegRatio: q.pegRatio ?? null,
     epsTTM: q.epsTTM,
     epsForward: q.epsForward ?? null,
+    epsGrowth5yHistorical: q.epsGrowth5yHistorical ?? null,
     priceToBook: q.priceToBook,
     priceToSales: null,
     marketCap: q.marketCap,
@@ -1503,15 +1522,17 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
             divYieldPct = rawSdDivYield < 0.2 ? rawSdDivYield * 100 : rawSdDivYield;
           }
 
-          // Extract consensus 5-year annualized EPS growth (%) from Yahoo earningsTrend if present
+          // Extract consensus 5-year (+5y) and next-FY (+1y) EPS growth (%) from Yahoo earningsTrend if present
           let epsGrowth5y: number | null = null;
+          let epsGrowthNextYear: number | null = null;
           for (const t of et?.trend ?? []) {
-            if (String(t?.period || '') === '+5y') {
+            const period = String(t?.period || '');
+            if (period === '+5y') {
               const raw5y = numOrNull(t?.growth);
-              if (raw5y !== null) {
-                epsGrowth5y = raw5y * 100;
-              }
-              break;
+              if (raw5y !== null) epsGrowth5y = raw5y * 100;
+            } else if (period === '+1y') {
+              const raw1y = numOrNull(t?.growth);
+              if (raw1y !== null) epsGrowthNextYear = raw1y * 100;
             }
           }
 
@@ -1542,6 +1563,7 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
             epsTTM: normalizeSubUnitEps(numOrNull(ks.trailingEps), detailIsSubUnit, rawFinCur, detailImpliedEps),
             epsForward: normalizeSubUnitEps(numOrNull(ks.forwardEps), detailIsSubUnit, rawFinCur, detailImpliedEps),
             epsGrowth5y,
+            epsGrowthNextYear,
             earningsGrowth: numOrNull(fd.earningsGrowth) !== null ? numOrNull(fd.earningsGrowth)! * 100 : null,
             priceToBook: numOrNull(ks.priceToBook),
             priceToSales: numOrNull(sd.priceToSalesTrailing12Months),

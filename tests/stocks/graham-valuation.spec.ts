@@ -307,4 +307,48 @@ describe("Benjamin Graham's Revised Valuation Formula (V = EPS × (8.5 + 2g) × 
     expect(eurAdr.eps).toBeCloseTo(5.4, 4);
     expect(eurAdr.intrinsicValue).toBeCloseTo(5.4 * 28.5, 2);
   });
+
+  it('uses 5Y EPS CAGR on static TradingView feeds instead of partial-year current-FY stubs, and guards foreign-currency Yahoo epsCurrentYear mismatches', () => {
+    // 1. Static Tier 2 (TradingView): has epsCurrentYear (0y) & epsGrowth5yHistorical, no +1y epsForward
+    const tvMsft = evaluateGrahamValuation({
+      price: 452.15,
+      sector: 'Information Technology',
+      quote: makeBaseQuote({
+        price: 452.15,
+        epsTTM: 19.15,
+        trailingPE: 23.61,
+        forwardPE: null,
+        epsForward: null,
+        epsCurrentYear: 20.08, // only ~2 quarters ahead of TTM (+4.9%)
+        epsGrowth5yHistorical: 17.4, // true 5Y annualized diluted EPS CAGR
+        revenueGrowth: 17.9
+      }),
+      aaaBondYield: 6.06
+    });
+    expect(tvMsft.growthSource).toBe('historical-5y');
+    expect(tvMsft.growthRate).toBe(17.4);
+    expect(tvMsft.intrinsicValue).toBeCloseTo((19.15 * (8.5 + 2 * 17.4) * 4.4) / 6.06, 1);
+
+    // 2. Yahoo v7 foreign financialCurrency mismatch (AZN.L: GBP price/epsForward vs USD epsCurrentYear)
+    const aznLse = evaluateGrahamValuation({
+      price: 136.52,
+      currency: 'GBP',
+      sector: 'Health Care',
+      quote: makeBaseQuote({
+        currency: 'GBP',
+        financialCurrency: 'USD',
+        price: 136.52,
+        trailingPE: 25.91,
+        forwardPE: 16.14,
+        epsTTM: 5.27,
+        epsCurrentYear: 10.23, // reported in USD while epsForward is GBP!
+        epsForward: 8.46
+      }),
+      aaaBondYield: 6.06
+    });
+    // Must reject the mixed GBP/USD epsCurrentYear subtraction (-17.3% -> 0%) and use currency-invariant tPE/fPE (+60.5% -> 20% cap)
+    expect(aznLse.growthSource).toBe('forward-eps');
+    expect(aznLse.growthRate).toBe(20);
+    expect(aznLse.intrinsicValue!).toBeGreaterThan(180);
+  });
 });

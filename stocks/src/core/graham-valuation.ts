@@ -274,55 +274,87 @@ export function resolveGrahamGrowthRate(input: GrahamInput): ResolvedGrowth {
     return clampAutoGrowth(detail.epsGrowth5y, 'consensus-5y', '5Y Consensus');
   }
 
-  // 2a. Analyst Next-FY Forward EPS Growth (keep both EPS inputs from the same Yahoo v7 quote source so currencies match)
-  // Also handle declining/loss-turning estimates (epsFwd <= 0) instead of falling through to positive sector baselines.
+  // 2a-i. Live Yahoo v10 earningsTrend +1y analyst growth (currency-free consensus-to-consensus)
+  if (
+    detail?.epsGrowthNextYear !== null &&
+    detail?.epsGrowthNextYear !== undefined &&
+    Number.isFinite(detail.epsGrowthNextYear)
+  ) {
+    return clampAutoGrowth(detail.epsGrowthNextYear, 'forward-eps', 'Forward EPS Est.');
+  }
+
+  // Detect foreign reporting currency mismatch where Yahoo v7 returns `epsCurrentYear` in financialCurrency
+  // (e.g. DKK for NVO, USD for SHEL.L/AZN.L) while `epsForward` / `trailingPE` / `forwardPE` are in listing currency.
+  const normCur = (raw: string | null | undefined): string => {
+    const s = (raw || '').trim();
+    if (s === 'GBp' || s === 'GBX') return 'GBP';
+    if (s === 'ZAc') return 'ZAR';
+    if (s === 'ILA') return 'ILS';
+    return s.toUpperCase();
+  };
+  const listingCur = normCur(input.currency || quote?.currency || detail?.currency);
+  const finCur = normCur(detail?.financialCurrency || quote?.financialCurrency);
+  const hasForeignFinCur = Boolean(finCur && listingCur && finCur !== listingCur);
+
+  const tPe = detail?.trailingPE ?? quote?.trailingPE ?? null;
+  const fPe = detail?.forwardPE ?? quote?.forwardPE ?? null;
+  const peImpliedPct = tPe !== null && fPe !== null && tPe > 0 && fPe > 0 ? (tPe / fPe - 1) * 100 : null;
+  const epsTtm = detail?.epsTTM ?? quote?.epsTTM ?? null;
+
+  // 2a-ii. Analyst Next-FY Forward EPS Growth (keep both EPS inputs from Yahoo v7 quote source, guarded for foreign FX)
   const quoteEpsFwd = quote?.epsForward ?? null;
   const epsCurYr = quote?.epsCurrentYear ?? null;
-  if (
-    quoteEpsFwd !== null &&
-    epsCurYr !== null &&
-    Number.isFinite(quoteEpsFwd) &&
-    Number.isFinite(epsCurYr) &&
-    epsCurYr > 0
-  ) {
-    const fwdPct = ((quoteEpsFwd - epsCurYr) / epsCurYr) * 100;
-    return clampAutoGrowth(fwdPct, 'forward-eps', 'Forward EPS Est.');
-  }
   const epsFwd = detail?.epsForward ?? quote?.epsForward ?? null;
+  const pairedEpsFwd = quoteEpsFwd ?? epsFwd;
+
+  const isEpsCurYrForeignDistorted = (): boolean => {
+    if (!hasForeignFinCur || epsCurYr === null || pairedEpsFwd === null) return false;
+    const curImpliedPct = ((pairedEpsFwd - epsCurYr) / epsCurYr) * 100;
+    if (epsTtm !== null && epsTtm > 0 && (epsCurYr / epsTtm > 1.4 || epsCurYr / epsTtm < 0.6)) {
+      return true;
+    }
+    if (peImpliedPct !== null && peImpliedPct >= 0 && curImpliedPct < -5) {
+      return true;
+    }
+    return false;
+  };
+
   if (
-    quoteEpsFwd === null &&
-    epsFwd !== null &&
+    pairedEpsFwd !== null &&
     epsCurYr !== null &&
-    Number.isFinite(epsFwd) &&
+    Number.isFinite(pairedEpsFwd) &&
     Number.isFinite(epsCurYr) &&
-    epsCurYr > 0
+    epsCurYr > 0 &&
+    !isEpsCurYrForeignDistorted()
   ) {
-    const fwdPct = ((epsFwd - epsCurYr) / epsCurYr) * 100;
+    const fwdPct = ((pairedEpsFwd - epsCurYr) / epsCurYr) * 100;
     return clampAutoGrowth(fwdPct, 'forward-eps', 'Forward EPS Est.');
   }
 
-  // 2b. Forward vs Trailing P/E implied EPS growth: (trailingPE / forwardPE - 1) × 100
-  const tPe = detail?.trailingPE ?? quote?.trailingPE ?? null;
-  const fPe = detail?.forwardPE ?? quote?.forwardPE ?? null;
-  if (tPe !== null && fPe !== null && tPe > 0 && fPe > 0) {
-    const peImpliedPct = (tPe / fPe - 1) * 100;
+  // 2b. Forward vs Trailing P/E implied EPS growth: (trailingPE / forwardPE - 1) × 100 (currency-invariant)
+  if (peImpliedPct !== null) {
     return clampAutoGrowth(peImpliedPct, 'forward-eps', 'Forward P/E Est.');
   }
 
-  // 2c. Direct Forward EPS vs TTM EPS (used on static Tier 2 TradingView feeds when epsCurrentYear is unavailable)
-  const epsTtm = detail?.epsTTM ?? quote?.epsTTM ?? null;
+  // 2c. Direct Forward EPS vs TTM EPS (only when a true next-FY epsForward is explicitly provided)
   if (epsFwd !== null && epsTtm !== null && Number.isFinite(epsFwd) && Number.isFinite(epsTtm) && epsTtm > 0) {
     const ttmFwdPct = ((epsFwd - epsTtm) / epsTtm) * 100;
     return clampAutoGrowth(ttmFwdPct, 'forward-eps', 'Forward EPS Est.');
   }
 
-  // 3. Trailing Revenue Growth (smooth top-line growth from Yahoo v10 / TradingView CORS feed)
+  // 3. Historical 5-year annualized diluted EPS CAGR (TradingView Tier 2 static feed — aligns with Graham's multi-year g)
+  const hist5y = quote?.epsGrowth5yHistorical ?? detail?.epsGrowth5yHistorical ?? null;
+  if (hist5y !== null && Number.isFinite(hist5y)) {
+    return clampAutoGrowth(hist5y, 'historical-5y', '5Y EPS CAGR');
+  }
+
+  // 4. Trailing Revenue Growth (smooth top-line growth from Yahoo v10 / TradingView CORS feed)
   const revGrowth = detail?.revenueGrowth ?? quote?.revenueGrowth ?? null;
   if (revGrowth !== null && Number.isFinite(revGrowth)) {
     return clampAutoGrowth(revGrowth, 'revenue-growth', 'Revenue Growth');
   }
 
-  // 4. Conservative GICS Sector long-term growth baseline
+  // 5. Conservative GICS Sector long-term growth baseline
   const base = getSectorGrowthBaseline(sector);
   return {
     growthRate: base,
