@@ -19,7 +19,7 @@ export const WLTH_CURRENCIES: Record<CurrencyCode, CurrencyConfig> = {
   USD: { code: 'USD', name: 'US Dollar ($)', locale: 'en-US', symbol: '$' },
   CAD: { code: 'CAD', name: 'Canadian Dollar ($)', locale: 'en-CA', symbol: '$' },
   GBP: { code: 'GBP', name: 'British Pound (£)', locale: 'en-GB', symbol: '£' },
-  EUR: { code: 'EUR', name: 'Euro (€)', locale: 'de-DE', symbol: '€' },
+  EUR: { code: 'EUR', name: 'Euro (€)', locale: 'en-IE', symbol: '€' },
   AUD: { code: 'AUD', name: 'Australian Dollar ($)', locale: 'en-AU', symbol: '$' }
 };
 

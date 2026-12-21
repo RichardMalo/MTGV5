@@ -8,6 +8,7 @@ import {
   analyzeTax,
   calculateProvinceTax,
   computeBpa,
+  computeIncrementalIncomeTypeTax,
   computeOntarioHealthPremium,
   computeOverviewMaxIncome,
   taxParseUrlInputs,
@@ -19,7 +20,8 @@ import {
   taxFormatCompactMoney,
   taxFormatLiveCurrencyInput,
   taxFormatMoney,
-  taxFormatPercent
+  taxFormatPercent,
+  taxParseCurrencyInput
 } from '../../MarginalTax/src/core/format.js';
 import type { ProvinceCode } from '../../MarginalTax/src/core/types.js';
 
@@ -258,5 +260,48 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
     expect(bpaNote?.text).not.toContain('29.29%');
     // Empty query param ?income= should not parse as income: 0
     expect(taxParseUrlInputs('?income=&rrsp=')).toBeNull();
+  });
+
+  it('computes exact incremental +$10k tax across brackets & separate DTC floors, catches exact ON surtax boundary, merges NU $1 sliver, and gates &ohp=1', () => {
+    // 1. ON 2026 @ $50k + $10k eligible dividends crosses Fed $58,523 & ON $53,891 (exact ~$74.56 credit vs naive -$824 linear)
+    const on50Elig = computeIncrementalIncomeTypeTax('ON', 2026, 50_000, 10_000, 'eligible');
+    expect(on50Elig.incrementalTax).toBeCloseTo(-74.56, 0);
+    expect(on50Elig.federalTaxDelta).toBeGreaterThan(190);
+    expect(on50Elig.provincialTaxDelta).toBeLessThan(-260);
+
+    // 2. ON 2026 @ $25k + $10k eligible dividends enforces separate Fed & Prov >= $0 non-refundable floors
+    const on25Elig = computeIncrementalIncomeTypeTax('ON', 2026, 25_000, 10_000, 'eligible');
+    const on25Base = calculateProvinceTax('ON', 2026, 25_000);
+    expect(on25Elig.provincialTaxDelta).toBeCloseTo(-on25Base.provincialBasicTax, 2);
+    expect(on25Elig.incrementalTax).toBeCloseTo(-747.29, 0);
+
+    // 3. ON 2026 @ $94,901 catches Tier 1 surtax threshold (~$94,901.37 -> 31.48%) rather than skipping to $107,785
+    const on94901 = calculateProvinceTax('ON', 2026, 94_901);
+    expect(on94901.nextBracketThreshold).not.toBeNull();
+    expect(on94901.nextBracketThreshold!).toBeCloseTo(94_901.37, 1);
+    expect(on94901.nextBracketRate! * 100).toBeCloseTo(31.48, 2);
+
+    // 4. Nunavut has no degenerate <$2 combined slice while conserving exact tax
+    const nu = calculateProvinceTax('NU', 2026, 275_000);
+    for (const sl of nu.combinedSlices) {
+      expect(sl.incomeInSlice).toBeGreaterThanOrEqual(2);
+    }
+    expect(nu.combinedSlices.reduce((s, sl) => s + sl.taxInSlice, 0)).toBeCloseTo(nu.totalTax, 2);
+
+    // 5. &ohp=1 only serialized for Ontario
+    const bcUrl = taxSerializeUrlInputs({
+      province: 'BC',
+      year: 2026,
+      income: 75_000,
+      rrspContribution: 0,
+      includeOhp: true,
+      includeEmploymentAmount: false,
+      payMode: 'annual'
+    });
+    expect(bcUrl).not.toContain('ohp=');
+
+    // 6. fr-CA decimal comma parses without breaking English Backspace
+    expect(taxParseCurrencyInput('75 000,50 $')).toBe(75_000.5);
+    expect(taxParseCurrencyInput('75,00')).toBe(7_500);
   });
 });

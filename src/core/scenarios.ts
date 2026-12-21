@@ -216,6 +216,8 @@ export interface Strategy {
   monthsSaved: number;
   /** Extra cash committed per year versus regular monthly payments. */
   extraPerYear: number;
+  /** Scheduled one-time lump sum total when non-recurring lump sums are part of this strategy. */
+  oneTimeExtra?: number;
   payoffDate: Date | null;
   /** Interest saved per $1 of extra cash committed over the life of the plan. */
   perDollar: number;
@@ -432,7 +434,8 @@ export const mtgStrategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs
     cappedYearly: number,
     patch: Partial<MortgageInputs> | null,
     isCurrent = false,
-    badge?: string
+    badge?: string,
+    oneTimeExtra = 0
   ): Strategy => {
     const months = scheduleMonths(s);
     const schedExtraPerYear = Math.max(0, (s.basePayment ?? s.regularPayment) * s.periodsPerYear - monthlyBase * 12);
@@ -448,6 +451,7 @@ export const mtgStrategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs
       interestSaved,
       monthsSaved: Math.max(0, Math.round(a.baseline.numPayments - months)),
       extraPerYear: mtgRound2(Math.max(0, extraPerYear)),
+      ...(oneTimeExtra > 0 ? { oneTimeExtra: mtgRound2(oneTimeExtra) } : {}),
       payoffDate: s.payoffDate,
       // Undefined (0) when the strategy costs no extra cash, e.g. baseline monthly, regular bi-weekly, or offset-only.
       perDollar: committed >= 1 ? incrementalInterestSaved / committed : 0,
@@ -603,8 +607,20 @@ export const mtgStrategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs
         customPayment: entry.customPayment ?? 0
       };
 
+  const entryOneTimeTotal = collectOneTimeLumpSums(entry).reduce((sum, item) => sum + item.amount, 0);
   list.push(
-    build('current', 'Your current strategy', detail, entrySchedule, extraPerYear, currentCapped, currentPatch, true, badge)
+    build(
+      'current',
+      'Your current strategy',
+      detail,
+      entrySchedule,
+      extraPerYear,
+      currentCapped,
+      currentPatch,
+      true,
+      badge,
+      entryOneTimeTotal
+    )
   );
 
   return list.sort(

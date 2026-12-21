@@ -954,7 +954,7 @@
               <div class="field goal-field-sm">
                 <label for="in-goal-years">In years</label>
                 <div class="input-wrap goal-input-wrap">
-                  <input id="in-goal-years" type="number" inputmode="decimal" min="1" max="40" step="1" value="15" />
+                  <input id="in-goal-years" type="number" inputmode="decimal" min="1" max="40" step="any" value="15" />
                   <span class="suffix">yrs</span>
                 </div>
               </div>
@@ -976,7 +976,7 @@
                     <option value="10">Nov</option>
                     <option value="11">Dec</option>
                   </select>
-                  <input id="in-goal-year" type="number" inputmode="numeric" min="2026" max="2080" step="1" aria-label="Target payoff year" />
+                  <input id="in-goal-year" type="number" inputmode="numeric" min="1990" max="2100" step="1" aria-label="Target payoff year" />
                 </div>
               </div>
             </div>
@@ -1071,7 +1071,7 @@
             </button>
           </div>
 
-          <div class="chart-carousel-viewport" id="chart-carousel-viewport" tabindex="0" aria-label="Interactive mortgage charts (use Left/Right arrows to switch charts, Up/Down arrows to inspect values, Enter to apply)">
+          <div class="chart-carousel-viewport" id="chart-carousel-viewport" role="region" tabindex="0" aria-label="Interactive mortgage charts (use Left/Right arrows to switch charts, Up/Down arrows to inspect values, Enter to apply)">
             <!-- Slide 0: Balance Over Time -->
             <div class="chart-slide print-featured" id="chart-slide-0" role="tabpanel" aria-labelledby="chart-tab-0" data-slide="0" data-chart="balance" data-title="Balance over time">
               <div class="print-chart-title">Balance over time</div>
@@ -1303,6 +1303,7 @@
 
     <!-- ================= HOW THE MATH WORKS & FAQ (Below the Fold) ================= -->
     <section class="math-faq-section" id="math-faq-section" aria-labelledby="math-faq-heading">
+      <h2 class="sr-only" id="math-faq-heading">How the Math Works &amp; FAQ</h2>
       <details class="card math-faq-card" id="math-faq-details">
         <summary class="math-faq-summary">
           <span class="math-faq-lead">
@@ -1313,7 +1314,7 @@
               </svg>
             </span>
             <span class="math-faq-headline">
-              <h2 class="math-faq-title" id="math-faq-heading">How the Math Works &amp; FAQ</h2>
+              <span class="math-faq-title">How the Math Works &amp; FAQ</span>
               <span class="math-faq-sub">Compounding rules by country, accelerated payments, renewal stress-testing &amp; offset accounts</span>
             </span>
           </span>

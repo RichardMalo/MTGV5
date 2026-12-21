@@ -102,6 +102,8 @@ export interface StockQuote {
   name: string;
   exchange: string;
   currency: string;
+  /** Financial reporting currency when different from listing currency (e.g. EUR/GBP/CAD for US ADRs) */
+  financialCurrency?: string | null;
   price: number;
   previousClose: number | null;
   open: number | null;
@@ -157,6 +159,8 @@ export interface StockDetail {
   longName: string;
   exchange: string;
   currency: string;
+  /** Financial reporting currency when different from listing currency */
+  financialCurrency?: string | null;
   sector: string;
   industry: string;
   website: string | null;
@@ -286,6 +290,7 @@ export interface HoldingValuation {
   fxRateToDisplay: number;
   price: number;
   priceSource: 'live' | 'cached' | 'manual' | 'none';
+  dayChangeFresh?: boolean;
   dayChange: number;
   dayChangePercent: number;
   dayGainLoss: number;

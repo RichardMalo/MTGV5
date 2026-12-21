@@ -429,4 +429,50 @@ describe('TrueWealth Core Financial Engine', () => {
     expect(wlthFormatCompactMoney(999_600, 'USD')).toBe('$1M');
     expect(wlthFormatCompactMoney(999_600_000, 'USD')).toBe('$1B');
   });
+
+  it('conserves per-period and per-year real dollars, keeps feeDrag non-negative under market losses, and rejects impossible calendar dates', () => {
+    // 1. Atomic real-dollar conservation across both period and yearly rows
+    const realSim = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 25,
+      endAge: 45,
+      startingSum: 15_000,
+      contributionAmount: 400,
+      annualReturn: 8,
+      inflationRate: 3,
+      feeRate: 0.25,
+      showRealDollars: true
+    });
+    const sumRealRowContrib = realSim.rows.reduce((s, r) => s + r.realContribution, 0);
+    const sumRealRowGrowth = realSim.rows.reduce((s, r) => s + r.realGrowth, 0);
+    expect(15_000 + sumRealRowContrib + sumRealRowGrowth).toBeCloseTo(realSim.realEndingBalance, 2);
+
+    const sumRealYearContrib = realSim.years.reduce((s, y) => s + y.realContributed, 0);
+    const sumRealYearGrowth = realSim.years.reduce((s, y) => s + y.realGrowth, 0);
+    expect(15_000 + sumRealYearContrib + sumRealYearGrowth).toBeCloseTo(realSim.realEndingBalance, 2);
+
+    // 2. Negative returns never emit negative feeDrag
+    const bearSim = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 30,
+      endAge: 35,
+      startingSum: 50_000,
+      contributionAmount: 200,
+      annualReturn: -5,
+      feeRate: 0.5,
+      inflationRate: 2
+    });
+    expect(bearSim.totalFeeDrag).toBeGreaterThanOrEqual(0);
+    for (const r of bearSim.rows) {
+      expect(r.feeDrag).toBeGreaterThanOrEqual(0);
+    }
+
+    // 3. Calendar date rollover rejection (Feb 31 must not silently become Mar 3)
+    const fallback = new Date(2026, 0, 1);
+    const invalidFeb = wlthParseDate('2026-02-31', fallback);
+    expect(invalidFeb.getTime()).toBe(fallback.getTime());
+    const validLeap = wlthParseDate('2028-02-29', fallback);
+    expect(validLeap.getMonth()).toBe(1);
+    expect(validLeap.getDate()).toBe(29);
+  });
 });

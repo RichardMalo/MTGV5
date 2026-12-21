@@ -80,6 +80,14 @@ const WLTH_TEXT_KEYS = new Set<keyof WealthInputs>([
 
 const wlthEl = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
+const wlthCloneInputs = (src: WealthInputs): WealthInputs => ({
+  ...src,
+  ageStepMilestones: src.ageStepMilestones.map((m) => ({ ...m }))
+});
+
+let wlthInflationZeroedByRealPreset = false;
+let wlthScheduleDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+
 const wlthEscapeHtml = (s: string): string =>
   s
     .replace(/&/g, '&amp;')
@@ -1015,9 +1023,10 @@ const renderResults = (a: WealthAnalysis) => {
   const freq = WLTH_FREQUENCIES[inp.frequency];
 
   // Hero Label
+  const displayEndAge = Math.round(inp.startAge + a.plan.horizonYears);
   const targetDescriptor =
     inp.mode === 'age'
-      ? `AT AGE ${Math.round(inp.endAge)}`
+      ? `AT AGE ${displayEndAge}`
       : `BY ${wlthFormatMonthYear(a.plan.endDate, cur).toUpperCase()}`;
   wlthEl('hero-label').textContent = real
     ? `TODAY'S PURCHASING POWER ${targetDescriptor}`
@@ -1209,21 +1218,28 @@ const renderResults = (a: WealthAnalysis) => {
     advCard.hidden = true;
   }
 
-  // Wealth Composition Horizontal Bar & Purchasing Power Ledger
-  const totalPos = Math.max(1, a.plan.startingSum + a.plan.totalContributions + Math.max(0, a.plan.totalGrowth));
-  const startPct = (a.plan.startingSum / totalPos) * 100;
-  const contribPct = (a.plan.totalContributions / totalPos) * 100;
-  const growthPct = (Math.max(0, a.plan.totalGrowth) / totalPos) * 100;
+  // Wealth Composition Horizontal Bar & Purchasing Power Ledger (reconciles with active Nominal / Today's $ lens)
+  const barStartVal = a.plan.startingSum;
+  const lastRealInvested = a.plan.rows[a.plan.rows.length - 1]?.realCumulativeContributed ?? a.plan.totalInvested;
+  const barContribVal = real ? Math.max(0, lastRealInvested - barStartVal) : a.plan.totalContributions;
+  const barGrowthVal = real ? a.plan.realTotalGrowth : a.plan.totalGrowth;
+  const barInvestedTotal = barStartVal + barContribVal;
+  const barEndVal = real ? a.plan.realEndingBalance : a.plan.endingBalance;
+  const barMult = barInvestedTotal > 0 ? barEndVal / barInvestedTotal : 0;
+  const totalPos = Math.max(1, barStartVal + barContribVal + Math.max(0, barGrowthVal));
+  const startPct = (barStartVal / totalPos) * 100;
+  const contribPct = (barContribVal / totalPos) * 100;
+  const growthPct = (Math.max(0, barGrowthVal) / totalPos) * 100;
 
   wlthEl('bar-start').style.width = `${startPct.toFixed(2)}%`;
   wlthEl('bar-contrib').style.width = `${contribPct.toFixed(2)}%`;
   wlthEl('bar-growth').style.width = `${growthPct.toFixed(2)}%`;
-  wlthEl('legend-bar-start').hidden = a.plan.startingSum <= 0;
+  wlthEl('legend-bar-start').hidden = barStartVal <= 0;
 
-  wlthEl('out-bar-start').textContent = wlthFormatMoney(a.plan.startingSum, cur);
-  wlthEl('out-bar-contrib').textContent = wlthFormatMoney(a.plan.totalContributions, cur);
-  wlthEl('out-bar-growth').textContent = wlthFormatMoney(a.plan.totalGrowth, cur);
-  wlthEl('out-wealth-ratio').textContent = `${formatMultiplier(a.plan.growthMultiplier)} wealth multiplier`;
+  wlthEl('out-bar-start').textContent = wlthFormatMoney(barStartVal, cur);
+  wlthEl('out-bar-contrib').textContent = wlthFormatMoney(barContribVal, cur);
+  wlthEl('out-bar-growth').textContent = wlthFormatMoney(barGrowthVal, cur);
+  wlthEl('out-wealth-ratio').textContent = `${formatMultiplier(barMult)} ${real ? 'real ' : ''}wealth multiplier`;
   wlthEl('out-real-rate-tag').textContent = `${a.plan.realEffectiveAnnualReturn.toFixed(1)}% real CAGR`;
 
   const ledgerRows: Array<{ label: string; value: string; cls?: string }> = [
@@ -1346,7 +1362,11 @@ const wlthRenderGoalSeeker = (a: WealthAnalysis) => {
         ? ` You could reach ${wlthEscapeHtml(wlthFormatCompactMoney(res.targetWealth, cur))} with as little as <strong>${wlthEscapeHtml(
             wlthFormatMoney(res.requiredContribution, cur)
           )}${freq.shortLabel}</strong>${ageOverrideNote}.`
-        : '';
+        : res.overridesAgeSteps
+          ? ` Switching to a flat <strong>${wlthEscapeHtml(
+              wlthFormatMoney(res.requiredContribution, cur)
+            )}${freq.shortLabel}</strong>${ageOverrideNote} would match this target without step-ups.`
+          : '';
     textEl.innerHTML = `You're already on track to exceed <strong>${wlthEscapeHtml(
       wlthFormatMoney(res.targetWealth, cur)
     )}</strong>${lensNote}${earlyNote}${minNeededNote}`;
@@ -1540,6 +1560,20 @@ const renderSchedule = (a: WealthAnalysis, milestones: WlthMilestoneData[], forc
   }
 
   const fmtCell = (val: number) => (Math.abs(val) >= 10_000_000 ? wlthFormatCompactMoney(val, cur) : wlthFormatMoney(val, cur));
+  const fmtSignedCell = (val: number) =>
+    Math.abs(val) >= 10_000_000 ? formatSignedCompactMoney(val, cur) : wlthFormatSignedMoney(val, cur);
+
+  const activeSlider =
+    document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'range';
+  if (wlthScheduleView === 'period' && a.plan.rows.length > 120 && activeSlider && !forceRender) {
+    wlthScheduleDirty = true;
+    clearTimeout(wlthScheduleDebounceTimer);
+    wlthScheduleDebounceTimer = setTimeout(() => {
+      if (wlthLastAnalysis) renderSchedule(wlthLastAnalysis, wlthLastMilestones, true);
+    }, 90);
+    return;
+  }
+  clearTimeout(wlthScheduleDebounceTimer);
 
   if (wlthScheduleView === 'yearly') {
     tbody.innerHTML = a.plan.years
@@ -1561,12 +1595,15 @@ const renderSchedule = (a: WealthAnalysis, milestones: WlthMilestoneData[], forc
           a.inputs.mode === 'age'
             ? `${Math.round(y.age)} · ${y.calendarYear}`
             : `Yr ${y.year} (${y.calendarYear})`;
+        const contribVal = real ? y.realContributed : y.contributed;
+        const growthVal = real ? y.realGrowth : y.growth;
+        const investedVal = real ? y.realCumulativeContributed : y.cumulativeContributed;
         const balVal = real ? y.realEndBalance : y.endBalance;
         return `<tr data-row-year="${y.year}"${rowCls}>
           <td class="col-year">${wlthEscapeHtml(yrLabel)}${badges}</td>
-          <td class="col-contrib">${fmtCell(y.contributed)}</td>
-          <td class="col-growth${y.growth < 0 ? ' col-growth-neg' : ''}">${wlthFormatSignedMoney(y.growth, cur)}</td>
-          <td class="col-invested">${fmtCell(y.cumulativeContributed)}</td>
+          <td class="col-contrib">${fmtCell(contribVal)}</td>
+          <td class="col-growth${growthVal < 0 ? ' col-growth-neg' : ''}">${fmtSignedCell(growthVal)}</td>
+          <td class="col-invested">${fmtCell(investedVal)}</td>
           <td class="col-balance">${fmtCell(balVal)}</td>
         </tr>`;
       })
@@ -1584,13 +1621,16 @@ const renderSchedule = (a: WealthAnalysis, milestones: WlthMilestoneData[], forc
               .map((m) => `<span class="milestone-pip milestone-pill-${m.key}">${m.icon}</span>`)
               .join('')}</span>`
           : '';
+        const contribVal = real ? r.realContribution : r.contribution;
+        const growthVal = real ? r.realGrowth : r.growth;
+        const investedVal = real ? r.realCumulativeContributed : r.cumulativeContributed;
         const balVal = real ? r.realBalance : r.balance;
         return `<tr data-row-period="${r.n}"${rowCls}>
           <td class="col-num">${r.n}</td>
           <td class="col-date">${wlthEscapeHtml(wlthFormatMonthYear(r.date, cur))}${badges}</td>
-          <td class="col-contrib">${fmtCell(r.contribution)}</td>
-          <td class="col-growth${r.growth < 0 ? ' col-growth-neg' : ''}">${wlthFormatSignedMoney(r.growth, cur)}</td>
-          <td class="col-invested">${fmtCell(r.cumulativeContributed)}</td>
+          <td class="col-contrib">${fmtCell(contribVal)}</td>
+          <td class="col-growth${growthVal < 0 ? ' col-growth-neg' : ''}">${fmtSignedCell(growthVal)}</td>
+          <td class="col-invested">${fmtCell(investedVal)}</td>
           <td class="col-balance">${fmtCell(balVal)}</td>
         </tr>`;
       })
@@ -1721,6 +1761,44 @@ const wlthBindEvents = () => {
     }
 
     if (WLTH_TEXT_KEYS.has(key)) {
+      if (key === 'frequency') {
+        const prevFreq = wlthState.frequency;
+        const nextFreq = target.value as WealthInputs['frequency'];
+        const patch: Partial<WealthInputs> = { frequency: nextFreq };
+        if (nextFreq !== prevFreq && nextFreq in WLTH_FREQUENCIES) {
+          const ratio = WLTH_FREQUENCIES[prevFreq].perYear / WLTH_FREQUENCIES[nextFreq].perYear;
+          let scaled = false;
+          if (wlthState.ageStepEnabled && wlthState.ageStepMilestones.length > 0) {
+            const oldPresets = WLTH_AGE_STEP_PRESETS_BY_FREQ[prevFreq];
+            const matchedPresetIdx = oldPresets.findIndex(
+              (p) =>
+                p.milestones.length === wlthState.ageStepMilestones.length &&
+                p.milestones.every(
+                  (m, i) =>
+                    Math.abs(m.age - wlthState.ageStepMilestones[i]!.age) < 0.05 &&
+                    Math.abs(m.amount - wlthState.ageStepMilestones[i]!.amount) < 0.5
+                )
+            );
+            patch.ageStepMilestones =
+              matchedPresetIdx >= 0
+                ? WLTH_AGE_STEP_PRESETS_BY_FREQ[nextFreq][matchedPresetIdx]!.milestones.map((m) => ({ ...m }))
+                : wlthState.ageStepMilestones.map((m) => ({
+                    age: m.age,
+                    amount: Math.max(1, Math.round(m.amount * ratio))
+                  }));
+            scaled = true;
+          }
+          if (wlthState.intervalStepEnabled && wlthState.intervalStepAmount > 0) {
+            patch.intervalStepAmount = Math.max(1, Math.round(wlthState.intervalStepAmount * ratio));
+            scaled = true;
+          }
+          wlthUpdate(patch, true);
+          if (scaled) {
+            wlthShowToast(`Rescaled active step-up amounts for ${WLTH_FREQUENCIES[nextFreq].label.toLowerCase()} deposits`);
+          }
+          return;
+        }
+      }
       wlthUpdate({ [key]: target.value } as Partial<WealthInputs>, key === 'frequency' || key === 'currency');
       return;
     }
@@ -1742,6 +1820,8 @@ const wlthBindEvents = () => {
       } else if (target.type === 'number') {
         const val = Number(wlthState[key]);
         target.value = val === 0 && target.placeholder === '0' ? '' : String(val);
+      } else if (target.type === 'date' && (key === 'startDate' || key === 'endDate' || key === 'oneTimeBoostDate')) {
+        target.value = String(wlthState[key] ?? '');
       }
     },
     true
@@ -1818,10 +1898,14 @@ const wlthBindEvents = () => {
       // "Real 7%" is already inflation-adjusted — zero inflation to avoid double-deflating;
       // switching back to a nominal preset restores default 2.5% inflation if previously zeroed.
       if (Math.abs(r - 7) < 0.05) {
+        wlthInflationZeroedByRealPreset = wlthState.inflationRate > 0;
         wlthUpdate({ annualReturn: r, inflationRate: 0 }, true);
-      } else if (wlthState.inflationRate === 0) {
+        wlthShowToast('Set 7.0% real return (inflation set to 0% to avoid double-deflating)');
+      } else if (wlthState.inflationRate === 0 && wlthInflationZeroedByRealPreset) {
+        wlthInflationZeroedByRealPreset = false;
         wlthUpdate({ annualReturn: r, inflationRate: WLTH_DEFAULT_INPUTS.inflationRate }, true);
       } else {
+        wlthInflationZeroedByRealPreset = false;
         wlthUpdate({ annualReturn: r }, true);
       }
     });
@@ -2013,11 +2097,14 @@ const wlthBindEvents = () => {
   });
 
   // Goal-Seeker interactions
-  const toggleGoalSeeker = (forceOpen?: boolean) => {
+  const toggleGoalSeeker = (forceOpen?: boolean, returnFocus = false) => {
     wlthGoalSeekerOpen = forceOpen !== undefined ? forceOpen : !wlthGoalSeekerOpen;
     if (wlthLastAnalysis) wlthRenderGoalSeeker(wlthLastAnalysis);
     if (wlthGoalSeekerOpen) {
       wlthEl('goal-seeker-card').scrollIntoView({ behavior: wlthPrefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+      wlthEl<HTMLInputElement>('in-goal-target')?.focus();
+    } else if (returnFocus) {
+      wlthEl('stat-goal-card')?.focus();
     }
   };
 
@@ -2029,7 +2116,13 @@ const wlthBindEvents = () => {
     }
   });
   wlthEl('btn-open-goal-form').addEventListener('click', () => toggleGoalSeeker(true));
-  wlthEl('btn-goal-close').addEventListener('click', () => toggleGoalSeeker(false));
+  wlthEl('btn-goal-close').addEventListener('click', () => toggleGoalSeeker(false, true));
+  wlthEl('goal-seeker-card').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && wlthGoalSeekerOpen) {
+      e.preventDefault();
+      toggleGoalSeeker(false, true);
+    }
+  });
 
   document.querySelectorAll<HTMLButtonElement>('[data-goal-target]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2053,6 +2146,13 @@ const wlthBindEvents = () => {
       wlthGoalTargetAmount = parsed;
       if (wlthLastAnalysis) wlthRenderGoalSeeker(wlthLastAnalysis);
     }
+  });
+
+  wlthEl<HTMLInputElement>('in-goal-target').addEventListener('blur', (e) => {
+    const input = e.target as HTMLInputElement;
+    wlthGoalTargetAmount = Math.max(1000, wlthGoalTargetAmount);
+    input.value = wlthFormatCurrencyInput(wlthGoalTargetAmount, 0);
+    if (wlthLastAnalysis) wlthRenderGoalSeeker(wlthLastAnalysis);
   });
 
   wlthEl('btn-goal-apply').addEventListener('click', () => {
@@ -2183,16 +2283,40 @@ const wlthBindEvents = () => {
     }
   });
 
-  // Schedule View Switch (Yearly / Period)
-  document.querySelectorAll<HTMLButtonElement>('.schedule-switch-btn').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const next = btn.dataset.scheduleView as 'yearly' | 'period';
+  // Schedule View Switch (Yearly / Period) + Firefox Space-key guard inside <summary>
+  const scheduleSwitchBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.schedule-switch-btn'));
+  scheduleSwitchBtns.forEach((btn, idx) => {
+    const activate = (next: 'yearly' | 'period') => {
       if (next === wlthScheduleView) return;
       wlthScheduleView = next;
       syncScheduleSwitch();
-      if (wlthLastAnalysis) renderSchedule(wlthLastAnalysis, wlthLastMilestones);
+      if (wlthLastAnalysis) renderSchedule(wlthLastAnalysis, wlthLastMilestones, true);
+    };
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      activate(btn.dataset.scheduleView as 'yearly' | 'period');
+    });
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        e.stopPropagation();
+        const nextBtn = scheduleSwitchBtns[(idx + (e.key === 'ArrowRight' ? 1 : -1) + scheduleSwitchBtns.length) % scheduleSwitchBtns.length];
+        if (nextBtn) {
+          nextBtn.focus();
+          activate(nextBtn.dataset.scheduleView as 'yearly' | 'period');
+        }
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        activate(btn.dataset.scheduleView as 'yearly' | 'period');
+      }
+    });
+    btn.addEventListener('keyup', (e) => {
+      if (e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+      }
     });
   });
 
@@ -2205,7 +2329,11 @@ const wlthBindEvents = () => {
       wlthRender();
       wlthShowToast('Pinned Plan A cleared');
     } else {
-      wlthPinnedState = { ...wlthState };
+      if (!wlthLastAnalysis?.hasPlan) {
+        wlthShowToast('Enter a valid plan before pinning');
+        return;
+      }
+      wlthPinnedState = wlthCloneInputs(wlthState);
       wlthPinnedAnalysis = analyzeWealth(wlthPinnedState);
       wlthSavePinnedState();
       wlthRender();
@@ -2215,8 +2343,8 @@ const wlthBindEvents = () => {
 
   wlthEl('btn-pin-swap').addEventListener('click', () => {
     if (!wlthPinnedState) return;
-    const prevCurrent = { ...wlthState };
-    const nextCurrent = { ...wlthPinnedState };
+    const prevCurrent = wlthCloneInputs(wlthState);
+    const nextCurrent = wlthCloneInputs(wlthPinnedState);
     wlthPinnedState = prevCurrent;
     wlthPinnedAnalysis = analyzeWealth(wlthPinnedState);
     wlthSavePinnedState();
@@ -2227,7 +2355,7 @@ const wlthBindEvents = () => {
 
   wlthEl('btn-pin-restore').addEventListener('click', () => {
     if (!wlthPinnedState) return;
-    const restored = { ...wlthPinnedState };
+    const restored = wlthCloneInputs(wlthPinnedState);
     wlthTriggerKineticPulse();
     wlthUpdate(restored, true);
     wlthShowToast('Restored Plan A inputs');

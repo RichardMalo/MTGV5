@@ -99,12 +99,16 @@ export interface PeriodRow {
   elapsedYears: number;
   /** Contribution added this period (regular + lump sum + one-time boost) */
   contribution: number;
+  /** Inflation-adjusted contribution added this period (Today's Dollars) */
+  realContribution: number;
   /** Regular recurring contribution portion */
   regularContribution: number;
   /** Extra contribution (annual lump sum + one-time boost) */
   extraContribution: number;
   /** Investment return earned this period (net of fees) */
   growth: number;
+  /** Inflation-adjusted investment growth earned this period (Today's Dollars) */
+  realGrowth: number;
   /** Estimated fee drag during this period vs 0% fee run */
   feeDrag: number;
   /** Ending nominal portfolio balance */
@@ -134,12 +138,16 @@ export interface YearlyRow {
   startBalance: number;
   /** Total contributions added during this year (excluding initial startingSum) */
   contributed: number;
+  /** Inflation-adjusted contributions added during this year (Today's Dollars) */
+  realContributed: number;
   /** Total regular recurring contributions during this year */
   regularContributed: number;
   /** Total lump sums & windfalls added during this year */
   extraContributed: number;
   /** Total net investment growth earned during this year */
   growth: number;
+  /** Inflation-adjusted net investment growth earned during this year (Today's Dollars) */
+  realGrowth: number;
   /** Total estimated fee drag during this year */
   feeDrag: number;
   /** Ending nominal balance */
@@ -148,6 +156,8 @@ export interface YearlyRow {
   realEndBalance: number;
   /** Cumulative total cash put in (startingSum + all contributions so far) */
   cumulativeContributed: number;
+  /** Cumulative inflation-adjusted cash put in (startingSum + deflated contributions so far) */
+  realCumulativeContributed: number;
   /** Cumulative net investment growth so far */
   cumulativeGrowth: number;
   /** Cumulative inflation-adjusted growth */

@@ -207,7 +207,9 @@ export const mtgParseUrlInputs = (search: string): Partial<MortgageInputs> | nul
     patch.termYears = n;
   });
   const rawFreq = p.get('freq');
-  if (rawFreq && rawFreq in MTG_FREQUENCIES) patch.frequency = rawFreq as MortgageInputs['frequency'];
+  if (rawFreq && Object.prototype.hasOwnProperty.call(MTG_FREQUENCIES, rawFreq)) {
+    patch.frequency = rawFreq as MortgageInputs['frequency'];
+  }
   const rawStart = p.get('start');
   if (rawStart && isValidIsoDate(rawStart)) patch.startDate = rawStart;
   setNum('extra', (n) => {
@@ -1055,47 +1057,70 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     }
 
     // Federal HPA midpoint rule (12 U.S.C. § 4902(c)): first payment after the amortization midpoint
+    let baselineReason: 'ltv78' | 'midpoint' = 'ltv78';
     const midpointIdx = Math.ceil(baseline.rows.length / 2);
     const midpointRow = baseline.rows[midpointIdx];
     if (midpointRow && (!baselineAutoDate || midpointRow.date.getTime() < baselineAutoDate.getTime())) {
       baselineAutoDate = midpointRow.date;
+      baselineReason = 'midpoint';
     }
 
     if (!insurance.pmiRequestDate && plan.payoffDate) {
       insurance.pmiRequestDate = plan.payoffDate;
     }
 
+    let terminationReason: 'ltv78' | 'midpoint' | 'payoff' = baselineReason;
     if (baselineAutoDate && plan.payoffDate) {
-      insurance.pmiEndDate =
-        plan.payoffDate.getTime() < baselineAutoDate.getTime() ? plan.payoffDate : baselineAutoDate;
+      if (plan.payoffDate.getTime() < baselineAutoDate.getTime()) {
+        insurance.pmiEndDate = plan.payoffDate;
+        terminationReason = 'payoff';
+      } else {
+        insurance.pmiEndDate = baselineAutoDate;
+      }
+    } else if (baselineAutoDate) {
+      insurance.pmiEndDate = baselineAutoDate;
     } else {
-      insurance.pmiEndDate = baselineAutoDate ?? plan.payoffDate;
+      insurance.pmiEndDate = plan.payoffDate;
+      terminationReason = 'payoff';
     }
 
     let pmiMonths = 0;
     if (insurance.pmiEndDate) {
       const endMs = insurance.pmiEndDate.getTime();
-      for (const row of baseline.rows) {
-        if (row.date.getTime() >= endMs) break;
-        pmiMonths++;
-      }
-      // If loan pays off before baseline 78% LTV / midpoint is reached, include the payoff month
-      if (
-        plan.payoffDate &&
-        endMs === plan.payoffDate.getTime() &&
-        (!baselineAutoDate || endMs < baselineAutoDate.getTime())
-      ) {
-        pmiMonths = Math.min(baseline.rows.length, pmiMonths + 1);
+      if (terminationReason === 'payoff') {
+        // Count monthly escrow cycles up to and including the payoff date (<= handles both
+        // monthly dates that align with baseline.rows and bi-weekly/weekly dates falling between them)
+        for (const row of baseline.rows) {
+          if (row.date.getTime() > endMs) break;
+          pmiMonths++;
+        }
+        pmiMonths = Math.max(1, Math.min(baseline.rows.length, pmiMonths));
+      } else {
+        for (const row of baseline.rows) {
+          if (row.date.getTime() >= endMs) break;
+          pmiMonths++;
+        }
       }
     }
     insurance.pmiTotal = mtgRound2(pmiMonths * insurance.pmiMonthly);
 
     const reqDateStr = insurance.pmiRequestDate ? mtgFormatMonthYear(insurance.pmiRequestDate, inputs.country) : '';
     const autoDateStr = insurance.pmiEndDate ? mtgFormatMonthYear(insurance.pmiEndDate, inputs.country) : '';
-    const dateDetails =
-      reqDateStr && autoDateStr && reqDateStr !== autoDateStr
-        ? ` You can request removal at 80% LTV (around ${reqDateStr}); under federal HPA rules, it cancels automatically at 78% LTV on the original schedule (around ${autoDateStr}).`
-        : ` It cancels automatically once you reach 78% LTV on the original schedule${autoDateStr ? ` (around ${autoDateStr})` : ''}.`;
+    const reqEarlierThanAuto = Boolean(
+      insurance.pmiRequestDate &&
+        insurance.pmiEndDate &&
+        insurance.pmiRequestDate.getTime() < insurance.pmiEndDate.getTime() &&
+        reqDateStr !== autoDateStr
+    );
+    const autoReasonText =
+      terminationReason === 'payoff'
+        ? `ends when the loan is paid off${autoDateStr ? ` (around ${autoDateStr})` : ''}`
+        : terminationReason === 'midpoint'
+          ? `cancels automatically at the amortization midpoint under federal HPA rules${autoDateStr ? ` (around ${autoDateStr})` : ''}`
+          : `cancels automatically at 78% LTV on the original schedule${autoDateStr ? ` (around ${autoDateStr})` : ''}`;
+    const dateDetails = reqEarlierThanAuto
+      ? ` You can request removal at 80% LTV (around ${reqDateStr}); otherwise it ${autoReasonText}.`
+      : ` It ${autoReasonText}.`;
 
     notes.push({
       level: 'info',

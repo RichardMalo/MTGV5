@@ -337,7 +337,7 @@
             <div class="field grow">
               <label for="in-start-age">Starting age</label>
               <div class="input-wrap">
-                <input id="in-start-age" data-key="startAge" type="number" inputmode="decimal" min="0" max="95" step="1" />
+                <input id="in-start-age" data-key="startAge" type="number" inputmode="numeric" min="0" max="95" step="1" />
                 <span class="suffix">yrs</span>
               </div>
               <div class="slider-wrap">
@@ -347,7 +347,7 @@
             <div class="field grow">
               <label for="in-end-age">Target age</label>
               <div class="input-wrap">
-                <input id="in-end-age" data-key="endAge" type="number" inputmode="decimal" min="1" max="100" step="1" />
+                <input id="in-end-age" data-key="endAge" type="number" inputmode="numeric" min="1" max="100" step="1" />
                 <span class="suffix">yrs</span>
               </div>
               <div class="slider-wrap">
@@ -923,7 +923,7 @@
             </button>
           </div>
 
-          <div class="chart-carousel-viewport" id="chart-carousel-viewport" tabindex="0" aria-label="Interactive wealth charts (use Left/Right arrows to switch charts, Up/Down arrows to inspect values, Enter to apply)">
+          <div class="chart-carousel-viewport" id="chart-carousel-viewport" role="region" tabindex="0" aria-label="Interactive wealth charts (use Left/Right arrows to switch charts, Up/Down arrows to inspect values, Enter to apply)">
             <!-- Slide 0: Wealth Growth Over Time -->
             <div class="chart-slide print-featured" id="chart-slide-0" role="tabpanel" aria-labelledby="chart-tab-0" data-slide="0" data-chart="growth" data-title="Wealth growth over time">
               <div class="print-chart-title">Wealth growth over time</div>

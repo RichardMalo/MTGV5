@@ -49,41 +49,92 @@ const STK_FALLBACK_TO_USD_FX: Readonly<Record<string, number>> = {
   HKD: 0.128,
   SEK: 0.095,
   DKK: 0.145,
+  NOK: 0.092,
   NZD: 0.59,
   SGD: 0.74,
   KRW: 0.00072,
   BRL: 0.17,
-  TWD: 0.031
+  TWD: 0.031,
+  INR: 0.0118,
+  MXN: 0.05,
+  CNY: 0.138,
+  CNH: 0.138,
+  ZAR: 0.055,
+  ILS: 0.27,
+  PLN: 0.25,
+  SAR: 0.266,
+  IDR: 0.000063,
+  MYR: 0.225,
+  THB: 0.029,
+  PHP: 0.0172,
+  TRY: 0.028,
+  CZK: 0.043,
+  HUF: 0.0026,
+  CLP: 0.00105,
+  COP: 0.00023,
+  PEN: 0.268
 };
 
 export function inferCurrency(symbol: string, explicit?: string): string {
   if (explicit) {
     const trimmed = explicit.trim();
-    if (trimmed === 'GBp' || trimmed === 'GBX') return trimmed;
+    if (trimmed === 'GBp' || trimmed === 'GBX' || trimmed === 'ZAc' || trimmed === 'ILA') return trimmed;
     if (trimmed.length === 3) return trimmed.toUpperCase();
   }
   const sym = symbol.trim().toUpperCase();
   const cat = STK_CATALOG_BY_SYMBOL.get(sym);
   if (cat?.currency) return cat.currency;
-  if (sym.endsWith('.TO') || sym.endsWith('.V') || sym.endsWith('.NE')) return 'CAD';
+  if (sym.endsWith('.TO') || sym.endsWith('.V') || sym.endsWith('.NE') || sym.endsWith('.CN')) return 'CAD';
   if (sym.endsWith('.L')) return 'GBP';
   if (sym.endsWith('.AX')) return 'AUD';
+  if (sym.endsWith('.NZ')) return 'NZD';
   if (sym.endsWith('.T')) return 'JPY';
   if (sym.endsWith('.HK')) return 'HKD';
-  if (sym.endsWith('.DE') || sym.endsWith('.PA') || sym.endsWith('.AS')) return 'EUR';
+  if (
+    sym.endsWith('.DE') ||
+    sym.endsWith('.PA') ||
+    sym.endsWith('.AS') ||
+    sym.endsWith('.MI') ||
+    sym.endsWith('.MC') ||
+    sym.endsWith('.BR') ||
+    sym.endsWith('.HE') ||
+    sym.endsWith('.VI')
+  )
+    return 'EUR';
   if (sym.endsWith('.SW')) return 'CHF';
+  if (sym.endsWith('.ST')) return 'SEK';
+  if (sym.endsWith('.CO')) return 'DKK';
+  if (sym.endsWith('.OL')) return 'NOK';
+  if (sym.endsWith('.WA')) return 'PLN';
+  if (sym.endsWith('.NS') || sym.endsWith('.BO')) return 'INR';
+  if (sym.endsWith('.MX')) return 'MXN';
+  if (sym.endsWith('.SS') || sym.endsWith('.SZ')) return 'CNY';
+  if (sym.endsWith('.KS') || sym.endsWith('.KQ')) return 'KRW';
+  if (sym.endsWith('.TW') || sym.endsWith('.TWO')) return 'TWD';
+  if (sym.endsWith('.SI')) return 'SGD';
+  if (sym.endsWith('.SA')) return 'BRL';
+  if (sym.endsWith('.JO')) return 'ZAR';
+  if (sym.endsWith('.TA')) return 'ILS';
   return 'USD';
 }
 
 export function getFxMultiplier(
   fromCurrency: string,
   toCurrency: DisplayCurrency,
-  usdToCadRate: number
+  usdToCadRate: number,
+  liveFxToUsd?: Readonly<Record<string, number>>
 ): number {
   const rawFrom = (fromCurrency || 'USD').trim();
-  const isPence = rawFrom === 'GBp' || rawFrom === 'GBX';
-  const from = isPence ? 'GBP' : rawFrom.toUpperCase();
-  const scale = isPence ? 0.01 : 1;
+  const isSubUnit = rawFrom === 'GBp' || rawFrom === 'GBX' || rawFrom === 'ZAc' || rawFrom === 'ILA';
+  const from =
+    rawFrom === 'GBp' || rawFrom === 'GBX'
+      ? 'GBP'
+      : rawFrom === 'ZAc'
+        ? 'ZAR'
+        : rawFrom === 'ILA'
+          ? 'ILS'
+          : rawFrom.toUpperCase();
+  const scale = isSubUnit ? 0.01 : 1;
   const to = toCurrency.toUpperCase();
   const safeRate = Number.isFinite(usdToCadRate) && usdToCadRate > 0.5 ? usdToCadRate : 1.4;
 
@@ -91,7 +142,11 @@ export function getFxMultiplier(
   if (from === 'USD' && to === 'CAD') return safeRate * scale;
   if (from === 'CAD' && to === 'USD') return (1 / safeRate) * scale;
 
-  const toUsd = STK_FALLBACK_TO_USD_FX[from];
+  const liveToUsd = liveFxToUsd?.[from];
+  const toUsd =
+    liveToUsd !== undefined && Number.isFinite(liveToUsd) && liveToUsd > 0
+      ? liveToUsd
+      : STK_FALLBACK_TO_USD_FX[from];
   if (toUsd !== undefined) {
     return (to === 'CAD' ? toUsd * safeRate : toUsd) * scale;
   }
@@ -314,6 +369,7 @@ export function computePortfolioSummary(
     sortDir: SortDirection;
     displayCurrency?: DisplayCurrency;
     usdToCadRate?: number;
+    liveFxToUsd?: Readonly<Record<string, number>>;
     aaaBondYield?: number;
     details?: ReadonlyMap<string, StockDetail>;
     liveTimestampCutoff?: number;
@@ -325,6 +381,7 @@ export function computePortfolioSummary(
     sortDir,
     displayCurrency = 'USD',
     usdToCadRate = 1.4,
+    liveFxToUsd,
     aaaBondYield = STK_DEFAULT_AAA_BOND_YIELD,
     details,
     liveTimestampCutoff = Date.now() - 5 * 60_000
@@ -351,7 +408,7 @@ export function computePortfolioSummary(
     const quote = quotes.get(sym) ?? null;
     const nativeCurrency = inferCurrency(sym, quote?.currency || holding.currency);
     seenCurrencies.add(nativeCurrency);
-    const fxRateToDisplay = getFxMultiplier(nativeCurrency, displayCurrency, usdToCadRate);
+    const fxRateToDisplay = getFxMultiplier(nativeCurrency, displayCurrency, usdToCadRate, liveFxToUsd);
 
     let price = 0;
     let priceSource: HoldingValuation['priceSource'] = 'none';
@@ -434,8 +491,14 @@ export function computePortfolioSummary(
       peWeightedEarnings += marketValueDisplay / trailingPE;
     }
 
-    if (quote?.dividendYield && quote.dividendYield > 0 && marketValueDisplay > 0) {
-      divWeightedIncome += marketValueDisplay * (quote.dividendYield / 100);
+    const effectiveDivYield =
+      quote?.dividendYield && quote.dividendYield > 0
+        ? quote.dividendYield
+        : detail?.dividendYield && detail.dividendYield > 0
+          ? detail.dividendYield
+          : null;
+    if (effectiveDivYield && effectiveDivYield > 0 && marketValueDisplay > 0) {
+      divWeightedIncome += marketValueDisplay * (effectiveDivYield / 100);
       divWeightedValue += marketValueDisplay;
     }
 
@@ -455,6 +518,7 @@ export function computePortfolioSummary(
       fxRateToDisplay,
       price,
       priceSource,
+      dayChangeFresh,
       dayChange,
       dayChangePercent,
       dayGainLoss,
@@ -1084,7 +1148,10 @@ export function formatPortfolioShareText(
     } else {
       lines.push(valLine);
     }
-    const topRows = summary.rows.slice(0, 10);
+    const topRows = summary.rows
+      .slice()
+      .sort((a, b) => b.marketValueDisplay - a.marketValueDisplay)
+      .slice(0, 10);
     for (const r of topRows) {
       const pctPart =
         privacyMode === 'full' && r.unrealizedGainLossPct !== null
@@ -1146,7 +1213,7 @@ export function exportPortfolioCsv(summary: PortfolioSummary): string {
         r.holding.industry,
         r.holding.shares,
         r.price > 0 ? r.price.toFixed(r.price < 1 ? 4 : 2) : '',
-        r.quote ? r.dayChangePercent.toFixed(2) : '',
+        r.quote && r.dayChangeFresh !== false ? r.dayChangePercent.toFixed(2) : '',
         r.holding.avgCost !== null ? r.holding.avgCost.toFixed(4) : '',
         r.marketValue.toFixed(2),
         r.marketValueDisplay.toFixed(2),

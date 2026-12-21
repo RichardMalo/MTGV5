@@ -11,12 +11,27 @@ function normalizeDisplayCurrency(value: number, currency: string): { value: num
   if (currency === 'GBp' || currency === 'GBX') {
     return { value: value / 100, code: 'GBP' };
   }
+  if (currency === 'ZAc') {
+    return { value: value / 100, code: 'ZAR' };
+  }
+  if (currency === 'ILA') {
+    return { value: value / 100, code: 'ILS' };
+  }
   const code = currency && currency.length === 3 ? currency.toUpperCase() : 'USD';
   return { value, code };
 }
 
 function stkGetMoneyFormatter(currency: string, decimals: 0 | 2 | 4): Intl.NumberFormat {
-  const code = currency === 'GBp' || currency === 'GBX' ? 'GBP' : currency && currency.length === 3 ? currency.toUpperCase() : 'USD';
+  const code =
+    currency === 'GBp' || currency === 'GBX'
+      ? 'GBP'
+      : currency === 'ZAc'
+        ? 'ZAR'
+        : currency === 'ILA'
+          ? 'ILS'
+          : currency && currency.length === 3
+            ? currency.toUpperCase()
+            : 'USD';
   const cache = decimals === 0 ? stkMoney0Cache : decimals === 2 ? stkMoney2Cache : stkMoney4Cache;
   let fmt = cache.get(code);
   if (!fmt) {
@@ -157,8 +172,8 @@ export function formatTimeShort(epochMs: number): string {
 export function parseNumericInput(raw: string): number {
   const cleaned = raw
     .replace(/−/g, '-')
-    .replace(/(?:CAD|USD|GBP|EUR|AUD|NZD|CHF|HKD|JPY)/gi, '')
-    .replace(/(?:CA|US|AU|NZ|HK)?[$£€¥%,\s]/gi, '');
+    .replace(/(?:CAD|USD|GBP|EUR|AUD|NZD|CHF|HKD|JPY|INR|MXN|CNY|ZAR|ILS|NOK|SEK|DKK|PLN|KRW|BRL|TWD|SGD)/gi, '')
+    .replace(/(?:CA|US|AU|NZ|HK|MX|CN|SG|BR|A|C|S|R)?[$£€¥₹₪%,\s]/gi, '');
   if (!cleaned) return NaN;
   const num = Number(cleaned);
   return Number.isFinite(num) ? num : NaN;
@@ -176,10 +191,13 @@ export function stkEscapeHtml(str: string): string {
 export function csvEscape(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return '';
   const str = String(value);
-  if (/[",\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
+  // Neutralize spreadsheet formula triggers on non-numeric text cells (Excel / Sheets / LibreOffice)
+  const isNumericString = /^-?\d+(?:\.\d+)?$/.test(str);
+  const safe = typeof value === 'string' && !isNumericString && /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return str;
+  return safe;
 }
 
 const STK_FLAG_SVGS: Record<string, string> = {

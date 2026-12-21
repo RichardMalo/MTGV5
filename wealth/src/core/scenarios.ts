@@ -97,10 +97,14 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
     inp.mode === 'age' ? `${formatAge(age)} · ${dt.getFullYear()}` : wlthFormatMonthYear(dt, cur);
 
   // 1. Compounding Crossover: First year annual investment growth exceeds annual contributions
-  const crossoverYr = years.find((y) => y.contributed > 0 && y.growth > y.contributed);
+  const yrContrib = (y: YearlyRow) => (real ? y.realContributed : y.contributed);
+  const yrGrowth = (y: YearlyRow) => (real ? y.realGrowth : y.growth);
+  const crossoverYr = years.find((y) => yrContrib(y) > 0 && yrGrowth(y) > yrContrib(y));
   if (crossoverYr) {
     const pRow = rows.find((r) => r.year === crossoverYr.year && r.n === Math.min(rows.length, crossoverYr.year * a.plan.periodsPerYear)) ?? rows[rows.length - 1]!;
-    const paceRatio = crossoverYr.contributed > 0 ? (crossoverYr.growth / crossoverYr.contributed).toFixed(2) : '1.00';
+    const cVal = yrContrib(crossoverYr);
+    const gVal = yrGrowth(crossoverYr);
+    const paceRatio = cVal > 0 ? (gVal / cVal).toFixed(2) : '1.00';
     milestones.push({
       key: 'crossover',
       icon: '⚡',
@@ -112,18 +116,18 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
       age: crossoverYr.age,
       elapsedYears: crossoverYr.elapsedYears,
       balance: yearBalance(crossoverYr, real),
-      mainMetric: `+${wlthFormatCompactMoney(crossoverYr.growth, cur)}/yr`,
-      subMetric: `vs ${wlthFormatCompactMoney(crossoverYr.contributed, cur)} put in`,
+      mainMetric: `+${wlthFormatCompactMoney(gVal, cur)}/yr`,
+      subMetric: `vs ${wlthFormatCompactMoney(cVal, cur)} put in`,
       description: 'Annual market gains overtake yearly deposits.',
       targetTag: dateOrAgeLabel(crossoverYr.age, crossoverYr.endDate),
       explainHeadline: 'Yearly pace tipping point: your portfolio earns more in a single year than you deposit.',
       explainNumbers: `In Year ${crossoverYr.year} (${dateOrAgeLabel(crossoverYr.age, crossoverYr.endDate)}), compounding generates +${wlthFormatMoney(
-        crossoverYr.growth,
+        gVal,
         cur
-      )} while your deposits that year total ${wlthFormatMoney(crossoverYr.contributed, cur)} (${paceRatio}× your contribution pace), bringing your balance to ${wlthFormatMoney(
+      )} while your deposits that year total ${wlthFormatMoney(cVal, cur)} (${paceRatio}× your contribution pace), bringing your balance to ${wlthFormatMoney(
         yearBalance(crossoverYr, real),
         cur
-      )}.`,
+      )}${real ? " in today's dollars" : ''}.`,
       explainContext:
         'Difference vs. ½ 50% Gains: Crossover measures single-year speed (annual growth > annual deposits), whereas 50% Gains measures your lifetime cumulative total.'
     });
@@ -141,7 +145,8 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
     const yrA = years.find((y) => y.year === rowA.year) ?? years[years.length - 1]!;
     const labelA = `First ${wlthFormatCompactMoney(thresholdA, cur)}`;
     const balA = real ? rowA.realBalance : rowA.balance;
-    const annualThrowOff = thresholdA * (Math.max(0, a.plan.effectiveAnnualReturn) / 100);
+    const activeRatePct = real ? a.plan.realEffectiveAnnualReturn : a.plan.effectiveAnnualReturn;
+    const annualThrowOff = thresholdA * (Math.max(0, activeRatePct) / 100);
     milestones.push({
       key: 'hundredk',
       icon: '◈',
@@ -170,7 +175,7 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
       )}) with ${wlthFormatMoney(real ? rowA.realCumulativeContributed : rowA.cumulativeContributed, cur)} invested and ${wlthFormatSignedMoney(
         real ? rowA.realBalance - rowA.realCumulativeContributed : rowA.cumulativeGrowth,
         cur
-      )} in market gains. At ${a.plan.effectiveAnnualReturn.toFixed(1)}% net return, ${wlthFormatCompactMoney(
+      )} in market gains. At ${activeRatePct.toFixed(1)}% ${real ? 'real' : 'net'} return, ${wlthFormatCompactMoney(
         thresholdA,
         cur
       )} generates roughly +${wlthFormatMoney(annualThrowOff, cur)}/yr on its own.`,
@@ -180,10 +185,17 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
   }
 
   // 3. 50% Compounding Landmark: Cumulative market growth overtakes cumulative cash invested
-  const halfYr = years.find((y) => y.cumulativeGrowth >= y.cumulativeContributed && y.cumulativeGrowth > 0);
+  const halfYr = years.find((y) =>
+    real
+      ? y.realCumulativeGrowth >= y.realCumulativeContributed && y.realCumulativeGrowth > 0
+      : y.cumulativeGrowth >= y.cumulativeContributed && y.cumulativeGrowth > 0
+  );
   if (halfYr) {
     const pRow = rows.find((r) => r.year === halfYr.year && r.n === Math.min(rows.length, halfYr.year * a.plan.periodsPerYear)) ?? rows[rows.length - 1]!;
-    const gainPct = Math.round(halfYr.growthShare * 100);
+    const halfBal = yearBalance(halfYr, real);
+    const halfGrowth = real ? halfYr.realCumulativeGrowth : halfYr.cumulativeGrowth;
+    const halfInvested = real ? halfYr.realCumulativeContributed : halfYr.cumulativeContributed;
+    const gainPct = halfBal > 0 ? Math.round((halfGrowth / halfBal) * 100) : 0;
     milestones.push({
       key: 'halfgrowth',
       icon: '½',
@@ -194,20 +206,20 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
       date: halfYr.endDate,
       age: halfYr.age,
       elapsedYears: halfYr.elapsedYears,
-      balance: yearBalance(halfYr, real),
-      mainMetric: wlthFormatCompactMoney(yearBalance(halfYr, real), cur),
+      balance: halfBal,
+      mainMetric: wlthFormatCompactMoney(halfBal, cur),
       subMetric: `${gainPct}% market gains`,
       description: 'Over half your wealth is pure market growth.',
       targetTag: dateOrAgeLabel(halfYr.age, halfYr.endDate),
       explainHeadline: 'Lifetime total tipping point: more than half of your entire balance is pure market profit, not your own deposits.',
       explainNumbers: `By Year ${halfYr.year} (${dateOrAgeLabel(halfYr.age, halfYr.endDate)}), you have deposited ${wlthFormatMoney(
-        real ? pRow.realCumulativeContributed : halfYr.cumulativeContributed,
+        halfInvested,
         cur
       )} total out of pocket while your balance reaches ${wlthFormatMoney(
-        yearBalance(halfYr, real),
+        halfBal,
         cur
       )} — meaning ${wlthFormatSignedMoney(
-        real ? halfYr.realCumulativeGrowth : halfYr.cumulativeGrowth,
+        halfGrowth,
         cur
       )} (${gainPct}%) is pure compounding profit.`,
       explainContext:
@@ -229,7 +241,10 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
     const yrM = years.find((y) => y.year === rowM.year) ?? years[years.length - 1]!;
     const titleM = thresholdM === 1_000_000 ? 'Millionaire' : `${wlthFormatCompactMoney(thresholdM, cur)} Club`;
     const balM = real ? rowM.realBalance : rowM.balance;
-    const growthPctM = rowM.balance > 0 ? Math.round((rowM.cumulativeGrowth / rowM.balance) * 100) : 0;
+    const growthPctM =
+      balM > 0
+        ? Math.round(((real ? rowM.realBalance - rowM.realCumulativeContributed : rowM.cumulativeGrowth) / balM) * 100)
+        : 0;
     const swrMoM = (thresholdM * (inp.safeWithdrawalRate / 100)) / 12;
     milestones.push({
       key: 'million',
@@ -277,11 +292,16 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
   const lastRow = rows[rows.length - 1]!;
   const finalBal = activeBalance(a.plan, real);
   const finalSwrMo = real ? a.plan.realMonthlySafeWithdrawal : a.plan.monthlySafeWithdrawal;
+  const finalInvested = real ? lastRow.realCumulativeContributed : a.plan.totalInvested;
+  const finalGrowth = real ? a.plan.realTotalGrowth : a.plan.totalGrowth;
+  const finalMult = finalInvested > 0 ? finalBal / finalInvested : 0;
+  const finalSharePct = finalBal > 0 ? (finalGrowth / finalBal) * 100 : 0;
+  const displayEndAge = Math.round(inp.startAge + a.plan.horizonYears);
   milestones.push({
     key: 'horizon',
     icon: '♛',
-    title: inp.mode === 'age' ? `Age ${Math.round(inp.endAge)}` : 'Target',
-    shortLabel: inp.mode === 'age' ? `Age ${Math.round(inp.endAge)}` : String(lastYr.calendarYear),
+    title: inp.mode === 'age' ? `Age ${displayEndAge}` : 'Target',
+    shortLabel: inp.mode === 'age' ? `Age ${displayEndAge}` : String(lastYr.calendarYear),
     year: lastYr.year,
     periodIndex: lastRow.n,
     date: lastYr.endDate,
@@ -290,19 +310,28 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
     balance: finalBal,
     mainMetric: wlthFormatCompactMoney(finalBal, cur),
     subMetric: `${wlthFormatCompactMoney(finalSwrMo, cur)}/mo @ ${inp.safeWithdrawalRate}%`,
-    description: `${formatMultiplier(a.plan.growthMultiplier)} your cash (${Math.round(
-      Math.max(0, a.plan.growthSharePct)
+    description: `${formatMultiplier(finalMult)} your cash (${Math.round(
+      Math.max(0, finalSharePct)
     )}% market gains).`,
     targetTag: dateOrAgeLabel(lastYr.age, lastYr.endDate),
     explainHeadline: `Your finish-line portfolio after ${formatYearsShort(a.plan.horizonYears)} of disciplined compounding.`,
-    explainNumbers: `Your ${wlthFormatMoney(a.plan.totalInvested, cur)} total cash invested multiplies ${formatMultiplier(
-      a.plan.growthMultiplier
-    )} to ${wlthFormatMoney(a.plan.endingBalance, cur)} nominal (${wlthFormatMoney(
-      a.plan.realEndingBalance,
-      cur
-    )} in today's purchasing power), with ${wlthFormatSignedMoney(a.plan.totalGrowth, cur)} (${Math.round(
-      Math.max(0, a.plan.growthSharePct)
-    )}%) created purely by market growth.`,
+    explainNumbers: real
+      ? `Your ${wlthFormatMoney(finalInvested, cur)} in inflation-adjusted deposits multiplies ${formatMultiplier(
+          finalMult
+        )} to ${wlthFormatMoney(finalBal, cur)} in today's purchasing power (${wlthFormatMoney(
+          a.plan.endingBalance,
+          cur
+        )} nominal), with ${wlthFormatSignedMoney(finalGrowth, cur)} (${Math.round(
+          Math.max(0, finalSharePct)
+        )}%) created purely by real market growth.`
+      : `Your ${wlthFormatMoney(a.plan.totalInvested, cur)} total cash invested multiplies ${formatMultiplier(
+          a.plan.growthMultiplier
+        )} to ${wlthFormatMoney(a.plan.endingBalance, cur)} nominal (${wlthFormatMoney(
+          a.plan.realEndingBalance,
+          cur
+        )} in today's purchasing power), with ${wlthFormatSignedMoney(a.plan.totalGrowth, cur)} (${Math.round(
+          Math.max(0, a.plan.growthSharePct)
+        )}%) created purely by market growth.`,
     explainContext: `At your ${inp.safeWithdrawalRate}% Safe Withdrawal Rate, this portfolio supports ${wlthFormatMoney(
       a.plan.monthlySafeWithdrawal,
       cur
@@ -328,6 +357,7 @@ export interface WlthDelayPoint {
   realLostWealth: number;
   costPerDayWaiting: number;
   totalInvested: number;
+  realTotalInvested: number;
 }
 
 export const wlthCostOfWaiting = (a: WealthAnalysis): WlthDelayPoint[] => {
@@ -339,6 +369,7 @@ export const wlthCostOfWaiting = (a: WealthAnalysis): WlthDelayPoint[] => {
 
   const nowNom = a.plan.endingBalance;
   const nowReal = a.plan.realEndingBalance;
+  const nowRealInvested = a.plan.rows[a.plan.rows.length - 1]?.realCumulativeContributed ?? a.plan.totalInvested;
 
   return delays.map((delayYears) => {
     if (delayYears === 0) {
@@ -350,31 +381,37 @@ export const wlthCostOfWaiting = (a: WealthAnalysis): WlthDelayPoint[] => {
         lostWealth: 0,
         realLostWealth: 0,
         costPerDayWaiting: 0,
-        totalInvested: a.plan.totalInvested
+        totalInvested: a.plan.totalInvested,
+        realTotalInvested: nowRealInvested
       };
     }
 
     const delayedInputs: WealthInputs = { ...a.inputs };
     const shiftedStart = wlthAddMonthsClamped(a.plan.startDate, delayYears * 12);
     delayedInputs.startDate = toIsoDate(shiftedStart);
-    delayedInputs.startAge = Math.min(95, a.inputs.startAge + delayYears);
+    const maxStartAge = Math.max(0, a.inputs.endAge - 1);
+    delayedInputs.startAge = Math.min(maxStartAge, a.inputs.startAge + delayYears);
 
     const sim = runSimulation(delayedInputs, { skipFeeTwin: true });
     // Deflate to TODAY'S dollars using the full target horizon (not horizonYears - delayYears)
     const todayDeflator = Math.pow(1 + a.inputs.inflationRate / 100, a.plan.horizonYears);
+    const delayDeflator = Math.pow(1 + a.inputs.inflationRate / 100, delayYears);
     const realEndInTodaysDollars = sim.endingBalance / todayDeflator;
+    const simRealInvested =
+      (sim.rows[sim.rows.length - 1]?.realCumulativeContributed ?? sim.totalInvested) / delayDeflator;
     const lostWealth = Math.max(0, nowNom - sim.endingBalance);
     const realLostWealth = Math.max(0, nowReal - realEndInTodaysDollars);
 
     return {
       delayYears,
-      startAge: a.inputs.startAge + delayYears,
+      startAge: delayedInputs.startAge,
       endingBalance: sim.endingBalance,
       realEndingBalance: realEndInTodaysDollars,
       lostWealth,
       realLostWealth,
       costPerDayWaiting: lostWealth / (delayYears * 365.25),
-      totalInvested: sim.totalInvested
+      totalInvested: sim.totalInvested,
+      realTotalInvested: simRealInvested
     };
   });
 };
@@ -390,8 +427,10 @@ export interface WealthStrategy {
   endingBalance: number;
   realEndingBalance: number;
   totalInvested: number;
+  realTotalInvested: number;
   totalGrowth: number;
   multiplier: number;
+  realMultiplier: number;
   deltaVsCurrent: number;
   isCurrent: boolean;
   isApplied: boolean;
@@ -414,7 +453,10 @@ export const wlthStrategyLeaderboard = (a: WealthAnalysis): WealthStrategy[] => 
     yearly: 1200
   };
   const boostAmt = boostByFreq[inp.frequency];
-  const doubledContrib = inp.contributionAmount > 0 ? wlthRound2(inp.contributionAmount * 2) : boostAmt * 2.5;
+  const doubledContrib = Math.min(
+    10_000_000,
+    inp.contributionAmount > 0 ? wlthRound2(inp.contributionAmount * 2) : boostAmt * 2.5
+  );
   const careerPreset = WLTH_AGE_STEP_PRESETS_BY_FREQ[inp.frequency][0]!;
   const intervalPreset = WLTH_INTERVAL_STEP_PRESETS_BY_FREQ[inp.frequency][1]!;
 
@@ -448,14 +490,14 @@ export const wlthStrategyLeaderboard = (a: WealthAnalysis): WealthStrategy[] => 
     {
       id: 'hysa',
       label: 'High-Yield Savings (4.0%)',
-      detail: `Same deposits parked in a 4.0% cash savings account`,
-      patch: { annualReturn: WLTH_HYSA_BENCHMARK_RATE, feeRate: 0 }
+      detail: `Steady deposits parked in a 4.0% cash savings account`,
+      patch: { annualReturn: WLTH_HYSA_BENCHMARK_RATE, feeRate: 0, ageStepEnabled: false, intervalStepEnabled: false, annualEscalation: 0 }
     },
     {
       id: 'balanced',
       label: 'Balanced 60/40 (8.0%)',
-      detail: `60% Equities / 40% Bonds with 0.05% ETF fee`,
-      patch: { annualReturn: 8.0, feeRate: 0.05 }
+      detail: `60% Equities / 40% Bonds with 0.05% ETF fee, steady deposits`,
+      patch: { annualReturn: 8.0, feeRate: 0.05, ageStepEnabled: false, intervalStepEnabled: false, annualEscalation: 0 }
     },
     {
       id: 'sp500',
@@ -512,6 +554,9 @@ export const wlthStrategyLeaderboard = (a: WealthAnalysis): WealthStrategy[] => 
     }
   ];
 
+  const curRealInvested = a.plan.rows[a.plan.rows.length - 1]?.realCumulativeContributed ?? a.plan.totalInvested;
+  const curRealMult = curRealInvested > 0 ? a.plan.realEndingBalance / curRealInvested : 0;
+
   const results: WealthStrategy[] = defs.map((def) => {
     if (def.isCurrent || !def.patch) {
       return {
@@ -521,8 +566,10 @@ export const wlthStrategyLeaderboard = (a: WealthAnalysis): WealthStrategy[] => 
         endingBalance: a.plan.endingBalance,
         realEndingBalance: a.plan.realEndingBalance,
         totalInvested: a.plan.totalInvested,
+        realTotalInvested: curRealInvested,
         totalGrowth: a.plan.totalGrowth,
         multiplier: a.plan.growthMultiplier,
+        realMultiplier: curRealMult,
         deltaVsCurrent: 0,
         isCurrent: true,
         isApplied: true,
@@ -533,6 +580,8 @@ export const wlthStrategyLeaderboard = (a: WealthAnalysis): WealthStrategy[] => 
 
     const sim = runSimulation({ ...inp, ...def.patch }, { skipFeeTwin: true });
     const simVal = activeBalance(sim, inp.showRealDollars);
+    const simRealInvested = sim.rows[sim.rows.length - 1]?.realCumulativeContributed ?? sim.totalInvested;
+    const simRealMult = simRealInvested > 0 ? sim.realEndingBalance / simRealInvested : 0;
 
     const sameRet = def.patch.annualReturn === undefined || Math.abs(inp.annualReturn - def.patch.annualReturn) < 0.05;
     const sameFee = def.patch.feeRate === undefined || Math.abs(inp.feeRate - def.patch.feeRate) < 0.01;
@@ -541,13 +590,15 @@ export const wlthStrategyLeaderboard = (a: WealthAnalysis): WealthStrategy[] => 
     const sameContrib =
       def.patch.contributionAmount === undefined ||
       Math.abs(inp.contributionAmount - def.patch.contributionAmount) < 0.5;
+    const sortedUserMs = inp.ageStepMilestones.slice().sort((x, y) => x.age - y.age);
+    const sortedDefMs = def.patch.ageStepMilestones?.slice().sort((x, y) => x.age - y.age);
     const sameAgeMilestones =
-      def.patch.ageStepMilestones === undefined ||
-      (inp.ageStepMilestones.length === def.patch.ageStepMilestones.length &&
-        inp.ageStepMilestones.every(
+      sortedDefMs === undefined ||
+      (sortedUserMs.length === sortedDefMs.length &&
+        sortedUserMs.every(
           (m, i) =>
-            Math.abs(m.age - def.patch!.ageStepMilestones![i]!.age) < 0.05 &&
-            Math.abs(m.amount - def.patch!.ageStepMilestones![i]!.amount) < 0.5
+            Math.abs(m.age - sortedDefMs[i]!.age) < 0.05 &&
+            Math.abs(m.amount - sortedDefMs[i]!.amount) < 0.5
         ));
     const sameAgeStep =
       def.patch.ageStepEnabled === undefined ||
@@ -567,8 +618,10 @@ export const wlthStrategyLeaderboard = (a: WealthAnalysis): WealthStrategy[] => 
       endingBalance: sim.endingBalance,
       realEndingBalance: sim.realEndingBalance,
       totalInvested: sim.totalInvested,
+      realTotalInvested: simRealInvested,
       totalGrowth: sim.totalGrowth,
       multiplier: sim.growthMultiplier,
+      realMultiplier: simRealMult,
       deltaVsCurrent: simVal - curVal,
       isCurrent: false,
       isApplied,
@@ -683,9 +736,18 @@ export interface TippingAnalysis {
 
 export const tippingPointAnalysis = (a: WealthAnalysis): TippingAnalysis => {
   const years = a.plan.years;
-  const crossoverYear = years.find((y) => y.contributed > 0 && y.growth > y.contributed) ?? null;
-  const halfGrowthYear = years.find((y) => y.cumulativeGrowth >= y.cumulativeContributed && y.cumulativeGrowth > 0) ?? null;
-  const peakAnnualGrowth = years.reduce((mx, y) => Math.max(mx, y.growth), 0);
+  const real = a.inputs.showRealDollars;
+  const crossoverYear =
+    years.find((y) =>
+      real ? y.realContributed > 0 && y.realGrowth > y.realContributed : y.contributed > 0 && y.growth > y.contributed
+    ) ?? null;
+  const halfGrowthYear =
+    years.find((y) =>
+      real
+        ? y.realCumulativeGrowth >= y.realCumulativeContributed && y.realCumulativeGrowth > 0
+        : y.cumulativeGrowth >= y.cumulativeContributed && y.cumulativeGrowth > 0
+    ) ?? null;
+  const peakAnnualGrowth = years.reduce((mx, y) => Math.max(mx, real ? y.realGrowth : y.growth), 0);
   return { years, crossoverYear, halfGrowthYear, peakAnnualGrowth };
 };
 

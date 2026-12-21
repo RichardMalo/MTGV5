@@ -288,4 +288,23 @@ describe("Benjamin Graham's Revised Valuation Formula (V = EPS × (8.5 + 2g) × 
     expect(staticFeed.growthSource).toBe('forward-eps');
     expect(staticFeed.growthRate).toBeCloseTo(15, 1);
   });
+
+  it('uses price/trailingPE listing EPS when financialCurrency differs from listing currency even within 1.08x FX', () => {
+    // EUR ADR trading in USD at $108 with trailingPE=20 (implied USD EPS=$5.40), raw EPS reported in EUR=5.00
+    const eurAdr = evaluateGrahamValuation({
+      price: 108,
+      assetType: 'ADR',
+      quote: makeBaseQuote({
+        currency: 'USD',
+        financialCurrency: 'EUR',
+        price: 108,
+        epsTTM: 5.0,
+        trailingPE: 20
+      }),
+      customGrowthRate: 10,
+      aaaBondYield: 4.4
+    });
+    expect(eurAdr.eps).toBeCloseTo(5.4, 4);
+    expect(eurAdr.intrinsicValue).toBeCloseTo(5.4 * 28.5, 2);
+  });
 });

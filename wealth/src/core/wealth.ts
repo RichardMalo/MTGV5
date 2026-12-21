@@ -31,13 +31,20 @@ export const wlthClamp = (v: number, min: number, max: number): number => Math.m
 
 export const wlthRound2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 
-/** Parses YYYY-MM-DD as a local calendar Date without UTC timezone drift. */
+/** Parses YYYY-MM-DD as a local calendar Date without UTC timezone drift, rejecting invalid calendar dates. */
 export const wlthParseDate = (iso: string | undefined, fallback?: Date): Date => {
   if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
     const [y, m, d] = iso.split('-').map(Number);
-    if (y && m && d) {
+    if (y && m && d && y >= 1900 && y <= 2200 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
       const dt = new Date(y, m - 1, d);
-      if (!Number.isNaN(dt.getTime())) return dt;
+      if (
+        !Number.isNaN(dt.getTime()) &&
+        dt.getFullYear() === y &&
+        dt.getMonth() === m - 1 &&
+        dt.getDate() === d
+      ) {
+        return dt;
+      }
     }
   }
   if (fallback) return new Date(fallback.getFullYear(), fallback.getMonth(), fallback.getDate());
@@ -410,6 +417,7 @@ export const runSimulation = (
   const grossPeriodRate = effectivePeriodRate(grossEar, p);
 
   let balance = inp.startingSum;
+  let prevRealBalance = inp.startingSum;
   let grossBalance = inp.startingSum;
   let cumulativeContributed = inp.startingSum;
   let cumulativeGrowth = 0;
@@ -423,9 +431,11 @@ export const runSimulation = (
   let curYear = 1;
   let yrStartBalance = inp.startingSum;
   let yrContributed = 0;
+  let yrRealContributed = 0;
   let yrRegular = 0;
   let yrExtra = 0;
   let yrGrowth = 0;
+  let yrRealGrowth = 0;
   let yrFeeDrag = 0;
 
   for (let n = 1; n <= totalPeriods; n++) {
@@ -440,9 +450,11 @@ export const runSimulation = (
       curYear = yearIdx;
       yrStartBalance = balance;
       yrContributed = 0;
+      yrRealContributed = 0;
       yrRegular = 0;
       yrExtra = 0;
       yrGrowth = 0;
+      yrRealGrowth = 0;
       yrFeeDrag = 0;
     }
 
@@ -480,7 +492,7 @@ export const runSimulation = (
     }
 
     const feeGap = trackFees ? Math.max(0, grossBalance - balance) : 0;
-    const periodFeeDrag = feeGap - prevFeeGap;
+    const periodFeeDrag = trackFees ? Math.max(0, feeGap - prevFeeGap) : 0;
     prevFeeGap = feeGap;
 
     cumulativeContributed += totalContrib;
@@ -489,7 +501,10 @@ export const runSimulation = (
     const deflator = Math.pow(1 + inflationDec, elapsedYears);
     const startDeflator = Math.pow(1 + inflationDec, Math.max(0, elapsedYears - periodFrac / p));
     const realBalance = balance / deflator;
-    realCumulativeContributed += startDeposits / startDeflator + endDeposits / deflator;
+    const realContribution = startDeposits / startDeflator + endDeposits / deflator;
+    const realGrowth = realBalance - prevRealBalance - realContribution;
+    prevRealBalance = realBalance;
+    realCumulativeContributed += realContribution;
 
     const dt = isStub ? endDate : dateForPeriod(startDate, inp.frequency, n, elapsedYears);
     const age = baseAge + elapsedYears;
@@ -501,9 +516,11 @@ export const runSimulation = (
       age,
       elapsedYears,
       contribution: totalContrib,
+      realContribution,
       regularContribution: regularContrib,
       extraContribution: extraContrib,
       growth,
+      realGrowth,
       feeDrag: periodFeeDrag,
       balance,
       realBalance,
@@ -513,9 +530,11 @@ export const runSimulation = (
     });
 
     yrContributed += totalContrib;
+    yrRealContributed += realContribution;
     yrRegular += regularContrib;
     yrExtra += extraContrib;
     yrGrowth += growth;
+    yrRealGrowth += realGrowth;
     yrFeeDrag += periodFeeDrag;
 
     const isYearEnd = periodInYear === p || n === totalPeriods;
@@ -529,13 +548,16 @@ export const runSimulation = (
         elapsedYears,
         startBalance: yrStartBalance,
         contributed: yrContributed,
+        realContributed: yrRealContributed,
         regularContributed: yrRegular,
         extraContributed: yrExtra,
         growth: yrGrowth,
+        realGrowth: yrRealGrowth,
         feeDrag: yrFeeDrag,
         endBalance: balance,
         realEndBalance: realBalance,
         cumulativeContributed,
+        realCumulativeContributed,
         cumulativeGrowth,
         realCumulativeGrowth: realBalance - realCumulativeContributed,
         growthExceedsContribution: yrGrowth > yrContributed && yrGrowth > 0,

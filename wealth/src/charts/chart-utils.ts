@@ -376,7 +376,8 @@ export const wlthInitHiDpiCanvas = (
   width: number,
   height: number
 ): CanvasRenderingContext2D | null => {
-  const dpr = typeof window !== 'undefined' ? Math.max(2, window.devicePixelRatio || 2) : 2;
+  const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 2 : 2;
+  const dpr = Math.min(3, Math.max(2, rawDpr));
   const targetW = Math.max(1, Math.round(width * dpr));
   const targetH = Math.max(1, Math.round(height * dpr));
   const cssW = `${width}px`;

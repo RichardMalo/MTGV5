@@ -479,5 +479,31 @@ describe('Portfolio Position Math & Valuation', () => {
     });
     expect(summary.totalDayChange).toBe(0);
     expect(summary.totalDayChangePct).toBe(0);
+    expect(summary.rows[0].dayChangeFresh).toBe(false);
+    // Stale day change exports blank rather than misleading 0.00
+    const staleCsv = exportPortfolioCsv(summary);
+    expect(staleCsv.split('\n')[1]).toContain('250.00,,');
+  });
+
+  it('normalizes ZAc/ILA sub-units, parses multi-country currency prefixes, applies live FX overrides, and neutralizes CSV formula triggers', () => {
+    expect(formatPrice(12500, 'ZAc')).toContain('125.00');
+    expect(formatPrice(5400, 'ILA')).toContain('54.00');
+    expect(parseNumericInput('A$120.50')).toBe(120.5);
+    expect(parseNumericInput('MX$45.25')).toBe(45.25);
+
+    // Fallback & live FX override for expanded international currencies
+    expect(getFxMultiplier('INR', 'USD', 1.4)).toBeLessThan(0.02);
+    expect(getFxMultiplier('ZAR', 'USD', 1.4, { ZAR: 0.06 })).toBeCloseTo(0.06, 6);
+    expect(getFxMultiplier('ZAc', 'USD', 1.4, { ZAR: 0.06 })).toBeCloseTo(0.0006, 6);
+
+    // Formula trigger neutralization in CSV export
+    const risky = mutateHoldings([], { symbol: 'TEST', name: '=HYPERLINK("http://x")', shares: 5, avgCost: 10, mode: 'add' }).holdings;
+    const summary = computePortfolioSummary(risky, new Map([['TEST', makeQuote('TEST', 12, 15, 0.5, 'USD')]]), {
+      isDark: false,
+      sortBy: 'symbol',
+      sortDir: 'asc'
+    });
+    const csv = exportPortfolioCsv(summary);
+    expect(csv).toContain(`"'=HYPERLINK`);
   });
 });

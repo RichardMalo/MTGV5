@@ -243,6 +243,7 @@ let mtgAmortLabelEls: HTMLElement[] | null = null;
 let mtgTermLabelEls: HTMLElement[] | null = null;
 let mtgInsLabelEls: HTMLElement[] | null = null;
 let mtgScheduleSwitchBtns: HTMLButtonElement[] | null = null;
+let mtgScheduleDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 
 const getDownPctPills = () =>
   (mtgDownPctPills ??= Array.from(document.querySelectorAll<HTMLButtonElement>('[data-down-pct]')));
@@ -629,6 +630,13 @@ const mtgBindSuiteSwitcher = () => {
     });
   });
 
+  switcher.addEventListener('focusout', (e) => {
+    const next = e.relatedTarget as Node | null;
+    if (!popover.hidden && (!next || !switcher.contains(next))) {
+      mtgSetSuitePopoverOpen(false);
+    }
+  });
+
   document.addEventListener('click', (e) => {
     if (!popover.hidden && e.target instanceof Node && !switcher.contains(e.target)) {
       mtgSetSuitePopoverOpen(false);
@@ -727,6 +735,13 @@ const mtgBindThemePopover = () => {
     }
   });
 
+  control.addEventListener('focusout', (e) => {
+    const next = e.relatedTarget as Node | null;
+    if (!popover.hidden && (!next || !control.contains(next))) {
+      mtgSetThemePopoverOpen(false);
+    }
+  });
+
   document.addEventListener('click', (e) => {
     if (!popover.hidden && e.target instanceof Node && !control.contains(e.target)) {
       mtgSetThemePopoverOpen(false);
@@ -743,12 +758,48 @@ const mtgBindThemePopover = () => {
 // ---------- toast notifications ----------
 
 let mtgToastTimer: ReturnType<typeof setTimeout> | undefined;
+let mtgToastPauseBound = false;
+let mtgToastPaused = false;
+let mtgToastDelay = 2800;
+
+const mtgScheduleToastHide = (toast: HTMLElement, delay: number) => {
+  clearTimeout(mtgToastTimer);
+  mtgToastDelay = delay;
+  if (mtgToastPaused) return;
+  mtgToastTimer = setTimeout(() => {
+    toast.hidden = true;
+    toast.classList.remove('has-action');
+  }, delay);
+};
+
 const mtgShowToast = (
   message: string,
   options?: { actionLabel?: string; onAction?: () => void }
 ) => {
   const toast = mtgEl('toast');
   if (!toast) return;
+
+  if (!mtgToastPauseBound) {
+    mtgToastPauseBound = true;
+    const pause = () => {
+      mtgToastPaused = true;
+      clearTimeout(mtgToastTimer);
+    };
+    const resume = () => {
+      if (!mtgToastPaused) return;
+      mtgToastPaused = false;
+      if (!toast.hidden) {
+        mtgScheduleToastHide(toast, Math.min(mtgToastDelay, 2400));
+      }
+    };
+    toast.addEventListener('mouseenter', pause);
+    toast.addEventListener('mouseleave', resume);
+    toast.addEventListener('focusin', pause);
+    toast.addEventListener('focusout', (e) => {
+      const next = e.relatedTarget as Node | null;
+      if (!next || !toast.contains(next)) resume();
+    });
+  }
 
   clearTimeout(mtgToastTimer);
   const hasAction = Boolean(options?.actionLabel && options?.onAction);
@@ -762,6 +813,7 @@ const mtgShowToast = (
     btn.textContent = options.actionLabel;
     btn.addEventListener('click', () => {
       clearTimeout(mtgToastTimer);
+      mtgToastPaused = false;
       toast.hidden = true;
       toast.classList.remove('has-action');
       options.onAction?.();
@@ -770,11 +822,7 @@ const mtgShowToast = (
   }
 
   toast.hidden = false;
-
-  mtgToastTimer = setTimeout(() => {
-    toast.hidden = true;
-    toast.classList.remove('has-action');
-  }, hasAction ? 5200 : 2800);
+  mtgScheduleToastHide(toast, hasAction ? 5200 : 2800);
 };
 
 // ---------- form & slider sync ----------
@@ -1675,9 +1723,9 @@ const renderScheduleRows = (a: Analysis, milestones: MtgMilestoneData[]) => {
       ? matching
           .map(
             (ms) =>
-              `<span class="milestone-chip-link" data-milestone="${ms.key}" data-period="${ms.monthIndex}" title="Highlight ${mtgEscapeHtml(
+              `<button type="button" class="milestone-chip-link" data-milestone="${ms.key}" data-period="${ms.monthIndex}" title="Highlight ${mtgEscapeHtml(
                 ms.title
-              )} on Balance chart">${ms.badgeDesktop}</span>`
+              )} on Balance chart" aria-label="Highlight ${mtgEscapeHtml(ms.title)} on Balance chart">${ms.badgeDesktop}</button>`
           )
           .join('')
       : '';
@@ -1686,9 +1734,9 @@ const renderScheduleRows = (a: Analysis, milestones: MtgMilestoneData[]) => {
       ? matching
           .map(
             (ms) =>
-              `<span class="milestone-chip-link" data-milestone="${ms.key}" data-period="${ms.monthIndex}" title="Highlight ${mtgEscapeHtml(
+              `<button type="button" class="milestone-chip-link" data-milestone="${ms.key}" data-period="${ms.monthIndex}" title="Highlight ${mtgEscapeHtml(
                 ms.title
-              )} on Balance chart">${ms.pipMobile}</span>`
+              )} on Balance chart" aria-label="Highlight ${mtgEscapeHtml(ms.title)} on Balance chart">${ms.pipMobile}</button>`
           )
           .join('')
       : '';
@@ -1814,7 +1862,10 @@ const loadIdeaUndoStacks = () => {
     }
     if (Array.isArray(parsed.biweekly)) {
       mtgIdeaUndo.biweekly = parsed.biweekly.filter(
-        (e): e is BiweeklyUndoEntry => Boolean(e) && typeof e.prevFrequency === 'string' && e.prevFrequency in MTG_FREQUENCIES
+        (e): e is BiweeklyUndoEntry =>
+          Boolean(e) &&
+          typeof e.prevFrequency === 'string' &&
+          Object.prototype.hasOwnProperty.call(MTG_FREQUENCIES, e.prevFrequency)
       );
     }
     if (Array.isArray(parsed.lump)) {
@@ -2493,7 +2544,7 @@ const mtgRender = (forceInputs = false) => {
     // Year-1 monthly averages for equity vs interest vs non-recoverable carrying costs
     const firstYear = a.years[0];
     const yr1Periods = Math.min(plan.rows.length, plan.periodsPerYear);
-    const yr1Months = Math.max(1, (yr1Periods * 12) / plan.periodsPerYear);
+    const yr1Months = Math.max(1e-6, (yr1Periods * 12) / plan.periodsPerYear);
     const monthlyInterest = firstYear ? firstYear.interest / yr1Months : 0;
     const monthlyEquity = Math.max(0, a.monthlyEquivalent + inp.extraMonthly - monthlyInterest);
     const monthlyCarrying =
@@ -2504,13 +2555,25 @@ const mtgRender = (forceInputs = false) => {
     const inPct = (monthlyInterest / flowTotal) * 100;
     const caPct = Math.max(0, 100 - eqPct - inPct);
 
+    // Largest-remainder integer rounding so displayed breakdown percentages always sum to 100%
+    const rawPcts = [eqPct, inPct, caPct];
+    const floored = rawPcts.map((p) => Math.floor(p));
+    const remainder = 100 - floored.reduce((s, n) => s + n, 0);
+    const order = rawPcts
+      .map((p, idx) => ({ idx, frac: p - floored[idx]! }))
+      .sort((x, y) => y.frac - x.frac);
+    for (let i = 0; i < remainder && i < order.length; i++) {
+      floored[order[i]!.idx]!++;
+    }
+    const [eqRound, inRound, caRound] = floored as [number, number, number];
+
     mtgEl('flow-seg-equity').style.width = `${eqPct}%`;
     mtgEl('flow-seg-interest').style.width = `${inPct}%`;
     mtgEl('flow-seg-carrying').style.width = `${caPct}%`;
-    mtgEl('out-flow-equity').textContent = `${Math.round(eqPct)}%`;
-    mtgEl('out-flow-interest').textContent = `${Math.round(inPct)}%`;
-    mtgEl('out-flow-carrying').textContent = `${Math.round(caPct)}%`;
-    mtgEl('out-monthly-equity-share').textContent = `Yr-1 split: ${Math.round(eqPct)}% builds equity`;
+    mtgEl('out-flow-equity').textContent = `${eqRound}%`;
+    mtgEl('out-flow-interest').textContent = `${inRound}%`;
+    mtgEl('out-flow-carrying').textContent = `${caRound}%`;
+    mtgEl('out-monthly-equity-share').textContent = `Yr-1 split: ${eqRound}% builds equity`;
 
     mtgEl('monthly-cost-list').innerHTML =
       costRows
@@ -2584,9 +2647,24 @@ const mtgRender = (forceInputs = false) => {
 
   const scheduleDetails = mtgEl<HTMLDetailsElement>('schedule-details');
   if (!scheduleDetails || scheduleDetails.open) {
-    renderScheduleRows(a, milestones);
-    mtgScheduleDirty = false;
+    const activeSlider =
+      document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'range';
+    if (isMonthly && plan.rows.length > 120 && activeSlider) {
+      mtgScheduleDirty = true;
+      clearTimeout(mtgScheduleDebounceTimer);
+      mtgScheduleDebounceTimer = setTimeout(() => {
+        if ((!scheduleDetails || scheduleDetails.open) && mtgLastAnalysis) {
+          renderScheduleRows(mtgLastAnalysis, mtgLastMilestones);
+          mtgScheduleDirty = false;
+        }
+      }, 90);
+    } else {
+      clearTimeout(mtgScheduleDebounceTimer);
+      renderScheduleRows(a, milestones);
+      mtgScheduleDirty = false;
+    }
   } else {
+    clearTimeout(mtgScheduleDebounceTimer);
     mtgScheduleDirty = true;
   }
 
@@ -3291,7 +3369,7 @@ const bind = () => {
   });
 
   // Reverse Goal-Seeker controls
-  const toggleGoalSeeker = (forceOpen?: boolean, scrollToCard = false) => {
+  const toggleGoalSeeker = (forceOpen?: boolean, scrollToCard = false, returnFocus = false) => {
     const nextOpen = forceOpen !== undefined ? forceOpen : !mtgGoalSeekerOpen;
     if (nextOpen && !mtgGoalSeekerOpen && mtgLastAnalysis) {
       // Pick a sensible default target shorter than current payoff
@@ -3307,6 +3385,8 @@ const bind = () => {
       const card = mtgEl('goal-seeker-card');
       card?.scrollIntoView({ behavior: mtgPrefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
       mtgEl<HTMLInputElement>('in-goal-years')?.focus();
+    } else if (!nextOpen && returnFocus) {
+      mtgEl('stat-payoff-card')?.focus();
     }
   };
 
@@ -3319,7 +3399,13 @@ const bind = () => {
     }
   });
   mtgEl('btn-open-goal-form')?.addEventListener('click', () => toggleGoalSeeker(true, true));
-  mtgEl('btn-goal-close')?.addEventListener('click', () => toggleGoalSeeker(false));
+  mtgEl('btn-goal-close')?.addEventListener('click', () => toggleGoalSeeker(false, false, true));
+  mtgEl('goal-seeker-card')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && mtgGoalSeekerOpen) {
+      e.preventDefault();
+      toggleGoalSeeker(false, false, true);
+    }
+  });
 
   // Beginner-Friendly Interactive Guide ("Ideas to Play With")
   const starterGuideEl = mtgEl<HTMLDetailsElement>('starter-guide');

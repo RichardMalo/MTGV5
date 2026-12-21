@@ -277,7 +277,7 @@ export const taxInitHiDpiCanvas = (
   const isPrint =
     taxForcePrintLightMode || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('print')?.matches));
   const baseDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 2 : 2;
-  const dpr = isPrint ? Math.max(baseDpr, 2) : baseDpr;
+  const dpr = isPrint ? Math.max(baseDpr, 2) : Math.min(baseDpr, 2);
   const targetW = Math.max(1, Math.round(width * dpr));
   const targetH = Math.max(1, Math.round(height * dpr));
   const cssH = `${height}px`;

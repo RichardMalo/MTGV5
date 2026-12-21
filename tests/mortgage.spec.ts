@@ -1500,4 +1500,55 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     const minNote = belowMin.notes.find((n) => n.level === 'error' && n.text.includes('52,000'));
     expect(minNote?.action?.patch.downPayment).toBe(52_000);
   });
+
+  it('preserves English comma-grouped currency on Backspace, avoids US PMI early-payoff overbilling, neutralizes CSV formulas, and blocks prototype keys', () => {
+    // 1. Backspace on comma-formatted currency must NOT collapse 1000x into decimals
+    expect(mtgFormatLiveCurrencyInput('770,00', 6, 2).value).toBe('77,000');
+    expect(mtgFormatLiveCurrencyInput('1,000,00', 8, 2).value).toBe('100,000');
+    expect(mtgFormatLiveCurrencyInput('3,58', 4, 2).value).toBe('358');
+    expect(mtgParseCurrencyInput('770,00')).toBe(77_000);
+    // Unambiguous European dot+comma grouping still parses cleanly
+    expect(mtgParseCurrencyInput('1.250,75')).toBe(1250.75);
+
+    // 2. US PMI bi-weekly early payoff counts monthly escrow cycles accurately (no double-billing)
+    const usFastMonthly = analyzeMortgage(
+      base({
+        country: 'US',
+        homePrice: 400_000,
+        downPayment: 40_000,
+        annualRate: 6,
+        amortizationYears: 30,
+        frequency: 'monthly',
+        pmiRate: 0.6,
+        extraMonthly: 20_000
+      })
+    );
+    const usFastBiweekly = analyzeMortgage(
+      base({
+        country: 'US',
+        homePrice: 400_000,
+        downPayment: 40_000,
+        annualRate: 6,
+        amortizationYears: 30,
+        frequency: 'bi-weekly',
+        pmiRate: 0.6,
+        extraMonthly: 20_000
+      })
+    );
+    expect(Math.abs(usFastBiweekly.insurance.pmiTotal - usFastMonthly.insurance.pmiTotal)).toBeLessThanOrEqual(
+      usFastMonthly.insurance.pmiMonthly + 0.01
+    );
+    const pmiNote = usFastBiweekly.notes.find((n) => n.text.includes('private mortgage insurance (PMI)'));
+    expect(pmiNote?.text).toContain('paid off');
+
+    // 3. CSV schedule neutralizes leading formula prefixes on extra-payment summary row
+    const extraAnalysis = analyzeMortgage(base({ extraMonthly: 250 }));
+    const csvLines = mtgBuildScheduleCsv(extraAnalysis).split('\n');
+    expect(csvLines[5]!.startsWith('"+')).toBe(false);
+    expect(csvLines[5]!).toContain('+$250/mo');
+
+    // 4. Prototype-chain property names in URL query params are ignored
+    expect(mtgParseUrlInputs('?freq=toString&country=CA')).toEqual({ country: 'CA' });
+    expect(mtgParseUrlInputs('?freq=constructor')).toBeNull();
+  });
 });

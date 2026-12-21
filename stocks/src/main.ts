@@ -41,11 +41,14 @@ import {
 } from './core/portfolio.js';
 import {
   STK_FX_SYMBOL_USDCAD,
+  clearMarketCaches,
   fetchAaaBondYield,
   fetchLiveQuotes,
+  fetchMultiCurrencyFxRates,
   fetchStockChart,
   fetchStockDetail,
   getApiBase,
+  getCachedFxRatesToUsd,
   getLogoCandidates,
   loadCachedAaaBondYield,
   loadCachedQuotes,
@@ -189,6 +192,7 @@ interface AppState {
   // Screen 2 (Composer) state
   selectedSuggestion: SearchSuggestion | null;
   selectedQuote: StockQuote | null;
+  selectedQuoteStatus: 'idle' | 'loading' | 'loaded' | 'unavailable';
   composerMode: PositionActionMode;
   costEntryMode: 'perShare' | 'total';
   suggestions: SearchSuggestion[];
@@ -239,6 +243,7 @@ const stkState: AppState = {
   lastFeedError: null,
   selectedSuggestion: null,
   selectedQuote: null,
+  selectedQuoteStatus: 'idle',
   composerMode: 'add',
   costEntryMode: 'perShare',
   suggestions: [],
@@ -247,6 +252,9 @@ const stkState: AppState = {
 };
 
 let stkActiveChartInstance: StockChartInstance | null = null;
+let stkIsPrinting = false;
+let stkChartReqSeq = 0;
+let stkDetailReqSeq = 0;
 let stkCountdownTimer: number | null = null;
 let stkToastTimer: number | null = null;
 let stkSavePulseTimer: number | null = null;
@@ -263,6 +271,7 @@ function stkEl<T extends HTMLElement = HTMLElement>(id: string): T {
 }
 
 function isDarkTheme(): boolean {
+  if (stkIsPrinting) return false;
   return document.documentElement.getAttribute('data-theme') === 'dark';
 }
 
@@ -793,8 +802,29 @@ function setupHeaderControls(): void {
     window.setTimeout(() => stkActiveChartInstance?.redraw(), 260);
   });
 
-  // Print Statement
+  // Print Statement + light-mode canvas/bubble re-render for crisp printing from Dark Mode
+  const enterPrintMode = () => {
+    if (stkIsPrinting) return;
+    stkIsPrinting = true;
+    renderPortfolioScreen(false);
+    stkActiveChartInstance?.redraw();
+  };
+  const exitPrintMode = () => {
+    if (!stkIsPrinting) return;
+    stkIsPrinting = false;
+    renderPortfolioScreen(false);
+    stkActiveChartInstance?.redraw();
+  };
+  window.addEventListener('beforeprint', enterPrintMode);
+  window.addEventListener('afterprint', exitPrintMode);
+  const printMql = window.matchMedia?.('print') ?? null;
+  stkAddMqlListener(printMql, () => {
+    if (printMql?.matches) enterPrintMode();
+    else exitPrintMode();
+  });
+
   stkEl('btn-print').addEventListener('click', () => {
+    enterPrintMode();
     window.print();
   });
 
@@ -1611,6 +1641,14 @@ async function refreshPortfolioQuotes(manual = false, extraSymbols?: readonly st
   symbols.add(STK_FX_SYMBOL_USDCAD);
   // Keep live Moody's AAA corporate bond yield fresh for Graham's Valuation
   void refreshAaaBondYield(manual);
+  // Fetch live multi-currency FX rates when any holding trades outside USD/CAD
+  const hasIntlCurrency = stkState.holdings.some((h) => {
+    const c = inferCurrency(h.symbol, h.currency).toUpperCase();
+    return c !== 'USD' && c !== 'CAD';
+  });
+  if (hasIntlCurrency) {
+    void fetchMultiCurrencyFxRates().then(() => renderAll(false));
+  }
 
   try {
     const res = await fetchLiveQuotes(Array.from(symbols));
@@ -1701,6 +1739,7 @@ function getCurrentSummary(): PortfolioSummary {
     sortDir: stkState.sortDir,
     displayCurrency: stkState.displayCurrency,
     usdToCadRate: stkState.usdToCadRate,
+    liveFxToUsd: getCachedFxRatesToUsd(),
     aaaBondYield: getEffectiveAaaYield(),
     details: stkState.details
   });
@@ -1843,8 +1882,9 @@ function renderAllocationRibbon(summary: PortfolioSummary): void {
   const legend = stkEl('allocation-legend');
   legend.innerHTML = summary.sectorAllocations
     .map((sec) => {
-      const active = stkState.sectorFilter === sec.sector ? ' is-active' : '';
-      return `<button type="button" class="alloc-chip${active}" data-sector-filter="${stkEscapeHtml(sec.sector)}">
+      const isActive = stkState.sectorFilter === sec.sector;
+      const active = isActive ? ' is-active' : '';
+      return `<button type="button" class="alloc-chip${active}" data-sector-filter="${stkEscapeHtml(sec.sector)}" aria-pressed="${isActive}">
         <span class="alloc-chip-dot" style="background:${sec.color}"></span>
         <span>${stkEscapeHtml(sec.sector)}</span>
         <strong>${sec.weightPct.toFixed(1)}%</strong>
@@ -2133,28 +2173,28 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
     periodReadoutHtml = `<span class="chart-readout-period ${cls}">${stkState.expandedRange.toUpperCase()} Change: ${stkFormatSignedMoney(diff, currency)} (${formatSignedPercent(pct)})</span>`;
   }
 
-  // Right Panel Content (Quote vs Fundamentals)
+  // Right Panel Content (Quote vs Fundamentals) — prefer live quote over potentially stale detail snapshot
   const price = row.price;
-  const dayChg = q?.dayChange ?? 0;
-  const dayPct = q?.dayChangePercent ?? 0;
+  const dayChg = row.dayChange;
+  const dayPct = row.dayChangePercent;
   const chgCls = dayChg > 0.0001 ? 'is-up' : dayChg < -0.0001 ? 'is-down' : 'val-muted';
 
-  const openVal = d?.open ?? q?.open ?? null;
-  const prevClose = d?.previousClose ?? q?.previousClose ?? null;
-  const vol = d?.volume ?? q?.volume ?? null;
-  const avgVol = d?.averageVolume ?? q?.averageVolume ?? null;
-  const dayLow = d?.dayLow ?? q?.dayLow ?? null;
-  const dayHigh = d?.dayHigh ?? q?.dayHigh ?? null;
-  const w52Low = d?.fiftyTwoWeekLow ?? q?.fiftyTwoWeekLow ?? null;
-  const w52High = d?.fiftyTwoWeekHigh ?? q?.fiftyTwoWeekHigh ?? null;
-  const mktCap = d?.marketCap ?? q?.marketCap ?? null;
-  const bid = d?.bid ?? q?.bid ?? null;
-  const bidSize = d?.bidSize ?? q?.bidSize ?? null;
-  const ask = d?.ask ?? q?.ask ?? null;
-  const askSize = d?.askSize ?? q?.askSize ?? null;
-  const trailingPE = d?.trailingPE ?? q?.trailingPE ?? null;
-  const forwardPE = d?.forwardPE ?? q?.forwardPE ?? null;
-  const divYield = d?.dividendYield ?? q?.dividendYield ?? null;
+  const openVal = q?.open ?? d?.open ?? null;
+  const prevClose = q?.previousClose ?? d?.previousClose ?? null;
+  const vol = q?.volume ?? d?.volume ?? null;
+  const avgVol = q?.averageVolume ?? d?.averageVolume ?? null;
+  const dayLow = q?.dayLow ?? d?.dayLow ?? null;
+  const dayHigh = q?.dayHigh ?? d?.dayHigh ?? null;
+  const w52Low = q?.fiftyTwoWeekLow ?? d?.fiftyTwoWeekLow ?? null;
+  const w52High = q?.fiftyTwoWeekHigh ?? d?.fiftyTwoWeekHigh ?? null;
+  const mktCap = q?.marketCap ?? d?.marketCap ?? null;
+  const bid = q?.bid ?? d?.bid ?? null;
+  const bidSize = q?.bidSize ?? d?.bidSize ?? null;
+  const ask = q?.ask ?? d?.ask ?? null;
+  const askSize = q?.askSize ?? d?.askSize ?? null;
+  const trailingPE = q?.trailingPE ?? d?.trailingPE ?? null;
+  const forwardPE = q?.forwardPE ?? d?.forwardPE ?? null;
+  const divYield = q?.dividendYield ?? d?.dividendYield ?? null;
   const graham = evaluateGrahamValuation({
     price,
     currency,
@@ -2324,7 +2364,13 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
             <form class="graham-tune-row" data-graham-growth-form="${stkEscapeHtml(sym)}" novalidate>
               <div class="graham-tune-meta">
                 <label class="graham-tune-label" for="in-graham-g-${stkEscapeHtml(sym)}">Growth (g)</label>
-                <span class="graham-source-tag">${stkEscapeHtml(graham.growthSourceLabel)}${graham.growthWasCapped ? ' · capped' : ''}</span>
+                <span class="graham-source-tag">${stkEscapeHtml(graham.growthSourceLabel)}${
+                  graham.growthWasCapped
+                    ? graham.rawGrowthRate !== null && graham.rawGrowthRate < graham.growthRate
+                      ? ' · floored'
+                      : ' · capped'
+                    : ''
+                }</span>
               </div>
               <div class="graham-tune-controls">
                 <div class="graham-mini-input">
@@ -2460,7 +2506,9 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
                 ${
                   stkState.expandedLoadingChart
                     ? `<div class="chart-loading-overlay"><span class="mini-spinner"></span><span>Loading ${stkState.expandedRange.toUpperCase()} chart…</span></div>`
-                    : ''
+                    : stkState.expandedError
+                      ? `<div class="chart-error-overlay"><span>${stkEscapeHtml(stkState.expandedError)}</span><button type="button" class="graham-mini-btn" data-retry-chart="${stkEscapeHtml(sym)}">Retry chart</button></div>`
+                      : ''
                 }
               </div>
 
@@ -2477,7 +2525,7 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation): string {
                 <button type="button" class="info-tab-btn${stkState.expandedInfoTab === 'quote' ? ' active' : ''}" data-info-tab="quote" role="tab" aria-selected="${stkState.expandedInfoTab === 'quote'}">Quote</button>
                 <button type="button" class="info-tab-btn${stkState.expandedInfoTab === 'fundamentals' ? ' active' : ''}" data-info-tab="fundamentals" role="tab" aria-selected="${stkState.expandedInfoTab === 'fundamentals'}">Fundamentals</button>
               </div>
-              <div class="info-tab-panel">
+              <div class="info-tab-panel" role="tabpanel">
                 ${stkState.expandedInfoTab === 'quote' ? quoteTabHtml : fundamentalsTabHtml}
               </div>
             </div>
@@ -2551,28 +2599,29 @@ async function toggleExpandSymbol(symbol: string): Promise<void> {
   stkState.expandedLoadingDetail = true;
   renderPortfolioScreen();
 
-  // Fetch chart and fundamentals in parallel on opening!
-  void loadExpandedChart(sym, stkState.expandedRange);
+  // Fetch chart and fundamentals in parallel on opening (skip redundant initial render inside loadExpandedChart)
+  void loadExpandedChart(sym, stkState.expandedRange, true);
   void loadExpandedDetail(sym);
 }
 
-async function loadExpandedChart(symbol: string, range: ChartRange): Promise<void> {
+async function loadExpandedChart(symbol: string, range: ChartRange, skipInitialRender = false): Promise<void> {
+  const reqId = ++stkChartReqSeq;
   stkState.expandedRange = range;
   stkState.expandedSeries = null;
   stkState.expandedLoadingChart = true;
   stkState.expandedError = null;
-  renderPortfolioScreen();
+  if (!skipInitialRender) renderPortfolioScreen();
 
   try {
     const knownPrevClose = stkState.quotes.get(symbol.toUpperCase())?.previousClose ?? null;
     const series = await fetchStockChart(symbol, range, undefined, knownPrevClose);
-    if (stkState.expandedSymbol !== symbol || stkState.expandedRange !== range) return;
+    if (reqId !== stkChartReqSeq || stkState.expandedSymbol !== symbol || stkState.expandedRange !== range) return;
     stkState.expandedSeries = series;
   } catch (err) {
-    if (stkState.expandedSymbol !== symbol || stkState.expandedRange !== range) return;
+    if (reqId !== stkChartReqSeq || stkState.expandedSymbol !== symbol || stkState.expandedRange !== range) return;
     stkState.expandedError = err instanceof Error ? err.message : 'Chart data unavailable';
   } finally {
-    if (stkState.expandedSymbol === symbol && stkState.expandedRange === range) {
+    if (reqId === stkChartReqSeq && stkState.expandedSymbol === symbol && stkState.expandedRange === range) {
       stkState.expandedLoadingChart = false;
       renderPortfolioScreen();
     }
@@ -2580,11 +2629,12 @@ async function loadExpandedChart(symbol: string, range: ChartRange): Promise<voi
 }
 
 async function loadExpandedDetail(symbol: string): Promise<void> {
+  const reqId = ++stkDetailReqSeq;
   stkState.expandedLoadingDetail = true;
   try {
     const detail = await fetchStockDetail(symbol);
     stkState.details.set(symbol.toUpperCase(), detail);
-    if (stkState.expandedSymbol !== symbol) return;
+    if (reqId !== stkDetailReqSeq || stkState.expandedSymbol !== symbol) return;
     stkState.expandedDetail = detail;
 
     // Enrich holding's sector & industry if improved by live Yahoo profile
@@ -2597,7 +2647,7 @@ async function loadExpandedDetail(symbol: string): Promise<void> {
   } catch {
     // Graceful fallback: Quote tab already displays all v7 quote fields
   } finally {
-    if (stkState.expandedSymbol === symbol) {
+    if (reqId === stkDetailReqSeq && stkState.expandedSymbol === symbol) {
       stkState.expandedLoadingDetail = false;
       renderPortfolioScreen();
     }
@@ -2784,26 +2834,36 @@ async function selectStockForComposer(
     }
   }
 
+  stkState.selectedQuoteStatus = stkState.selectedQuote ? 'loaded' : 'loading';
   renderSelectedStockBanner();
   renderComposerPreview();
-  window.setTimeout(() => stkEl<HTMLInputElement>('in-shares').focus(), 20);
+  // Focus synchronously inside the user gesture so iOS Safari opens the numeric keyboard cleanly
+  stkEl<HTMLInputElement>('in-shares').focus();
 
   // Fetch fresh live quote for the selected ticker immediately
   try {
     const res = await fetchLiveQuotes([suggestion.symbol]);
-    const q = res.quotes[0];
-    if (q && stkState.selectedSuggestion?.symbol === suggestion.symbol) {
-      stkState.quotes.set(q.symbol.toUpperCase(), q);
-      saveCachedQuotes(stkState.quotes);
-      stkState.selectedQuote = q;
-      if (suggestion.name === suggestion.symbol && q.name) {
-        stkState.selectedSuggestion = { ...suggestion, name: q.name, exchange: q.exchange };
+    const q = res.quotes.find((item) => item.symbol.toUpperCase() === suggestion.symbol.toUpperCase()) ?? res.quotes[0];
+    if (stkState.selectedSuggestion?.symbol === suggestion.symbol) {
+      if (q) {
+        stkState.quotes.set(q.symbol.toUpperCase(), q);
+        saveCachedQuotes(stkState.quotes);
+        stkState.selectedQuote = q;
+        stkState.selectedQuoteStatus = 'loaded';
+        if (suggestion.name === suggestion.symbol && q.name) {
+          stkState.selectedSuggestion = { ...suggestion, name: q.name, exchange: q.exchange };
+        }
+      } else if (!stkState.selectedQuote) {
+        stkState.selectedQuoteStatus = 'unavailable';
       }
       renderSelectedStockBanner();
       renderComposerPreview();
     }
   } catch {
-    // Offline fallback handled cleanly in banner
+    if (stkState.selectedSuggestion?.symbol === suggestion.symbol && !stkState.selectedQuote) {
+      stkState.selectedQuoteStatus = 'unavailable';
+      renderSelectedStockBanner();
+    }
   }
 }
 
@@ -2927,7 +2987,10 @@ function renderSelectedStockBanner(): void {
     chgEl.className = `selected-change ${q.dayChange >= 0 ? 'is-up' : 'is-down'}`;
   } else {
     stkEl('selected-price').textContent = '—';
-    stkEl('selected-change').textContent = `Trades in ${selCur} · Live quote pending`;
+    stkEl('selected-change').textContent =
+      stkState.selectedQuoteStatus === 'unavailable'
+        ? `Trades in ${selCur} · Live quote unavailable (you can still add manually)`
+        : `Trades in ${selCur} · Live quote pending`;
     stkEl('selected-change').className = 'selected-change';
   }
 
@@ -3068,12 +3131,12 @@ function renderDeskList(): void {
           </div>
           <div class="desk-row-controls">
             <div class="desk-qty-stepper" aria-label="Quick adjust ${stkEscapeHtml(sym)} shares">
-              <button type="button" class="step-btn" data-desk-step="-1" data-sym="${stkEscapeHtml(sym)}" title="Subtract 1 share">−</button>
+              <button type="button" class="step-btn" data-desk-step="-1" data-sym="${stkEscapeHtml(sym)}" title="Subtract 1 share of ${stkEscapeHtml(sym)}" aria-label="Subtract 1 share of ${stkEscapeHtml(sym)}">−</button>
               <span class="step-qty">${formatShares(r.holding.shares)}</span>
-              <button type="button" class="step-btn" data-desk-step="1" data-sym="${stkEscapeHtml(sym)}" title="Add 1 share">+</button>
+              <button type="button" class="step-btn" data-desk-step="1" data-sym="${stkEscapeHtml(sym)}" title="Add 1 share of ${stkEscapeHtml(sym)}" aria-label="Add 1 share of ${stkEscapeHtml(sym)}">+</button>
             </div>
-            <button type="button" class="desk-icon-btn" data-desk-edit="${stkEscapeHtml(sym)}" title="Edit or subtract ${stkEscapeHtml(sym)} in composer">✎</button>
-            <button type="button" class="desk-icon-btn is-remove" data-desk-remove="${stkEscapeHtml(sym)}" title="Remove ${stkEscapeHtml(sym)} from portfolio">×</button>
+            <button type="button" class="desk-icon-btn" data-desk-edit="${stkEscapeHtml(sym)}" title="Edit or subtract ${stkEscapeHtml(sym)} in composer" aria-label="Edit ${stkEscapeHtml(sym)}">✎</button>
+            <button type="button" class="desk-icon-btn is-remove" data-desk-remove="${stkEscapeHtml(sym)}" title="Remove ${stkEscapeHtml(sym)} from portfolio" aria-label="Remove ${stkEscapeHtml(sym)}">×</button>
           </div>
         </div>
       `;
@@ -3253,9 +3316,11 @@ function stkBindEvents(): void {
       extraTabCount: ctx.extraTabs
     });
     try {
+      // Avoid duplicating URL inside text when also passing `url` to Web Share API
+      const textWithoutUrl = summaryText.replace(/\n\nOpen interactive live view:.*$/s, '');
       await navigator.share({
         title: `True Stock Tracker — ${ctx.title}`,
-        text: summaryText,
+        text: textWithoutUrl,
         url: ctx.url
       });
     } catch {
@@ -3505,6 +3570,12 @@ function stkBindEvents(): void {
       return;
     }
 
+    const retryChartBtn = target.closest<HTMLButtonElement>('[data-retry-chart]');
+    if (retryChartBtn && stkState.expandedSymbol) {
+      void loadExpandedChart(stkState.expandedSymbol, stkState.expandedRange);
+      return;
+    }
+
     const rangeBtn = target.closest<HTMLButtonElement>('[data-chart-range]');
     if (rangeBtn && stkState.expandedSymbol) {
       stkState.expandedRange = rangeBtn.dataset.chartRange as ChartRange;
@@ -3678,27 +3749,45 @@ function stkBindEvents(): void {
         searchInput.setAttribute('aria-expanded', 'false');
         searchInput.setAttribute('aria-activedescendant', '');
       }
-    } else if (e.key === 'Enter' && stkState.dropdownOpen) {
-      e.preventDefault();
-      const pick = stkState.suggestions[Math.max(0, stkState.activeSuggestionIdx)];
-      if (pick) {
-        void selectStockForComposer(pick);
+    } else if (e.key === 'Enter') {
+      if (stkState.dropdownOpen) {
+        e.preventDefault();
+        const pick = stkState.suggestions[Math.max(0, stkState.activeSuggestionIdx)];
+        if (pick) {
+          void selectStockForComposer(pick);
+        } else if (searchInput.value.trim()) {
+          void selectStockForComposer(searchInput.value.trim().split(/\s+/)[0]);
+        }
       } else if (searchInput.value.trim()) {
-        // Direct custom ticker lookup (e.g. any obscure global Yahoo ticker)
+        e.preventDefault();
         void selectStockForComposer(searchInput.value.trim().split(/\s+/)[0]);
       }
     } else if (e.key === 'Escape') {
       stkState.dropdownOpen = false;
       stkEl('autocomplete-list').hidden = true;
       searchInput.setAttribute('aria-expanded', 'false');
+      searchInput.setAttribute('aria-activedescendant', '');
     }
   });
 
+  let acPickedOnMouseDown = false;
   stkEl('autocomplete-list').addEventListener('mousedown', (e) => {
-    // Use mousedown so selection happens before input blur
+    // Use mousedown so selection happens before input blur on pointer devices
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ac-idx]');
     if (!btn) return;
     e.preventDefault();
+    acPickedOnMouseDown = true;
+    const item = stkState.suggestions[Number(btn.dataset.acIdx)];
+    if (item) void selectStockForComposer(item);
+  });
+  stkEl('autocomplete-list').addEventListener('click', (e) => {
+    // Support VoiceOver, TalkBack, Switch Control, and programmatic clicks where mousedown may not precede click
+    if (acPickedOnMouseDown) {
+      acPickedOnMouseDown = false;
+      return;
+    }
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ac-idx]');
+    if (!btn) return;
     const item = stkState.suggestions[Number(btn.dataset.acIdx)];
     if (item) void selectStockForComposer(item);
   });
@@ -3713,6 +3802,7 @@ function stkBindEvents(): void {
       stkState.dropdownOpen = false;
       stkEl('autocomplete-list').hidden = true;
       searchInput.setAttribute('aria-expanded', 'false');
+      searchInput.setAttribute('aria-activedescendant', '');
     }
   });
 
@@ -3863,6 +3953,7 @@ function stkBindEvents(): void {
       const delta = Number(stepBtn.dataset.deskStep);
       const existing = stkState.holdings.find((h) => h.symbol === sym);
       if (!existing) return;
+      const prevHoldings = stkState.holdings.map((h) => ({ ...h }));
       const res = mutateHoldings(stkState.holdings, {
         symbol: sym,
         shares: Math.abs(delta),
@@ -3871,7 +3962,17 @@ function stkBindEvents(): void {
       });
       stkState.holdings = res.holdings;
       persistActiveTab(true);
+      const wasRemoved = res.action === 'removed';
+      if (wasRemoved && stkState.expandedSymbol === sym) stkState.expandedSymbol = null;
       renderAll();
+      if (wasRemoved) {
+        stkShowToast(`Removed ${sym} from portfolio.`, () => {
+          stkState.holdings = prevHoldings;
+          persistActiveTab(true);
+          renderAll();
+          stkShowToast(`Restored ${sym}.`);
+        });
+      }
       return;
     }
 
@@ -3884,11 +3985,17 @@ function stkBindEvents(): void {
     const remBtn = target.closest<HTMLButtonElement>('[data-desk-remove]');
     if (remBtn && remBtn.dataset.deskRemove) {
       const sym = remBtn.dataset.deskRemove;
+      const prevHoldings = stkState.holdings.map((h) => ({ ...h }));
       stkState.holdings = removeHolding(stkState.holdings, sym);
       persistActiveTab(true);
       if (stkState.expandedSymbol === sym) stkState.expandedSymbol = null;
       renderAll();
-      stkShowToast(`Removed ${sym} from portfolio.`);
+      stkShowToast(`Removed ${sym} from portfolio.`, () => {
+        stkState.holdings = prevHoldings;
+        persistActiveTab(true);
+        renderAll();
+        stkShowToast(`Restored ${sym}.`);
+      });
     }
   });
 
@@ -3916,6 +4023,8 @@ function stkBindEvents(): void {
   stkEl('btn-save-api-base').addEventListener('click', () => {
     const val = stkEl<HTMLInputElement>('in-api-base').value;
     setApiBaseOverride(val);
+    clearMarketCaches();
+    stkState.details.clear();
     setDataSourceOpen(false);
     stkShowToast(val.trim() ? 'Saved custom market proxy URL.' : 'Reset to local market proxy.');
     void refreshPortfolioQuotes(true);

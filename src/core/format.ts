@@ -90,19 +90,39 @@ export const mtgFormatDuration = (totalMonths: number): string => {
 export const mtgIsoDate = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-/** Normalizes French-Canadian / European decimal-comma currency strings (e.g. "500 000,50 $") to dot decimals. */
-const normalizeDecimalComma = (raw: string): string => {
-  const trimmed = raw.trim();
-  if (!trimmed.includes('.') && /,\d{1,2}(?:\s*[$£€]|$)/.test(trimmed)) {
-    const lastComma = trimmed.lastIndexOf(',');
-    return `${trimmed.slice(0, lastComma)}.${trimmed.slice(lastComma + 1)}`;
+/**
+ * Normalizes unambiguous French-Canadian / European decimal-comma currency strings
+ * (e.g. "500 000,50 $", "500 000,50", "12,50 €", "500.000,50") to dot decimals.
+ * Critically, plain English comma-grouped strings being backspaced (e.g. "770,00" from "770,000"
+ * or "1,000,00" from "1,000,000") are NOT converted to decimals so deleting digits never collapses by 1000×.
+ */
+const normalizeDecimalComma = (raw: string, liveTyping = false): string => {
+  // Dot-grouped European format (e.g. "500.000,50" or "1.234,56 €")
+  if (/\d\.\d{3},\d{1,2}(?:\s*[$£€])?\s*$/.test(raw)) {
+    const lastComma = raw.lastIndexOf(',');
+    return `${raw.slice(0, lastComma).replace(/\./g, '')}.${raw.slice(lastComma + 1)}`;
+  }
+  if (raw.includes('.')) return raw;
+  // Space-grouped French-Canadian/European ("500 000,50") or explicit trailing currency symbol ("12,50 $", "12,50 €")
+  const hasUnambiguousEuMarker =
+    /\d[\s\u00A0\u202F]\d{3},\d{1,2}(?:\s*[$£€])?\s*$/.test(raw) ||
+    /,\d{1,2}\s*[$£€]\s*$/.test(raw);
+  if (hasUnambiguousEuMarker) {
+    const lastComma = raw.lastIndexOf(',');
+    return `${raw.slice(0, lastComma)}.${raw.slice(lastComma + 1)}`;
+  }
+  // In non-live parsing (e.g. paste/parse helper), also allow simple single-comma decimal like "12,50"
+  // only when it cannot be a truncated thousands string (no leading comma groups and <= 2 digits before comma or trailing symbol)
+  if (!liveTyping && /^\s*[$£€]?\s*-?\d{1,2},\d{1,2}\s*$/.test(raw)) {
+    const lastComma = raw.lastIndexOf(',');
+    return `${raw.slice(0, lastComma)}.${raw.slice(lastComma + 1)}`;
   }
   return raw;
 };
 
 /** Parses a possibly comma- or currency-formatted numeric string into a finite number (or NaN). */
 export const mtgParseCurrencyInput = (raw: string): number => {
-  const normalized = normalizeDecimalComma(raw);
+  const normalized = normalizeDecimalComma(raw, false);
   const cleaned = normalized.replace(/[^0-9.-]/g, '');
   if (!cleaned || cleaned === '-' || cleaned === '.' || cleaned === '-.') return NaN;
   const n = parseFloat(cleaned);
@@ -129,7 +149,7 @@ export const mtgFormatLiveCurrencyInput = (
   caretPos: number,
   maxDecimals = 2
 ): { value: string; caret: number } => {
-  const source = normalizeDecimalComma(raw);
+  const source = normalizeDecimalComma(raw, true);
   const clampedCaret = Math.max(0, Math.min(source.length, caretPos));
   // Count significant characters (digits and first decimal point) before the caret
   let sigBeforeCaret = 0;
@@ -242,7 +262,9 @@ export const mtgBuildCsvFilename = (a: Analysis): string => {
 
 const csvCell = (val: string | number): string => {
   const s = String(val);
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  // Neutralize spreadsheet formula triggers on text cells (Excel / Google Sheets / LibreOffice)
+  const safe = typeof val === 'string' && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
 /**
@@ -280,11 +302,11 @@ export const mtgBuildScheduleCsv = (a: Analysis): string => {
 
   const extraParts: string[] = [];
   if (a.paymentIncrease > 0) {
-    extraParts.push(`+${money(a.paymentIncrease, true)}/pmt payment increase`);
+    extraParts.push(`Payment increase: +${money(a.paymentIncrease, true)}/pmt`);
   }
   if (inp.extraMonthly > 0) {
     extraParts.push(
-      `+${money(inp.extraMonthly)}/mo (${inp.extraMonthlyTiming === 'start' ? 'beginning' : 'end'} of month)`
+      `Extra: +${money(inp.extraMonthly)}/mo (${inp.extraMonthlyTiming === 'start' ? 'beginning' : 'end'} of month)`
     );
   }
   if (inp.annualLumpSum > 0) {

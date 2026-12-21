@@ -16,8 +16,15 @@ import {
   taxFormatMoney,
   taxFormatPercent
 } from '../core/format.js';
-import { TAX_MAX_INCOME, buildIncomeCurveSeries } from '../core/tax-engine.js';
-import { ProvinceCode, ProvinceTaxResult, TaxAnalysis, TaxInputs } from '../core/types.js';
+import {
+  TAX_MAX_INCOME,
+  buildIncomeCurveSeries,
+  calculateProvinceTax,
+  collectCombinedBreakpoints,
+  computeIncrementalIncomeTypeTax
+} from '../core/tax-engine.js';
+import { TAX_FEDERAL_CONFIG, TAX_PROVINCE_CONFIG } from '../core/tax-data.js';
+import { IncomeCurvePoint, ProvinceCode, ProvinceTaxResult, TaxAnalysis, TaxInputs } from '../core/types.js';
 import {
   TaxChartDims,
   TaxChartPadding,
@@ -73,6 +80,8 @@ export class MiniOverviewChart {
   private tooltipEl: HTMLElement;
   private analysis: TaxAnalysis | null = null;
   private hoverIdx: number | null = null;
+  private lastPointerType = 'mouse';
+  private touchArmedIdx: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private onApply?: (action: TaxChartAction) => void;
 
@@ -285,14 +294,19 @@ export class MiniOverviewChart {
     const a = this.analysis;
     if (!a || !a.overviewSeries[idx]) return;
     const pt = a.overviewSeries[idx]!;
+    const ctaText =
+      this.lastPointerType === 'touch'
+        ? `Tap again to explore ${taxFormatCompactMoney(pt.income)}`
+        : `Click to explore ${taxFormatCompactMoney(pt.income)}`;
     this.tooltipEl.innerHTML = `
       <div class="tip-header">${taxFormatMoney(pt.income)} <span class="tip-sub">· ${a.selected.shortName} ${a.inputs.year}</span></div>
       <div class="tip-row good"><span>You keep:</span> <strong>${taxFormatMoney(pt.afterTax)} (${taxFormatPercent(pt.keepPct, 1)})</strong></div>
       <div class="tip-row interest"><span>Gov takes:</span> <strong>${taxFormatMoney(pt.totalTax)} (${taxFormatPercent(pt.taxPct, 1)})</strong></div>
       <div class="tip-row muted"><span>Marginal rate:</span> <strong>${taxFormatPercent(pt.marginalRate)}</strong></div>
       <div class="tip-divider"></div>
-      <div class="tip-cta">Click to explore ${taxFormatCompactMoney(pt.income)}</div>
+      <div class="tip-cta">${ctaText}</div>
     `;
+    this.tooltipEl.style.left = '0px';
     this.tooltipEl.hidden = false;
 
     const cardRect = this.card.getBoundingClientRect();
@@ -309,6 +323,7 @@ export class MiniOverviewChart {
 
   private hideTooltip() {
     this.hoverIdx = null;
+    this.touchArmedIdx = null;
     this.tooltipEl.hidden = true;
     this.draw();
   }
@@ -324,7 +339,13 @@ export class MiniOverviewChart {
   }
 
   private bindEvents() {
+    this.canvas.addEventListener('pointerdown', (e) => {
+      this.lastPointerType = e.pointerType || 'mouse';
+    });
+
     this.canvas.addEventListener('pointermove', (e) => {
+      this.lastPointerType = e.pointerType || 'mouse';
+      if (e.pointerType === 'touch') return;
       const rect = this.canvas.getBoundingClientRect();
       const idx = this.hitIndex(e.clientX - rect.left);
       if (idx === null) {
@@ -336,7 +357,10 @@ export class MiniOverviewChart {
       this.showTooltip(idx, e.clientX, e.clientY);
     });
 
-    this.canvas.addEventListener('pointerleave', () => this.hideTooltip());
+    this.canvas.addEventListener('pointerleave', (e) => {
+      if (e.pointerType !== 'touch') this.hideTooltip();
+    });
+    this.canvas.addEventListener('pointercancel', () => this.hideTooltip());
 
     this.canvas.addEventListener('click', (e) => {
       const a = this.analysis;
@@ -346,12 +370,27 @@ export class MiniOverviewChart {
       if (idx === null) return;
       const pt = a.overviewSeries[idx];
       if (!pt) return;
+      // On touch devices, first tap previews tooltip; second tap near the same point applies income
+      if (this.lastPointerType === 'touch' && (this.touchArmedIdx === null || Math.abs(this.touchArmedIdx - idx) > 2)) {
+        this.touchArmedIdx = idx;
+        this.hoverIdx = idx;
+        this.draw();
+        this.showTooltip(idx, e.clientX, e.clientY);
+        return;
+      }
       this.hoverIdx = null;
+      this.touchArmedIdx = null;
       this.tooltipEl.hidden = true;
       this.onApply({
         patch: { income: pt.income },
         message: `Income set to ${taxFormatMoney(pt.income)}`
       });
+    });
+
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.tooltipEl.hidden && !this.card.contains(e.target as Node)) {
+        this.hideTooltip();
+      }
     });
 
     if (typeof ResizeObserver !== 'undefined') {
@@ -379,6 +418,7 @@ interface IncomeTypeBar {
   label: string;
   sublabel: string;
   rate: number;
+  marginalRate: number;
   taxOn10k: number;
   keepOn10k: number;
 }
@@ -407,14 +447,16 @@ export class TaxChartsManager {
     types: null,
     provinces: null
   };
+  private lastPointerType = 'mouse';
+  private touchArmed: { slideId: TaxSlideId; idx: number } | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private onApply?: (action: TaxChartAction) => void;
 
   // Cached per-render geometry helpers for hit-testing
   private cachedCurveMax = 200_000;
-  private cachedCurvePts: ReturnType<typeof buildIncomeCurveSeries> = [];
+  private cachedCurvePts: IncomeCurvePoint[] = [];
   private cachedRateMax = 300_000;
-  private cachedRatePts: ReturnType<typeof buildIncomeCurveSeries> = [];
+  private cachedRatePts: IncomeCurvePoint[] = [];
   private cachedTypeBars: IncomeTypeBar[] = [];
   private cachedRankedProvinces: ProvinceTaxResult[] = [];
   private cachedBarRects: Record<string, Array<{ y: number; h: number }>> = {};
@@ -436,6 +478,7 @@ export class TaxChartsManager {
       const id = (el.dataset.chart || 'brackets') as TaxSlideId;
       const title = el.dataset.title || 'Tax chart';
       el.classList.toggle('active', idx === 0);
+      el.setAttribute('aria-hidden', String(idx !== 0));
       return { id, title, el, canvas: this.setupCanvas(`chart-${id}`) };
     });
 
@@ -482,51 +525,55 @@ export class TaxChartsManager {
     });
 
     this.cachedRateMax = Math.min(TAX_MAX_INCOME, this.niceCeiling(Math.max(300_000, inc * 1.35)));
-    this.cachedRatePts = buildIncomeCurveSeries(analysis.inputs.province, analysis.inputs.year, this.cachedRateMax, 80, {
-      rrspContribution: analysis.inputs.rrspContribution,
-      includeOhp: analysis.inputs.includeOhp,
-      includeEmploymentAmount: analysis.inputs.includeEmploymentAmount
-    });
+    this.cachedRatePts = this.buildExactRateSeries(analysis, this.cachedRateMax);
 
     const m = analysis.selected.marginal;
-    // Non-refundable dividend tax credits can offset existing tax owed, never create a refund below $0 total tax
-    const existingTaxCap = Math.max(0, analysis.selected.federalTax + analysis.selected.provincialBasicTax + analysis.selected.provincialSurtax);
-    const capNonRefundableTax = (rawTax: number) => (rawTax < 0 ? Math.max(-existingTaxCap, rawTax) : rawTax);
-    const nonEligTax10k = capNonRefundableTax(10_000 * m.nonEligibleDividends);
-    const eligTax10k = capNonRefundableTax(10_000 * m.eligibleDividends);
+    const baseTaxable = analysis.selected.taxableIncome;
+    const incOpts = {
+      includeEmploymentAmount: analysis.inputs.includeEmploymentAmount,
+      grossIncomeForEmp: analysis.inputs.income
+    };
+    const ord10k = computeIncrementalIncomeTypeTax(analysis.inputs.province, analysis.inputs.year, baseTaxable, 10_000, 'ordinary', incOpts);
+    const nonElig10k = computeIncrementalIncomeTypeTax(analysis.inputs.province, analysis.inputs.year, baseTaxable, 10_000, 'nonEligible', incOpts);
+    const capGains10k = computeIncrementalIncomeTypeTax(analysis.inputs.province, analysis.inputs.year, baseTaxable, 10_000, 'capitalGains', incOpts);
+    const elig10k = computeIncrementalIncomeTypeTax(analysis.inputs.province, analysis.inputs.year, baseTaxable, 10_000, 'eligible', incOpts);
 
     this.cachedTypeBars = [
       {
         key: 'ordinary',
         label: 'Salary / Interest',
         sublabel: '100% taxable',
-        rate: m.ordinary,
-        taxOn10k: 10_000 * m.ordinary,
-        keepOn10k: 10_000 * (1 - m.ordinary)
+        rate: ord10k.effectiveRate,
+        marginalRate: m.ordinary,
+        taxOn10k: ord10k.incrementalTax,
+        keepOn10k: ord10k.keepAmount
       },
       {
         key: 'nonEligible',
         label: 'Ineligible Div.',
         sublabel: '15% gross-up',
-        rate: m.nonEligibleDividends,
-        taxOn10k: nonEligTax10k,
-        keepOn10k: 10_000 - nonEligTax10k
+        rate: nonElig10k.effectiveRate,
+        marginalRate: m.nonEligibleDividends,
+        taxOn10k: nonElig10k.incrementalTax,
+        keepOn10k: nonElig10k.keepAmount
       },
       {
         key: 'capitalGains',
         label: 'Capital Gains',
         sublabel: '50% inclusion',
-        rate: m.capitalGains,
-        taxOn10k: 10_000 * m.capitalGains,
-        keepOn10k: 10_000 * (1 - m.capitalGains)
+        rate: capGains10k.effectiveRate,
+        marginalRate: m.capitalGains,
+        taxOn10k: capGains10k.incrementalTax,
+        keepOn10k: capGains10k.keepAmount
       },
       {
         key: 'eligible',
         label: 'Eligible Div.',
         sublabel: '38% gross-up',
-        rate: m.eligibleDividends,
-        taxOn10k: eligTax10k,
-        keepOn10k: 10_000 - eligTax10k
+        rate: elig10k.effectiveRate,
+        marginalRate: m.eligibleDividends,
+        taxOn10k: elig10k.incrementalTax,
+        keepOn10k: elig10k.keepAmount
       }
     ];
 
@@ -538,8 +585,63 @@ export class TaxChartsManager {
     const pinnedLegend = document.getElementById('legend-curve-pinned');
     if (pinnedLegend) pinnedLegend.hidden = !this.pinned;
 
-    this.drawAll();
+    // Lazily draw active slide on screen updates (print & theme hooks call drawAll())
+    const active = this.slides[this.activeIndex];
+    if (active) this.drawSlide(active);
     this.updateCaption();
+  }
+
+  /**
+   * Builds the Slide 2 rate curve by sampling evenly AND injecting exact statutory bracket/surtax/BPA
+   * breakpoints (just below & at each jump) plus the user's entered income so marginal steps land on exact dollars.
+   */
+  private buildExactRateSeries(analysis: TaxAnalysis, maxInc: number): IncomeCurvePoint[] {
+    const { province, year, rrspContribution, includeOhp, includeEmploymentAmount, income } = analysis.inputs;
+    const fedCfg = TAX_FEDERAL_CONFIG[year];
+    const provCfg = TAX_PROVINCE_CONFIG[year][province];
+    const sampleSet = new Set<number>([0, maxInc]);
+    const steps = 64;
+    for (let i = 1; i < steps; i++) {
+      sampleSet.add(Math.round((maxInc * i) / steps));
+    }
+    if (income > 0 && income < maxInc) sampleSet.add(income);
+
+    const breakpoints = collectCombinedBreakpoints(fedCfg, provCfg, includeEmploymentAmount);
+    for (const bp of breakpoints) {
+      // Translate taxable breakpoint back to gross income when RRSP is active
+      const grossBp = bp + rrspContribution;
+      if (grossBp > 1 && grossBp < maxInc) {
+        sampleSet.add(Math.max(0, grossBp - 0.5));
+        sampleSet.add(Math.min(maxInc, grossBp + 0.02));
+      }
+    }
+
+    const sortedIncs = Array.from(sampleSet).sort((a, b) => a - b);
+    const deduped: number[] = [];
+    for (const x of sortedIncs) {
+      if (deduped.length === 0 || x - deduped[deduped.length - 1]! >= 0.01) {
+        deduped.push(x);
+      }
+    }
+
+    return deduped.map((incVal) => {
+      const r = calculateProvinceTax(province, year, incVal, {
+        rrspContribution,
+        includeOhp,
+        includeEmploymentAmount
+      });
+      return {
+        income: incVal,
+        totalTax: r.totalTax,
+        federalTax: r.federalTax,
+        provincialTax: r.provincialTax,
+        afterTax: r.afterTaxIncome,
+        averageRate: r.averageRate,
+        marginalRate: r.marginal.ordinary,
+        keepPct: r.keepRate,
+        taxPct: r.averageRate
+      };
+    });
   }
 
   private niceCeiling(val: number): number {
@@ -567,6 +669,7 @@ export class TaxChartsManager {
 
     this.slides.forEach((s, idx) => {
       s.el.classList.toggle('active', idx === next);
+      s.el.setAttribute('aria-hidden', String(idx !== next));
     });
     this.tabs.forEach((tab, idx) => {
       const active = idx === next;
@@ -592,12 +695,16 @@ export class TaxChartsManager {
   public setExpanded(expanded: boolean) {
     this.isExpanded = expanded;
     this.card.classList.toggle('expanded', expanded);
+    this.card.closest('.results')?.classList.toggle('has-expanded-chart', expanded);
     this.expandBtn.setAttribute('aria-expanded', String(expanded));
     const lbl = this.expandBtn.querySelector('.chart-expand-label');
     if (lbl) lbl.textContent = expanded ? 'Shrink' : 'Expand';
     this.expandBtn.title = expanded ? 'Return chart to normal size' : 'Enlarge chart';
     this.expandBtn.setAttribute('aria-label', expanded ? 'Shrink chart' : 'Enlarge chart');
-    requestAnimationFrame(() => this.drawAll());
+    requestAnimationFrame(() => {
+      const active = this.slides[this.activeIndex];
+      if (active) this.drawSlide(active);
+    });
   }
 
   private getSlideDims(slide: TaxSlideDef, pad: TaxChartPadding, baseH: number, expH: number): TaxChartDims {
@@ -628,7 +735,11 @@ export class TaxChartsManager {
     const slices = a?.selected.combinedSlices ?? [];
     const rowCount = Math.max(1, slices.length);
     const dynamicH = Math.max(230, Math.min(410, 48 + rowCount * 36));
-    const pad: TaxChartPadding = { top: 18, right: 64, bottom: 26, left: 108 };
+    const rawW = slide.canvas.parentElement?.clientWidth || this.viewport.clientWidth || 560;
+    const compact = rawW < 360;
+    const pad: TaxChartPadding = compact
+      ? { top: 18, right: 54, bottom: 26, left: 84 }
+      : { top: 18, right: 64, bottom: 26, left: 108 };
     const dims = this.getSlideDims(slide, pad, dynamicH, Math.max(360, dynamicH + 60));
     const ctx = taxInitHiDpiCanvas(slide.canvas, dims.width, dims.height);
     if (!ctx) return;
@@ -761,12 +872,12 @@ export class TaxChartsManager {
 
     taxDrawMoneyGrid(ctx, dims, colors, yTicks, maxY);
 
-    // X-axis ticks
+    // X-axis ticks (reduce count on narrow 320px viewports)
     ctx.save();
     ctx.font = taxFont(11, 500);
     ctx.fillStyle = colors.mutedColor;
     ctx.textBaseline = 'top';
-    const xTicks = taxGetNiceTicks(maxVal, 5);
+    const xTicks = taxGetNiceTicks(maxVal, dims.plotWidth < 260 ? 3 : 5);
     for (const v of xTicks) {
       if (v > maxVal + 1) continue;
       const x = getX(v);
@@ -804,25 +915,40 @@ export class TaxChartsManager {
     ctx.fill();
     ctx.restore();
 
-    // Pinned Plan A ghost keep curve (when comparing a different province or year)
-    if (this.pinned && (this.pinned.inputs.province !== a.inputs.province || this.pinned.inputs.year !== a.inputs.year)) {
-      const pinnedPts = buildIncomeCurveSeries(this.pinned.inputs.province, this.pinned.inputs.year, maxVal, 40, {
-        includeOhp: this.pinned.inputs.includeOhp,
-        includeEmploymentAmount: this.pinned.inputs.includeEmploymentAmount
-      });
-      ctx.save();
-      ctx.strokeStyle = colors.pinnedColor;
-      ctx.lineWidth = 1.9;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      pinnedPts.forEach((p, idx) => {
-        const x = getX(p.income);
-        const y = getY(p.afterTax);
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
-      ctx.restore();
+    // Pinned Plan A ghost keep curve (whenever any curve-affecting input differs) + reference dot
+    if (this.pinned) {
+      const pi = this.pinned.inputs;
+      const curveDiffers =
+        pi.province !== a.inputs.province ||
+        pi.year !== a.inputs.year ||
+        Math.abs(pi.rrspContribution - a.inputs.rrspContribution) >= 1 ||
+        (pi.province === 'ON' && pi.includeOhp) !== (a.inputs.province === 'ON' && a.inputs.includeOhp) ||
+        pi.includeEmploymentAmount !== a.inputs.includeEmploymentAmount;
+      if (curveDiffers) {
+        const pinnedPts = buildIncomeCurveSeries(pi.province, pi.year, maxVal, 40, {
+          rrspContribution: pi.rrspContribution,
+          includeOhp: pi.includeOhp,
+          includeEmploymentAmount: pi.includeEmploymentAmount
+        });
+        ctx.save();
+        ctx.strokeStyle = colors.pinnedColor;
+        ctx.lineWidth = 1.9;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        pinnedPts.forEach((p, idx) => {
+          const x = getX(p.income);
+          const y = getY(p.afterTax);
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (pi.income > 0 && pi.income <= maxVal) {
+        const px = getX(pi.income);
+        const py = getY(this.pinned.selected.afterTaxIncome);
+        taxDrawDot(ctx, px, py, colors.pinnedColor, colors.cardBg, 5);
+      }
     }
 
     // Gross diagonal dashed line
@@ -910,12 +1036,12 @@ export class TaxChartsManager {
     // Y grid (0%, 15%, 30%, 45%, 60%)
     taxDrawMoneyGrid(ctx, dims, colors, [0, 0.15, 0.3, 0.45, 0.6], maxRate, (v) => `${Math.round(v * 100)}%`);
 
-    // X ticks
+    // X ticks (compact on narrow viewports)
     ctx.save();
     ctx.font = taxFont(11, 500);
     ctx.fillStyle = colors.mutedColor;
     ctx.textBaseline = 'top';
-    for (const v of taxGetNiceTicks(maxInc, 5)) {
+    for (const v of taxGetNiceTicks(maxInc, dims.plotWidth < 260 ? 3 : 5)) {
       if (v > maxInc + 1) continue;
       const x = getX(v);
       ctx.textAlign = v === 0 ? 'left' : Math.abs(v - maxInc) < 1 ? 'right' : 'center';
@@ -923,14 +1049,18 @@ export class TaxChartsManager {
     }
     ctx.restore();
 
-    // Shaded gap between marginal & average rate (shows progressive cushion)
+    // Shaded gap between stepped marginal rate & smooth average rate (exact step contour)
     ctx.save();
     ctx.beginPath();
     pts.forEach((p, idx) => {
       const x = getX(p.income);
       const y = getY(p.marginalRate);
-      if (idx === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+      if (idx === 0) {
+        ctx.moveTo(x, y);
+      } else {
+        ctx.lineTo(x, getY(pts[idx - 1]!.marginalRate));
+        ctx.lineTo(x, y);
+      }
     });
     for (let i = pts.length - 1; i >= 0; i--) {
       const p = pts[i]!;
@@ -1013,7 +1143,11 @@ export class TaxChartsManager {
 
   private drawTypesSlide(slide: TaxSlideDef) {
     const a = this.analysis;
-    const pad: TaxChartPadding = { top: 20, right: 66, bottom: 26, left: 112 };
+    const rawW = slide.canvas.parentElement?.clientWidth || this.viewport.clientWidth || 560;
+    const compact = rawW < 360;
+    const pad: TaxChartPadding = compact
+      ? { top: 20, right: 56, bottom: 26, left: 92 }
+      : { top: 20, right: 66, bottom: 26, left: 112 };
     const dims = this.getSlideDims(slide, pad, 240, 360);
     const ctx = taxInitHiDpiCanvas(slide.canvas, dims.width, dims.height);
     if (!ctx) return;
@@ -1232,7 +1366,10 @@ export class TaxChartsManager {
       const topSlice = s.combinedSlices[s.combinedSlices.length - 1];
       const freeSlice = s.combinedSlices.find((sl) => sl.combinedRate < 0.001);
       const freeText = freeSlice ? ` Your first ${bold(taxFormatMoney(freeSlice.incomeInSlice))} is completely tax-free.` : '';
-      const ohpNote = s.ontarioHealthPremium > 0 ? ` (excludes ${bold(taxFormatMoney(s.ontarioHealthPremium))} OHP)` : '';
+      const ohpNote =
+        s.ontarioHealthPremium > 0
+          ? ` (includes ${bold(taxFormatMoney(s.ontarioHealthPremium))} OHP; bracket bars show income tax only)`
+          : '';
       this.captionEl.innerHTML = topSlice
         ? `Only the ${bold(taxFormatMoney(topSlice.incomeInSlice))} in your top tier is taxed at ${bold(taxFormatPercent(topSlice.combinedRate))} — keeping your true average tax rate at ${bold(taxFormatPercent(s.averageRate))}${ohpNote}.${freeText}`
         : `Your overall average tax rate is ${bold(taxFormatPercent(s.averageRate))}.`;
@@ -1247,7 +1384,7 @@ export class TaxChartsManager {
       const elBar = this.cachedTypeBars.find((b) => b.key === 'eligible');
       const cgSave = Math.max(0, (ordBar?.taxOn10k ?? 0) - (cgBar?.taxOn10k ?? 0));
       const elSave = Math.max(0, (ordBar?.taxOn10k ?? 0) - (elBar?.taxOn10k ?? 0));
-      this.captionEl.innerHTML = `At your current marginal rate on your next ${bold('$10,000')}, capital gains save ${bold(taxFormatMoney(cgSave))} vs. salary, and eligible Canadian dividends save ${bold(taxFormatMoney(elSave))} in ${s.provinceName} (${s.year}).`;
+      this.captionEl.innerHTML = `On your next ${bold('$10,000')} stacked above ${bold(taxFormatMoney(s.taxableIncome))} taxable income, capital gains save ${bold(taxFormatMoney(cgSave))} vs. salary, and eligible Canadian dividends save ${bold(taxFormatMoney(elSave))} in ${s.provinceName} (${s.year}).`;
     } else if (slide.id === 'provinces') {
       const best = this.cachedRankedProvinces[0];
       const rankIdx = this.cachedRankedProvinces.findIndex((p) => p.province === s.province);
@@ -1287,7 +1424,18 @@ export class TaxChartsManager {
       const dims = this.getSlideDims(slide, { top: 22, right: 20, bottom: 34, left: 48 }, 250, 410);
       const rel = x - dims.padding.left;
       if (rel < -6 || rel > dims.plotWidth + 6 || this.cachedRatePts.length < 2) return null;
-      return Math.round(Math.max(0, Math.min(1, rel / dims.plotWidth)) * (this.cachedRatePts.length - 1));
+      const targetInc = Math.max(0, Math.min(1, rel / dims.plotWidth)) * this.cachedRateMax;
+      // Nearest income search because cachedRatePts has non-uniformly spaced statutory breakpoints
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < this.cachedRatePts.length; i++) {
+        const d = Math.abs(this.cachedRatePts[i]!.income - targetInc);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      return bestIdx;
     }
     return null;
   }
@@ -1313,37 +1461,52 @@ export class TaxChartsManager {
     if (slide.id === 'curve') {
       const pt = this.cachedCurvePts[idx];
       if (!pt) return null;
+      const cta =
+        this.lastPointerType === 'touch'
+          ? `Tap again to set income to ${taxFormatMoney(pt.income)}`
+          : `Click to set income to ${taxFormatMoney(pt.income)}`;
       return `
         <div class="tip-header">${taxFormatMoney(pt.income)} <span class="tip-sub">· ${a.selected.shortName} ${a.inputs.year}</span></div>
         <div class="tip-row good"><span>You keep:</span> <strong>${taxFormatMoney(pt.afterTax)} (${taxFormatPercent(pt.keepPct, 1)})</strong></div>
         <div class="tip-row interest"><span>Total tax:</span> <strong>${taxFormatMoney(pt.totalTax)} (${taxFormatPercent(pt.taxPct, 1)})</strong></div>
         <div class="tip-row muted"><span>Marginal rate:</span> <strong>${taxFormatPercent(pt.marginalRate)}</strong></div>
         <div class="tip-divider"></div>
-        <div class="tip-cta">Click to set income to ${taxFormatMoney(pt.income)}</div>
+        <div class="tip-cta">${cta}</div>
       `;
     }
 
     if (slide.id === 'rates') {
       const pt = this.cachedRatePts[idx];
       if (!pt) return null;
+      const cta =
+        this.lastPointerType === 'touch'
+          ? `Tap again to set income to ${taxFormatMoney(pt.income)}`
+          : `Click to set income to ${taxFormatMoney(pt.income)}`;
       return `
         <div class="tip-header">${taxFormatMoney(pt.income)} <span class="tip-sub">· ${a.selected.shortName} ${a.inputs.year}</span></div>
         <div class="tip-row interest"><span>Marginal rate:</span> <strong>${taxFormatPercent(pt.marginalRate)}</strong></div>
         <div class="tip-row"><span>Average rate:</span> <strong>${taxFormatPercent(pt.averageRate)}</strong></div>
         <div class="tip-row good"><span>You keep:</span> <strong>${taxFormatMoney(pt.afterTax)}</strong></div>
         <div class="tip-divider"></div>
-        <div class="tip-cta">Click to set income to ${taxFormatMoney(pt.income)}</div>
+        <div class="tip-cta">${cta}</div>
       `;
     }
 
     if (slide.id === 'types') {
       const item = this.cachedTypeBars[idx];
       if (!item) return null;
+      const crossed = Math.abs(item.rate - item.marginalRate) >= 0.0005;
+      const negNote =
+        item.taxOn10k < -0.5
+          ? `<div class="tip-divider"></div><div class="tip-row muted"><span>Non-refundable DTC offsets existing income tax (floored at $0 per jurisdiction)</span></div>`
+          : '';
       return `
         <div class="tip-header">${item.label} <span class="tip-sub">· ${item.sublabel}</span></div>
-        <div class="tip-row"><span>Marginal rate:</span> <strong>${taxFormatPercent(item.rate)}</strong></div>
+        <div class="tip-row"><span>Next $10k eff. rate:</span> <strong>${taxFormatPercent(item.rate)}</strong></div>
+        ${crossed ? `<div class="tip-row muted"><span>Next-dollar marginal:</span> <strong>${taxFormatPercent(item.marginalRate)}</strong></div>` : ''}
         <div class="tip-row good"><span>Keep per $10k:</span> <strong>${taxFormatMoney(item.keepOn10k)}</strong></div>
         <div class="tip-row interest"><span>Tax per $10k:</span> <strong>${taxFormatMoney(item.taxOn10k)}</strong></div>
+        ${negNote}
       `;
     }
 
@@ -1355,13 +1518,14 @@ export class TaxChartsManager {
         p.province === a.inputs.province
           ? 'Current selection'
           : `${diff >= 0 ? '+' : '−'}${taxFormatMoney(Math.abs(diff))} vs. ${a.selected.shortName}`;
+      const actionCue = this.lastPointerType === 'touch' ? 'Tap again to switch' : 'Click to switch';
       return `
         <div class="tip-header">${p.provinceName} <span class="tip-sub">· #${idx + 1}</span></div>
         <div class="tip-row good"><span>After-tax income:</span> <strong>${taxFormatMoney(p.afterTaxIncome)}</strong></div>
         <div class="tip-row interest"><span>Tax payable:</span> <strong>${taxFormatMoney(p.totalTax)} (${taxFormatPercent(p.averageRate)})</strong></div>
         <div class="tip-row muted"><span>Marginal rate:</span> <strong>${taxFormatPercent(p.marginal.ordinary)}</strong></div>
         <div class="tip-divider"></div>
-        <div class="tip-cta">${p.province === a.inputs.province ? diffStr : `${diffStr} · Click to switch`}</div>
+        <div class="tip-cta">${p.province === a.inputs.province ? diffStr : `${diffStr} · ${actionCue}`}</div>
       `;
     }
 
@@ -1370,6 +1534,7 @@ export class TaxChartsManager {
 
   private positionTooltip(html: string, clientX: number, clientY: number) {
     this.tooltipEl.innerHTML = html;
+    this.tooltipEl.style.left = '0px';
     this.tooltipEl.hidden = false;
     const cardRect = this.card.getBoundingClientRect();
     const tw = this.tooltipEl.offsetWidth || 210;
@@ -1392,6 +1557,7 @@ export class TaxChartsManager {
         hadHover = true;
       }
     });
+    this.touchArmed = null;
     this.tooltipEl.hidden = true;
     if (redraw && hadHover && slide) this.drawSlide(slide);
   }
@@ -1486,6 +1652,8 @@ export class TaxChartsManager {
         if (html) {
           const rect = slide.canvas.getBoundingClientRect();
           this.positionTooltip(html, rect.left + rect.width * 0.5, rect.top + rect.height * 0.45);
+          const sr = document.getElementById('sr-summary');
+          if (sr) sr.textContent = stripHtml(html);
         }
       } else if (e.key === 'Enter') {
         const cur = this.hoverMap[slide.id];
@@ -1498,9 +1666,15 @@ export class TaxChartsManager {
       }
     });
 
-    // Per-canvas pointer hover & click
+    // Per-canvas pointer hover & click (with two-tap preview-then-apply on touch)
     for (const slide of this.slides) {
+      slide.canvas.addEventListener('pointerdown', (e) => {
+        this.lastPointerType = e.pointerType || 'mouse';
+      });
+
       slide.canvas.addEventListener('pointermove', (e) => {
+        this.lastPointerType = e.pointerType || 'mouse';
+        if (e.pointerType === 'touch') return;
         const rect = slide.canvas.getBoundingClientRect();
         const idx = this.hitTest(slide, e.clientX - rect.left, e.clientY - rect.top);
         if (idx === null) {
@@ -1513,12 +1687,34 @@ export class TaxChartsManager {
         if (html) this.positionTooltip(html, e.clientX, e.clientY);
       });
 
-      slide.canvas.addEventListener('pointerleave', () => this.hideTooltip(true));
+      slide.canvas.addEventListener('pointerleave', (e) => {
+        if (e.pointerType !== 'touch') this.hideTooltip(true);
+      });
+      slide.canvas.addEventListener('pointercancel', () => this.hideTooltip(true));
 
       slide.canvas.addEventListener('click', (e) => {
         const rect = slide.canvas.getBoundingClientRect();
         const idx = this.hitTest(slide, e.clientX - rect.left, e.clientY - rect.top);
-        if (idx !== null) this.applyAt(slide, idx);
+        if (idx === null) return;
+        const isClickableSlide = slide.id === 'curve' || slide.id === 'rates' || slide.id === 'provinces';
+        if (this.lastPointerType === 'touch') {
+          const tol = slide.id === 'provinces' ? 0 : 2;
+          const alreadyArmed =
+            isClickableSlide &&
+            this.touchArmed !== null &&
+            this.touchArmed.slideId === slide.id &&
+            Math.abs(this.touchArmed.idx - idx) <= tol;
+          if (!alreadyArmed) {
+            this.touchArmed = isClickableSlide ? { slideId: slide.id, idx } : null;
+            this.hoverMap[slide.id] = idx;
+            this.drawSlide(slide);
+            const html = this.buildTooltipHtml(slide, idx);
+            if (html) this.positionTooltip(html, e.clientX, e.clientY);
+            return;
+          }
+          this.touchArmed = null;
+        }
+        if (isClickableSlide) this.applyAt(slide, idx);
       });
     }
 
@@ -1536,8 +1732,5 @@ export class TaxChartsManager {
       });
       this.resizeObserver.observe(this.viewport);
     }
-
-    // Export stripHtml usage cleanly for screen-reader summary if needed
-    void stripHtml;
   }
 }

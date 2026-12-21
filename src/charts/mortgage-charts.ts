@@ -211,6 +211,7 @@ export class MortgageChartsManager {
       const id = el.dataset.chart || '';
       const title = el.dataset.title || 'Mortgage chart';
       el.classList.toggle('active', idx === 0);
+      el.setAttribute('aria-hidden', idx === 0 ? 'false' : 'true');
       const insight = MTG_INSIGHT_CHARTS[id];
       if (insight) {
         this.insightHover[id] = null;
@@ -447,6 +448,7 @@ export class MortgageChartsManager {
 
     const handleMove = (clientX: number, clientY: number) => {
       if (this.slides[this.activeIndex] !== slide) return;
+      clearTimeout(this.touchHideTimer);
       const idx = locate(clientX, clientY);
       if (idx === this.insightHover[chart.id] && idx !== null && !this.tooltipEl.hidden) {
         this.showTooltip(clientX, clientY, this.tooltipEl.innerHTML);
@@ -481,7 +483,9 @@ export class MortgageChartsManager {
     );
     canvas.addEventListener('touchend', () => {
       clearTimeout(this.touchHideTimer);
-      this.touchHideTimer = setTimeout(clear, 1500);
+      if (this.isTouchScrubbing) {
+        this.touchHideTimer = setTimeout(clear, 1500);
+      }
     });
     canvas.addEventListener('touchcancel', clear, { passive: true });
 
@@ -1260,7 +1264,9 @@ export class MortgageChartsManager {
 
     const currentSlide = this.slides[this.activeIndex];
     this.slides.forEach((s, idx) => {
-      s.el.classList.toggle('active', idx === this.activeIndex);
+      const isActive = idx === this.activeIndex;
+      s.el.classList.toggle('active', isActive);
+      s.el.setAttribute('aria-hidden', isActive ? 'false' : 'true');
     });
 
     // Update Title
@@ -1343,6 +1349,7 @@ export class MortgageChartsManager {
   public toggleExpand() {
     this.isExpanded = !this.isExpanded;
     this.card.classList.toggle('expanded', this.isExpanded);
+    this.card.closest('.results')?.classList.toggle('has-expanded-chart', this.isExpanded);
 
     if (this.expandBtn) {
       this.expandBtn.classList.toggle('is-expanded', this.isExpanded);
@@ -1928,6 +1935,7 @@ export class MortgageChartsManager {
       const dims = this.getDimensions(this.canvasBalance, 240);
 
       const relX = x - dims.padding.left;
+      clearTimeout(this.touchHideTimer);
       if (relX < -8 || relX > dims.plotWidth + 8 || a.plan.rows.length === 0) {
         if (this.hoverBalancePeriod !== null || this.hoverBalanceMilestone !== null) {
           this.hoverBalancePeriod = null;
@@ -2022,7 +2030,9 @@ export class MortgageChartsManager {
     );
     this.canvasBalance.addEventListener('touchend', () => {
       clearTimeout(this.touchHideTimer);
-      this.touchHideTimer = setTimeout(clearBalanceHover, 1500);
+      if (this.isTouchScrubbing) {
+        this.touchHideTimer = setTimeout(clearBalanceHover, 1500);
+      }
     });
     this.canvasBalance.addEventListener('touchcancel', clearBalanceHover, { passive: true });
   }
@@ -2068,6 +2078,7 @@ export class MortgageChartsManager {
   private bindLifetimeInteractivity() {
     const handleMove = (clientX: number, clientY: number) => {
       if (!this.hasLoan || !this.currentAnalysis || this.slides[this.activeIndex]?.id !== 'lifetime') return;
+      clearTimeout(this.touchHideTimer);
       const a = this.currentAnalysis;
       const rect = this.canvasLifetime.getBoundingClientRect();
       const x = clientX - rect.left;
@@ -2164,7 +2175,9 @@ export class MortgageChartsManager {
     );
     this.canvasLifetime.addEventListener('touchend', () => {
       clearTimeout(this.touchHideTimer);
-      this.touchHideTimer = setTimeout(clearLifetimeHover, 1500);
+      if (this.isTouchScrubbing) {
+        this.touchHideTimer = setTimeout(clearLifetimeHover, 1500);
+      }
     });
     this.canvasLifetime.addEventListener('touchcancel', clearLifetimeHover, { passive: true });
 
@@ -2223,6 +2236,7 @@ export class MortgageChartsManager {
       const dims = this.getDimensions(this.canvasCashFlow, 240);
 
       const relX = x - dims.padding.left;
+      clearTimeout(this.touchHideTimer);
       if (relX < 0 || relX > dims.plotWidth || years.length === 0) {
         if (this.hoverCashFlowYearIdx !== null) {
           this.hoverCashFlowYearIdx = null;
@@ -2273,7 +2287,9 @@ export class MortgageChartsManager {
     );
     this.canvasCashFlow.addEventListener('touchend', () => {
       clearTimeout(this.touchHideTimer);
-      this.touchHideTimer = setTimeout(clearCashFlowHover, 1500);
+      if (this.isTouchScrubbing) {
+        this.touchHideTimer = setTimeout(clearCashFlowHover, 1500);
+      }
     });
     this.canvasCashFlow.addEventListener('touchcancel', clearCashFlowHover, { passive: true });
 

@@ -1453,6 +1453,8 @@ export const mtgStrategiesChart: MtgInsightChart = {
     }
     const rowH = mtgStratRowH(dims, list.length);
     const hasInterestSavings = list.some((s) => s.interestSaved >= 1);
+    const offsetCoversLoan =
+      MTG_REGIONS[a.inputs.country].supportsOffset && a.inputs.offsetBalance >= a.loanAmount - 0.01;
     const maxSaved = Math.max(1, ...list.map((s) => s.interestSaved));
     const maxMonths = Math.max(1, ...list.map((s) => s.monthsSaved));
     const candidates = list.filter((s) => !s.isCurrent && !s.exceedsCap && s.perDollar > 0);
@@ -1460,9 +1462,10 @@ export const mtgStrategiesChart: MtgInsightChart = {
     const pool = candidates.length > 0 ? candidates : fallbackCandidates;
     const bestValue =
       pool.length > 0 ? pool.reduce((best, s) => (s.perDollar > best.perDollar ? s : best), pool[0]!) : null;
-    const overallTopPenaltyFree = hasInterestSavings
-      ? (list.find((s) => !s.exceedsCap && s.interestSaved >= 1) ?? null)
-      : null;
+    const overallTopPenaltyFree =
+      hasInterestSavings && !offsetCoversLoan
+        ? (list.find((s) => !s.exceedsCap && s.interestSaved >= 1) ?? null)
+        : null;
     const topPenaltyFree =
       overallTopPenaltyFree && !overallTopPenaltyFree.isCurrent ? overallTopPenaltyFree : null;
     const wide = dims.width > 460;
@@ -1578,7 +1581,11 @@ export const mtgStrategiesChart: MtgInsightChart = {
       <div class="tip-divider"></div>
       <div class="tip-row good"><span>Interest saved:</span> <strong>${money(a, s.interestSaved)}</strong></div>
       <div class="tip-row plan"><span>Time saved:</span> <strong>${s.monthsSaved > 0 ? mtgFormatDuration(s.monthsSaved) : '0 mos (baseline)'}</strong></div>
-      <div class="tip-row muted"><span>Extra cash per year:</span> <strong>${money(a, s.extraPerYear)}</strong></div>
+      ${
+        s.extraPerYear <= 0 && s.oneTimeExtra && s.oneTimeExtra > 0
+          ? `<div class="tip-row muted"><span>Scheduled lump sum:</span> <strong>${money(a, s.oneTimeExtra)}</strong></div>`
+          : `<div class="tip-row muted"><span>Extra cash per year:</span> <strong>${money(a, s.extraPerYear)}</strong></div>`
+      }
       <div class="tip-row muted"><span>Debt-free:</span> <strong>${monthYear(a, s.payoffDate)}</strong></div>
       ${s.perDollar > 0 ? `<div class="tip-row muted"><span>Saved per ${money(a, 1)} extra:</span> <strong>${mtgFormatMoney(s.perDollar, a.inputs.country, true)}</strong></div>` : ''}
       ${s.exceedsCap ? `<div class="tip-row warn"><span>⚠ May exceed your lender's penalty-free limit</span></div>` : ''}

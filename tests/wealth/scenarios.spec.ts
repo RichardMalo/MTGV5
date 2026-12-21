@@ -188,5 +188,16 @@ describe('TrueWealth Scenarios, Milestones & Analytical Solvers', () => {
     const realB = analyzeWealth({ ...WLTH_DEFAULT_INPUTS, contributionAmount: 500, showRealDollars: true });
     const cmpReal = comparePlans(realB, realA);
     expect(cmpReal.endingDelta).toBeCloseTo(cmpReal.investedDelta + cmpReal.growthDelta, 2);
+
+    // 7. Pure-rate leaderboard benchmarks strip step-ups consistently (4% HYSA never beats 10.2% S&P 500)
+    const hysaStrat = strategies.find((s) => s.id === 'hysa')!;
+    const spStrat = strategies.find((s) => s.id === 'sp500')!;
+    expect(spStrat.endingBalance).toBeGreaterThan(hysaStrat.endingBalance);
+    expect(spStrat.realEndingBalance).toBeGreaterThan(hysaStrat.realEndingBalance);
+
+    // 8. Milestones respect showRealDollars atomically (horizon value uses realEndingBalance)
+    const realMs = wlthBuildMilestones(realA);
+    const horizonMs = realMs.find((m) => m.key === 'horizon')!;
+    expect(horizonMs.balance).toBeCloseTo(realA.plan.realEndingBalance, 2);
   });
 });

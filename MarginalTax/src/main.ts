@@ -165,11 +165,36 @@ const update = (patch: Partial<TaxInputs>, forceInputs = false) => {
 
 // ---------- Toast Notification ----------
 
+let toastPauseBound = false;
+let toastAutoDismissMs = 2800;
+
+const scheduleToastHide = () => {
+  const toast = el('toast');
+  if (!toast) return;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.classList.remove('is-visible');
+    toast.hidden = true;
+  }, toastAutoDismissMs);
+};
+
 const showToast = (message: string, undoAction?: () => void) => {
   const toast = el('toast');
   if (!toast) return;
   clearTimeout(toastTimer);
   toast.innerHTML = '';
+
+  if (!toastPauseBound) {
+    toastPauseBound = true;
+    const pause = () => clearTimeout(toastTimer);
+    const resume = () => {
+      if (!toast.hidden) scheduleToastHide();
+    };
+    toast.addEventListener('mouseenter', pause);
+    toast.addEventListener('mouseleave', resume);
+    toast.addEventListener('focusin', pause);
+    toast.addEventListener('focusout', resume);
+  }
 
   const span = document.createElement('span');
   span.textContent = message;
@@ -181,18 +206,18 @@ const showToast = (message: string, undoAction?: () => void) => {
     btn.className = 'toast-action';
     btn.textContent = 'Undo';
     btn.addEventListener('click', () => {
+      clearTimeout(toastTimer);
       undoAction();
+      toast.classList.remove('is-visible');
       toast.hidden = true;
     });
     toast.appendChild(btn);
   }
 
+  toastAutoDismissMs = undoAction ? 5200 : 2800;
   toast.hidden = false;
   toast.classList.add('is-visible');
-  toastTimer = setTimeout(() => {
-    toast.classList.remove('is-visible');
-    toast.hidden = true;
-  }, undoAction ? 5200 : 2800);
+  scheduleToastHide();
 };
 
 // ---------- 5-Scale Atelier Luminance Theme Manager ----------
@@ -409,6 +434,7 @@ const syncInputsToDOM = (force = false) => {
     const active = Number(btn.dataset.year) === state.year;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', String(active));
+    btn.tabIndex = active ? 0 : -1;
   });
 
   // Income input + hairline slider
@@ -445,8 +471,10 @@ const syncInputsToDOM = (force = false) => {
 
   const rrspSlider = el<HTMLInputElement>('slider-rrsp');
   if (rrspSlider) {
-    rrspSlider.max = String(Math.max(1000, Math.min(state.income || rrspLimit, rrspLimit)));
-    rrspSlider.value = String(Math.round(state.rrspContribution));
+    const maxSliderRrsp = Math.max(0, Math.min(state.income, rrspLimit));
+    rrspSlider.disabled = state.income <= 0;
+    rrspSlider.max = String(maxSliderRrsp);
+    rrspSlider.value = String(Math.min(maxSliderRrsp, Math.round(state.rrspContribution)));
   }
 
   document.querySelectorAll<HTMLButtonElement>('[data-rrsp]').forEach((btn) => {
@@ -454,6 +482,7 @@ const syncInputsToDOM = (force = false) => {
     const val = raw === 'max18' ? max18 : Number(raw);
     const active = raw === 'max18' ? state.rrspContribution > 0 && Math.abs(state.rrspContribution - max18) < 2 : Math.abs(state.rrspContribution - val) < 1;
     btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
   });
 
   // Optional toggles
@@ -481,6 +510,7 @@ const syncInputsToDOM = (force = false) => {
     const active = btn.dataset.payMode === state.payMode;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', String(active));
+    btn.tabIndex = active ? 0 : -1;
   });
 
   // Footer province preset aria-current
@@ -563,11 +593,22 @@ const renderPinnedComparison = (a: TaxAnalysis) => {
   const diffAvg = s.averageRate - p.averageRate;
   const diffMarg = s.marginal.ordinary - p.marginal.ordinary;
 
-  const same = Math.abs(diffKeep) < 0.5 && Math.abs(diffTax) < 0.5 && Math.abs(diffMarg) < 0.0001;
-  if (same) {
+  const pi = pinnedAnalysis.inputs;
+  const ai = a.inputs;
+  const sameInputs =
+    pi.province === ai.province &&
+    pi.year === ai.year &&
+    Math.abs(pi.income - ai.income) < 0.5 &&
+    Math.abs(pi.rrspContribution - ai.rrspContribution) < 0.5 &&
+    (pi.province === 'ON' && pi.includeOhp) === (ai.province === 'ON' && ai.includeOhp) &&
+    pi.includeEmploymentAmount === ai.includeEmploymentAmount;
+  const sameOutcome = Math.abs(diffKeep) < 0.5 && Math.abs(diffTax) < 0.5 && Math.abs(diffMarg) < 0.0001;
+  if (sameInputs || sameOutcome) {
     heroDeltaRow.hidden = false;
     deltaKeep.className = 'delta-badge delta-hero neutral';
-    deltaKeep.textContent = 'Identical to Plan A — change province, year, or income to compare';
+    deltaKeep.textContent = sameInputs
+      ? 'Identical to Plan A — change province, year, or income to compare'
+      : 'Same after-tax outcome as Plan A (+$0)';
     deltaTax.hidden = true;
     dStatTax.hidden = true;
     dStatAvg.hidden = true;
@@ -622,7 +663,7 @@ const renderProvincesTable = (a: TaxAnalysis) => {
             ? '<span class="prov-pill prov-pill-high">Highest</span>'
             : '';
 
-      return `<tr class="prov-row${isSelected ? ' is-selected' : ''}" id="prov-row-${r.province}" data-prov-code="${r.province}" tabindex="0" aria-selected="${isSelected}">
+      return `<tr class="prov-row${isSelected ? ' is-selected' : ''}" id="prov-row-${r.province}" data-prov-code="${r.province}" tabindex="0"${isSelected ? ' aria-current="true"' : ''}>
         <td class="col-prov">
           <span class="prov-name-cell">
             <span class="prov-short">${escapeHtml(r.shortName)}</span>
@@ -788,12 +829,10 @@ const render = (forceInputs = false) => {
 
   // 3 Stat cards
   el('out-total-tax').textContent = taxFormatMoney(s.totalTax);
-  const provExtra =
-    s.ontarioHealthPremium > 0
-      ? ` incl. ${taxFormatMoney(s.ontarioHealthPremium)} OHP`
-      : s.provincialSurtax > 0
-        ? ` incl. ${taxFormatMoney(s.provincialSurtax)} surtax`
-        : '';
+  const provExtras: string[] = [];
+  if (s.provincialSurtax >= 0.5) provExtras.push(`${taxFormatMoney(s.provincialSurtax)} surtax`);
+  if (s.ontarioHealthPremium >= 0.5) provExtras.push(`${taxFormatMoney(s.ontarioHealthPremium)} OHP`);
+  const provExtra = provExtras.length > 0 ? ` incl. ${provExtras.join(' + ')}` : '';
   el('out-tax-split').textContent = `Fed ${taxFormatMoney(s.federalTax)} · ${s.shortName} ${taxFormatMoney(s.provincialTax)}${provExtra}`;
 
   el('out-avg-rate').textContent = taxFormatPercent(s.averageRate);
@@ -842,9 +881,16 @@ const render = (forceInputs = false) => {
   el('out-bar-prov').textContent = taxFormatMoney(s.provincialTax);
 
   // 4 Annual Taxation Visualization Tiles
-  el('out-freedom-day').textContent = s.grossIncome > 0 ? `${s.taxFreedomDateLabel}, ${s.year}` : '—';
-  el('out-freedom-sub').textContent =
-    s.grossIncome > 0 ? `Day ${s.taxFreedomDayOfYear} of 365 working for taxes` : 'Zero tax payable';
+  if (s.grossIncome <= 0) {
+    el('out-freedom-day').textContent = '—';
+    el('out-freedom-sub').textContent = 'Zero income tax payable';
+  } else if (s.totalTax < 0.5) {
+    el('out-freedom-day').textContent = 'Jan 1 (Tax-free)';
+    el('out-freedom-sub').textContent = 'Zero income tax payable';
+  } else {
+    el('out-freedom-day').textContent = `${s.taxFreedomDateLabel}, ${s.year}`;
+    el('out-freedom-sub').textContent = `Day ${s.taxFreedomDayOfYear} of 365 working for taxes`;
+  }
 
   const keep1k = 1_000 * (1 - s.marginal.ordinary);
   const tax1k = 1_000 * s.marginal.ordinary;
@@ -897,6 +943,7 @@ const setTableView = (view: 'provinces' | 'brackets') => {
     const active = btn.dataset.tableView === view;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', String(active));
+    btn.tabIndex = active ? 0 : -1;
   });
 };
 
@@ -1015,7 +1062,7 @@ const bindCurrencyInput = (
   inputEl: HTMLInputElement,
   onValue: (num: number) => void,
   getSanitized: () => number,
-  fieldLabel: string
+  fieldLabel: string | (() => string)
 ) => {
   inputEl.addEventListener('input', () => {
     const rawTrimmed = inputEl.value.trim();
@@ -1042,7 +1089,8 @@ const bindCurrencyInput = (
     const parsed = taxParseCurrencyInput(inputEl.value);
     const sanitized = getSanitized();
     if (Number.isFinite(parsed) && parsed > sanitized + 0.5) {
-      showToast(`${fieldLabel} capped at ${taxFormatMoney(sanitized)}`);
+      const label = typeof fieldLabel === 'function' ? fieldLabel() : fieldLabel;
+      showToast(`${label} capped at ${taxFormatMoney(sanitized)}`);
     }
     syncInputsToDOM(true);
   });
@@ -1062,7 +1110,7 @@ const bindEvents = () => {
       if (year !== state.year) update({ year });
     });
     btn.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
         const nextYear: TaxYear = state.year === 2026 ? 2027 : 2026;
         update({ year: nextYear });
@@ -1109,7 +1157,7 @@ const bindEvents = () => {
       update({ rrspContribution: num });
     },
     () => state.rrspContribution,
-    `${state.year} RRSP limit`
+    () => `${state.year} RRSP limit`
   );
   const rrspSlider = el<HTMLInputElement>('slider-rrsp');
   rrspSlider.addEventListener('input', () => {
@@ -1139,9 +1187,10 @@ const bindEvents = () => {
       update({ payMode: btn.dataset.payMode as PayDisplayMode });
     });
     btn.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
-        const nextIdx = (idx + (e.key === 'ArrowRight' ? 1 : -1) + payModeBtns.length) % payModeBtns.length;
+        const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+        const nextIdx = (idx + delta + payModeBtns.length) % payModeBtns.length;
         const nextBtn = payModeBtns[nextIdx]!;
         update({ payMode: nextBtn.dataset.payMode as PayDisplayMode });
         nextBtn.focus();
@@ -1199,15 +1248,29 @@ const bindEvents = () => {
       setTableView(btn.dataset.tableView as 'provinces' | 'brackets');
     });
     btn.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         e.stopPropagation();
-        const nextIdx = (idx + (e.key === 'ArrowRight' ? 1 : -1) + tableViewBtns.length) % tableViewBtns.length;
+        const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+        const nextIdx = (idx + delta + tableViewBtns.length) % tableViewBtns.length;
         const nextBtn = tableViewBtns[nextIdx]!;
         const details = el<HTMLDetailsElement>('table-details');
         if (details && !details.open) details.open = true;
         setTableView(nextBtn.dataset.tableView as 'provinces' | 'brackets');
         nextBtn.focus();
+      } else if (e.key === ' ' || e.key === 'Enter') {
+        // Prevent Firefox <summary> toggle when activating embedded radio button via Space/Enter
+        e.preventDefault();
+        e.stopPropagation();
+        const details = el<HTMLDetailsElement>('table-details');
+        if (details && !details.open) details.open = true;
+        setTableView(btn.dataset.tableView as 'provinces' | 'brackets');
+      }
+    });
+    btn.addEventListener('keyup', (e) => {
+      if (e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
       }
     });
   });
@@ -1345,13 +1408,27 @@ const bindEvents = () => {
     });
   });
 
-  // Outside click & Escape closes popovers cleanly
+  // Outside click, focusout & Escape close popovers cleanly
   document.addEventListener('click', (e) => {
     const target = e.target as Node;
     if (!el('theme-control')?.contains(target) && !el('theme-popover').hidden) {
       setThemePopoverOpen(false);
     }
     if (!el('brand-switcher')?.contains(target) && !el('suite-popover').hidden) {
+      setSuitePopoverOpen(false);
+    }
+  });
+
+  el('theme-control')?.addEventListener('focusout', (e) => {
+    const next = e.relatedTarget as Node | null;
+    if (!el('theme-popover').hidden && (!next || !el('theme-control').contains(next))) {
+      setThemePopoverOpen(false);
+    }
+  });
+
+  el('brand-switcher')?.addEventListener('focusout', (e) => {
+    const next = e.relatedTarget as Node | null;
+    if (!el('suite-popover').hidden && (!next || !el('brand-switcher').contains(next))) {
       setSuitePopoverOpen(false);
     }
   });

@@ -653,10 +653,10 @@ export const taxDetectDefaultProvince = (): ProvinceCode => {
     if (/Montreal|Blanc-Sablon/i.test(tz)) return 'QC';
     if (/Moncton/i.test(tz)) return 'NB';
     if (/Halifax|Glace_Bay/i.test(tz)) return 'NS';
-    if (/St_Johns/i.test(tz)) return 'NL';
+    if (/St_Johns|Goose_Bay/i.test(tz)) return 'NL';
     if (/Yellowknife|Inuvik/i.test(tz)) return 'NT';
     if (/Whitehorse|Dawson$/i.test(tz)) return 'YT';
-    if (/Iqaluit|Cambridge_Bay|Resolute|Coral_Harbour|Rankin_Inlet/i.test(tz)) return 'NU';
+    if (/Iqaluit|Cambridge_Bay|Resolute|Coral_Harbour|Rankin_Inlet|Pangnirtung/i.test(tz)) return 'NU';
   } catch {
     /* ignore */
   }

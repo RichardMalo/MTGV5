@@ -58,7 +58,8 @@ export const taxFormatPercent = (rate: number, decimals = 2): string => {
 };
 
 export const taxFormatSignedPercent = (deltaRate: number, decimals = 2): string => {
-  if (!Number.isFinite(deltaRate) || Math.abs(deltaRate * 100) < 0.005) {
+  const threshold = 0.5 * Math.pow(10, -decimals);
+  if (!Number.isFinite(deltaRate) || Math.abs(deltaRate * 100) < threshold) {
     return `+${(0).toFixed(decimals)}%`;
   }
   const sign = deltaRate < 0 ? '−' : '+';
@@ -71,8 +72,29 @@ export const taxFormatPayAmount = (annualAmount: number, payMode: PayDisplayMode
   return { amount: annualAmount, unit: '/ year' };
 };
 
+/**
+ * Normalizes unambiguous French-Canadian / European decimal commas (e.g. "75 000,50 $" or "75.000,50")
+ * without corrupting live English comma-grouped input when backspacing (e.g. "75,00" stays 7500).
+ */
+const normalizeTaxDecimalComma = (raw: string): string => {
+  if (!raw.includes(',')) return raw;
+  if (/\d\.\d{3}/.test(raw) && /,\d{1,2}\D*$/.test(raw)) {
+    const idx = raw.lastIndexOf(',');
+    return raw.slice(0, idx).replace(/\./g, ' ') + '.' + raw.slice(idx + 1);
+  }
+  if (
+    !raw.includes('.') &&
+    (/\d[\s\u00A0\u202F]\d{3},\d{1,2}\D*$/.test(raw) || /,\d{1,2}\s*\$/.test(raw))
+  ) {
+    const idx = raw.lastIndexOf(',');
+    return raw.slice(0, idx) + '.' + raw.slice(idx + 1);
+  }
+  return raw;
+};
+
 export const taxParseCurrencyInput = (raw: string): number => {
-  const cleaned = raw.replace(/[^0-9.-]/g, '');
+  const normalized = normalizeTaxDecimalComma(raw);
+  const cleaned = normalized.replace(/[^0-9.-]/g, '');
   if (!cleaned || cleaned === '-' || cleaned === '.' || cleaned === '-.') return NaN;
   const n = parseFloat(cleaned);
   return Number.isFinite(n) ? n : NaN;
@@ -94,13 +116,14 @@ export const taxFormatLiveCurrencyInput = (
   caretPos: number,
   maxDecimals = 0
 ): { value: string; caret: number } => {
-  const clampedCaret = Math.max(0, Math.min(raw.length, caretPos));
+  const normalizedRaw = normalizeTaxDecimalComma(raw);
+  const clampedCaret = Math.max(0, Math.min(normalizedRaw.length, caretPos));
   let sigBeforeCaret = 0;
   let seenDotBefore = false;
   let decBeforeCaret = 0;
 
   for (let i = 0; i < clampedCaret; i++) {
-    const ch = raw[i]!;
+    const ch = normalizedRaw[i]!;
     if (ch >= '0' && ch <= '9') {
       if (!seenDotBefore) {
         sigBeforeCaret++;
@@ -117,8 +140,8 @@ export const taxFormatLiveCurrencyInput = (
   let intDigits = '';
   let decDigits = '';
   let hasDot = false;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i]!;
+  for (let i = 0; i < normalizedRaw.length; i++) {
+    const ch = normalizedRaw[i]!;
     if (ch >= '0' && ch <= '9') {
       if (hasDot) {
         if (decDigits.length < maxDecimals) decDigits += ch;
@@ -171,7 +194,11 @@ export const taxBuildCsvFilename = (a: TaxAnalysis): string => {
 };
 
 export const taxBuildComparisonCsv = (a: TaxAnalysis): string => {
-  const titleLine = `Canada ${a.inputs.year} Personal Tax Comparison — Gross Income: ${taxFormatMoney(a.inputs.income)}${a.inputs.rrspContribution > 0 ? ` (RRSP Deduction: ${taxFormatMoney(a.inputs.rrspContribution)})` : ''}`;
+  const optTags: string[] = [];
+  if (a.inputs.includeOhp) optTags.push('Incl. ON Health Premium');
+  if (a.inputs.includeEmploymentAmount) optTags.push('Incl. Canada Employment Amount');
+  const scopeNote = `${optTags.length > 0 ? ` · ${optTags.join(', ')}` : ''} · Income tax only (excl. CPP/QPP & EI)`;
+  const titleLine = `Canada ${a.inputs.year} Personal Tax Comparison — Gross Income: ${taxFormatMoney(a.inputs.income)}${a.inputs.rrspContribution > 0 ? ` (RRSP Deduction: ${taxFormatMoney(a.inputs.rrspContribution)})` : ''}${scopeNote}`;
   const lines = [
     `"${titleLine.replace(/"/g, '""')}"`,
     'Province,Code,Taxable Income,Federal Tax,Provincial/Territorial Tax,Total Tax Payable,After-Tax Income,Average Tax Rate,Marginal Tax Rate,Marginal Capital Gains,Marginal Eligible Dividends,Marginal Ineligible Dividends'
@@ -224,6 +251,12 @@ export const taxBuildExecutiveSummary = (a: TaxAnalysis, pinned?: TaxAnalysis | 
     );
   }
 
-  lines.push('Estimates for illustration purposes only — not tax or accounting advice.');
+  const activeOptions: string[] = [];
+  if (a.inputs.province === 'ON' && a.inputs.includeOhp) activeOptions.push('Ontario Health Premium included');
+  if (a.inputs.includeEmploymentAmount) activeOptions.push('Canada Employment Amount included');
+  if (activeOptions.length > 0) {
+    lines.push(`Options: ${activeOptions.join(' · ')}`);
+  }
+  lines.push('Scope: Income tax only (excludes CPP/QPP & EI payroll deductions). Estimates for illustration purposes only — not tax or accounting advice.');
   return lines.join('\n');
 };

@@ -5,12 +5,12 @@
  *   Yahoo Finance via `/api/market/*` (v7 quotes, v8 charts, v10 quoteSummary, v1 search).
  *
  * Tier 2 (Static GitHub Pages / zero-backend direct browser CORS — zero API keys required!):
- *   • TradingView Scanner (`america/scan` & `canada/scan`) via CORS simple POST (`text/plain`)
- *     for real-time US & Canadian TSX/TSXV quotes, P/E, fundamentals, Wall Street analyst
+ *   • TradingView Scanner (`america/scan`, `canada/scan`, & international regional scanners) via CORS simple POST (`text/plain`)
+ *     for real-time US, Canadian TSX/TSXV, and global quotes, P/E, fundamentals, Wall Street analyst
  *     ratings & price targets, and live ticker search.
  *   • CNBC Harmony Charts (`ts-api.cnbc.com/harmony/app/charts/*`) with `ACAO: *` for full
  *     US & Canadian OHLCV + Volume historical charts (`1D` through `MAX`).
- *   • Frankfurter FX (`api.frankfurter.app`) with `ACAO: *` for live USD/CAD exchange rates.
+ *   • TradingView Forex & ExchangeRate API (`open.er-api.com`) with `ACAO: *` for live multi-currency FX rates.
  */
 
 import type {
@@ -24,6 +24,7 @@ import type {
 } from './types.js';
 import { STK_CATALOG_BY_SYMBOL } from '../data/stock-catalog.js';
 import { STK_DEFAULT_AAA_BOND_YIELD, clampAaaBondYield } from './graham-valuation.js';
+import { inferCurrency } from './portfolio.js';
 
 const STK_QUOTE_CACHE_KEY = 'truestock:quoteCache:v1';
 const STK_FX_CACHE_KEY = 'truestock:fxUsdCad:v1';
@@ -47,6 +48,44 @@ interface CacheEntry<T> {
 
 const stkChartCache = new Map<string, CacheEntry<StockChartSeries>>();
 const stkDetailCache = new Map<string, CacheEntry<StockDetail>>();
+let stkLiveFxToUsd: Record<string, number> = {};
+let stkLiveFxFetchedAt = 0;
+
+export function clearMarketCaches(): void {
+  stkChartCache.clear();
+  stkDetailCache.clear();
+}
+
+export function getCachedFxRatesToUsd(): Readonly<Record<string, number>> {
+  return stkLiveFxToUsd;
+}
+
+/** Fetches live multi-currency rates (1 unit of currency -> USD) from open.er-api.com with 1-hour cache. */
+export async function fetchMultiCurrencyFxRates(): Promise<Readonly<Record<string, number>>> {
+  const now = Date.now();
+  if (stkLiveFxFetchedAt > 0 && now - stkLiveFxFetchedAt < 60 * 60_000 && Object.keys(stkLiveFxToUsd).length > 5) {
+    return stkLiveFxToUsd;
+  }
+  try {
+    const r = await fetchWithTimeout('https://open.er-api.com/v6/latest/USD', undefined, 6000);
+    if (r.ok) {
+      const j = (await r.json()) as { rates?: Record<string, number> };
+      if (j.rates && typeof j.rates === 'object') {
+        const next: Record<string, number> = { USD: 1 };
+        for (const [code, perUsd] of Object.entries(j.rates)) {
+          if (typeof perUsd === 'number' && Number.isFinite(perUsd) && perUsd > 0) {
+            next[code.toUpperCase()] = 1 / perUsd;
+          }
+        }
+        stkLiveFxToUsd = next;
+        stkLiveFxFetchedAt = now;
+      }
+    }
+  } catch {
+    // Keep existing or fallback table silently
+  }
+  return stkLiveFxToUsd;
+}
 
 /**
  * Safari 14–16.3 / iOS 14–16.3 compatible timeout wrapper around fetch().
@@ -65,8 +104,60 @@ async function fetchWithTimeout(input: string, init: RequestInit | undefined, ti
   }
 }
 
-function isPenceCurrency(currency: string | null | undefined): boolean {
-  return currency === 'GBp' || currency === 'GBX';
+function isSubUnitCurrency(currency: string | null | undefined): boolean {
+  return currency === 'GBp' || currency === 'GBX' || currency === 'ZAc' || currency === 'ILA';
+}
+
+function majorCurrencyCode(currency: string): string {
+  if (currency === 'GBp' || currency === 'GBX') return 'GBP';
+  if (currency === 'ZAc') return 'ZAR';
+  if (currency === 'ILA') return 'ILS';
+  return currency;
+}
+
+/**
+ * LSE / JSE / TASE quotes trade in minor units (GBp/GBX pence, ZAc cents, ILA agorot),
+ * whereas Yahoo Finance fundamentals (EPS, dividendRate) are almost always already in major units
+ * (GBP/USD/EUR/ZAR/ILS). Only scale a fundamental by 0.01 when financialCurrency is explicitly minor-unit
+ * or when rawVal is ~100× larger than the implied major-unit value (price / trailingPE).
+ */
+function normalizeSubUnitEps(
+  rawVal: number | null,
+  isSubUnit: boolean,
+  financialCurrency: string | null,
+  impliedMajorEps: number | null
+): number | null {
+  if (rawVal === null) return null;
+  if (!isSubUnit) return rawVal;
+  if (isSubUnitCurrency(financialCurrency)) return rawVal * 0.01;
+  if (impliedMajorEps !== null && impliedMajorEps > 0 && rawVal > 0) {
+    const ratio = rawVal / impliedMajorEps;
+    if (ratio > 40 && ratio < 250) return rawVal * 0.01;
+  }
+  return rawVal;
+}
+
+function normalizeSubUnitDivRate(
+  rawRate: number | null,
+  isSubUnit: boolean,
+  majorPrice: number,
+  trailingYieldDec: number | null
+): number | null {
+  if (rawRate === null || rawRate <= 0) return rawRate;
+  if (!isSubUnit) return rawRate;
+  if (trailingYieldDec !== null && trailingYieldDec > 0 && majorPrice > 0) {
+    const impliedRate = trailingYieldDec * majorPrice;
+    if (impliedRate > 0) {
+      const ratio = rawRate / impliedRate;
+      if (ratio > 40 && ratio < 250) return rawRate * 0.01;
+      return rawRate;
+    }
+  }
+  // Without trailing yield reference, only scale if rawRate implies an absurd > 50% annual dividend yield
+  if (majorPrice > 0 && rawRate / majorPrice > 0.5) {
+    return rawRate * 0.01;
+  }
+  return rawRate;
 }
 
 function scaleNullable(v: number | null, factor: number): number | null {
@@ -354,7 +445,7 @@ const STK_TV_QUOTE_COLUMNS = [
   'earnings_per_share_forecast_next_fy' // 40
 ] as const;
 
-export function toTradingViewName(symbol: string): { market: 'canada' | 'america'; tvName: string; preferredExchanges: string[] } {
+export function toTradingViewName(symbol: string): { market: string; tvName: string; preferredExchanges: string[] } {
   const sym = symbol.trim().toUpperCase();
   if (sym.endsWith('.TO')) {
     return {
@@ -377,6 +468,37 @@ export function toTradingViewName(symbol: string): { market: 'canada' | 'america
       preferredExchanges: ['NEO', 'TSX', 'TSXV']
     };
   }
+  if (sym.endsWith('.CN')) {
+    return {
+      market: 'canada',
+      tvName: sym.slice(0, -3).replace(/-/g, '.'),
+      preferredExchanges: ['CSE', 'TSXV', 'TSX']
+    };
+  }
+  if (sym.endsWith('.L')) {
+    return { market: 'uk', tvName: sym.slice(0, -2), preferredExchanges: ['LSE', 'LSIN'] };
+  }
+  if (sym.endsWith('.DE')) {
+    return { market: 'germany', tvName: sym.slice(0, -3), preferredExchanges: ['XETR', 'FWB', 'GETTEX'] };
+  }
+  if (sym.endsWith('.PA')) {
+    return { market: 'france', tvName: sym.slice(0, -3), preferredExchanges: ['EURONEXT'] };
+  }
+  if (sym.endsWith('.AS')) {
+    return { market: 'netherlands', tvName: sym.slice(0, -3), preferredExchanges: ['EURONEXT'] };
+  }
+  if (sym.endsWith('.SW')) {
+    return { market: 'switzerland', tvName: sym.slice(0, -3), preferredExchanges: ['SIX'] };
+  }
+  if (sym.endsWith('.T')) {
+    return { market: 'japan', tvName: sym.slice(0, -2), preferredExchanges: ['TSE'] };
+  }
+  if (sym.endsWith('.HK')) {
+    return { market: 'hongkong', tvName: sym.slice(0, -3).replace(/^0+/, '') || sym.slice(0, -3), preferredExchanges: ['HKEX'] };
+  }
+  if (sym.endsWith('.AX')) {
+    return { market: 'australia', tvName: sym.slice(0, -3), preferredExchanges: ['ASX'] };
+  }
   return {
     market: 'america',
     tvName: sym.replace(/-/g, '.'),
@@ -390,7 +512,7 @@ export function toCnbcChartSymbol(symbol: string): string {
     return `${sym.slice(0, -3).replace(/-/g, '.')}-CA`;
   }
   if (sym.endsWith('.V')) {
-    return `${sym.slice(0, -2).replace(/-/g, '.')}-CA`;
+    return `${sym.slice(0, -2).replace(/-/g, '.')}-VN`;
   }
   if (sym.endsWith('.NE')) {
     return `${sym.slice(0, -3).replace(/-/g, '.')}-CA`;
@@ -404,7 +526,7 @@ interface TvScanRow {
 }
 
 async function queryTradingViewScanner(
-  market: 'america' | 'canada',
+  market: string,
   payload: Record<string, unknown>
 ): Promise<TvScanRow[]> {
   // CRITICAL: Use `text/plain;charset=UTF-8` so browsers treat this as a CORS Simple Request
@@ -655,12 +777,15 @@ async function fetchDirectQuotes(symbols: string[]): Promise<QuotesFetchResult> 
   const wantFx = symbols.includes(STK_FX_SYMBOL_USDCAD);
   const stockSyms = symbols.filter((s) => s !== STK_FX_SYMBOL_USDCAD);
 
-  const usMap = new Map<string, Array<{ sym: string; prefs: string[] }>>();
-  const caMap = new Map<string, Array<{ sym: string; prefs: string[] }>>();
+  const marketMaps = new Map<string, Map<string, Array<{ sym: string; prefs: string[] }>>>();
 
   for (const sym of stockSyms) {
     const mapped = toTradingViewName(sym);
-    const target = mapped.market === 'canada' ? caMap : usMap;
+    let target = marketMaps.get(mapped.market);
+    if (!target) {
+      target = new Map();
+      marketMaps.set(mapped.market, target);
+    }
     const list = target.get(mapped.tvName) ?? [];
     list.push({ sym, prefs: mapped.preferredExchanges });
     target.set(mapped.tvName, list);
@@ -673,7 +798,7 @@ async function fetchDirectQuotes(symbols: string[]): Promise<QuotesFetchResult> 
   }
 
   const runMarketBatch = async (
-    market: 'america' | 'canada',
+    market: string,
     targetMap: Map<string, Array<{ sym: string; prefs: string[] }>>
   ): Promise<StockQuote[]> => {
     const tvNames = Array.from(targetMap.keys());
@@ -716,8 +841,9 @@ async function fetchDirectQuotes(symbols: string[]): Promise<QuotesFetchResult> 
     return out;
   };
 
-  if (usMap.size > 0) tasks.push(runMarketBatch('america', usMap).catch(() => []));
-  if (caMap.size > 0) tasks.push(runMarketBatch('canada', caMap).catch(() => []));
+  for (const [market, targetMap] of marketMaps.entries()) {
+    if (targetMap.size > 0) tasks.push(runMarketBatch(market, targetMap).catch(() => []));
+  }
 
   const results = await Promise.all(tasks);
   const quotes = results.flat();
@@ -739,7 +865,7 @@ function mapRangeToCnbcPeriod(range: ChartRange): { period: string; cutoffDays: 
     case '1mo':
       return { period: '1M', cutoffDays: 32 };
     case '3mo':
-      return { period: '1M', cutoffDays: 94 };
+      return { period: '1Y', cutoffDays: 94 };
     case '6mo':
       return { period: '1Y', cutoffDays: 186 };
     case 'ytd':
@@ -815,16 +941,20 @@ async function fetchDirectChart(
     const latestYearUtc = new Date(latestSec * 1000).getUTCFullYear();
     const yearStartSec = Math.floor(Date.UTC(latestYearUtc, 0, 1) / 1000);
     const trimmed = points.filter((p) => p.time >= yearStartSec);
-    if (trimmed.length >= 2) points = trimmed;
+    if (trimmed.length >= 2) {
+      points = trimmed;
+    } else if (trimmed.length === 1 && points.length >= 2) {
+      // First trading day of January: include the prior year's final close + Jan bar so YTD is accurate
+      const priorIdx = points.indexOf(trimmed[0]) - 1;
+      points = priorIdx >= 0 ? [points[priorIdx], trimmed[0]] : trimmed;
+    }
   } else if (cutoffDays !== null) {
     const cutoffSec = latestSec - cutoffDays * 86400;
     const trimmed = points.filter((p) => p.time >= cutoffSec);
     if (trimmed.length >= 2) points = trimmed;
   }
 
-  const cat = STK_CATALOG_BY_SYMBOL.get(sym);
-  const currency =
-    cat?.currency ?? (sym.endsWith('.TO') || sym.endsWith('.V') || sym.endsWith('.NE') ? 'CAD' : 'USD');
+  const currency = majorCurrencyCode(inferCurrency(sym));
   const prevClose =
     range === '1d' && knownPreviousClose && Number.isFinite(knownPreviousClose) && knownPreviousClose > 0
       ? knownPreviousClose
@@ -997,10 +1127,11 @@ function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | n
 
   const catalog = STK_CATALOG_BY_SYMBOL.get(symbol);
   const rawCurrency = String(raw.currency || catalog?.currency || 'USD');
-  // Normalize London Stock Exchange pence (GBp / GBX) to major GBP units so cost basis & charts stay in pounds
-  const isPence = isPenceCurrency(rawCurrency);
-  const scale = isPence ? 0.01 : 1;
-  const currency = isPence ? 'GBP' : rawCurrency;
+  const rawFinCurrency = typeof raw.financialCurrency === 'string' && raw.financialCurrency.trim() ? raw.financialCurrency.trim() : null;
+  // Normalize sub-unit quotes (GBp/GBX pence, ZAc cents, ILA agorot) to major currency units for prices & charts
+  const isSubUnit = isSubUnitCurrency(rawCurrency);
+  const scale = isSubUnit ? 0.01 : 1;
+  const currency = isSubUnit ? majorCurrencyCode(rawCurrency) : rawCurrency;
   const price = rawPrice * scale;
 
   const prevClose = scaleNullable(numOrNull(raw.regularMarketPreviousClose), scale);
@@ -1013,25 +1144,31 @@ function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | n
 
   let divYieldPct: number | null = null;
   const trailingDivDec = numOrNull(raw.trailingAnnualDividendYield);
-  const trailingDivRate = scaleNullable(numOrNull(raw.trailingAnnualDividendRate) ?? numOrNull(raw.dividendRate), scale);
+  const rawDivRate = numOrNull(raw.trailingAnnualDividendRate) ?? numOrNull(raw.dividendRate);
+  const trailingDivRate = normalizeSubUnitDivRate(rawDivRate, isSubUnit, price, trailingDivDec);
   const divYieldField = numOrNull(raw.dividendYield);
   if (trailingDivDec !== null && trailingDivDec > 0 && trailingDivDec < 0.35) {
     divYieldPct = trailingDivDec * 100;
   } else if (trailingDivRate !== null && trailingDivRate > 0 && price > 0) {
     divYieldPct = (trailingDivRate / price) * 100;
   } else if (divYieldField !== null && divYieldField > 0) {
-    // Distinguish decimal mock/legacy feeds (e.g. 0.0044 -> 0.44%, 0.034 -> 3.4%) from Yahoo v7 percentage fields (e.g. 0.44, 3.4)
-    divYieldPct = divYieldField < 0.15 ? divYieldField * 100 : divYieldField;
+    // Yahoo v7 dividendYield is normally already a percentage, while decimal feeds use <= 0.10 (e.g. 0.0044, 0.034).
+    // If trailingDivRate was explicitly 0, keep percentage scale; otherwise treat tiny values < 0.08 with >2 decimal places as decimals.
+    const looksDecimal = divYieldField < 0.1 && (divYieldField < 0.01 || Math.abs(divYieldField * 100 - Math.round(divYieldField * 100)) > 1e-6);
+    divYieldPct = looksDecimal ? divYieldField * 100 : divYieldField;
   }
 
   const rawTrailingPE = numOrNull(raw.trailingPE);
   const rawForwardPE = numOrNull(raw.forwardPE);
+  const validTrailingPE = rawTrailingPE !== null && rawTrailingPE > 0 ? rawTrailingPE : null;
+  const impliedMajorEps = validTrailingPE !== null && price > 0 ? price / validTrailingPE : null;
 
   return {
     symbol,
     name: String(raw.longName || raw.shortName || catalog?.name || symbol),
     exchange: String(raw.fullExchangeName || raw.exchange || catalog?.exchange || 'US'),
     currency,
+    financialCurrency: rawFinCurrency,
     price,
     previousClose: prevClose,
     open: scaleNullable(numOrNull(raw.regularMarketOpen), scale),
@@ -1044,11 +1181,11 @@ function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | n
     volume: numOrNull(raw.regularMarketVolume),
     averageVolume: numOrNull(raw.averageDailyVolume3Month) ?? numOrNull(raw.averageDailyVolume10Day),
     marketCap: numOrNull(raw.marketCap),
-    trailingPE: rawTrailingPE !== null && rawTrailingPE > 0 ? rawTrailingPE : null,
+    trailingPE: validTrailingPE,
     forwardPE: rawForwardPE !== null && rawForwardPE > 0 ? rawForwardPE : null,
-    epsTTM: scaleNullable(numOrNull(raw.epsTrailingTwelveMonths), scale),
-    epsForward: scaleNullable(numOrNull(raw.epsForward), scale),
-    epsCurrentYear: scaleNullable(numOrNull(raw.epsCurrentYear), scale),
+    epsTTM: normalizeSubUnitEps(numOrNull(raw.epsTrailingTwelveMonths), isSubUnit, rawFinCurrency, impliedMajorEps),
+    epsForward: normalizeSubUnitEps(numOrNull(raw.epsForward), isSubUnit, rawFinCurrency, impliedMajorEps),
+    epsCurrentYear: normalizeSubUnitEps(numOrNull(raw.epsCurrentYear), isSubUnit, rawFinCurrency, impliedMajorEps),
     dividendYield: divYieldPct,
     priceToBook: numOrNull(raw.priceToBook),
     bid: scaleNullable(numOrNull(raw.bid), scale),
@@ -1083,26 +1220,36 @@ export async function fetchLiveQuotes(symbols: string[]): Promise<QuotesFetchRes
       const allQuotes: StockQuote[] = [];
       let source = 'yahoo';
       let timestamp = Date.now();
-      for (const batch of chunks) {
-        const url = `${base}/api/market/quotes?symbols=${encodeURIComponent(batch.join(','))}`;
-        const res = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, 10000);
-        const contentType = res.headers.get('content-type') || '';
-        if (res.ok && contentType.includes('application/json')) {
-          const data = (await res.json()) as {
-            quotes?: Array<Record<string, unknown>>;
-            source?: string;
-            timestamp?: number;
-          };
-          const now = data.timestamp ?? Date.now();
-          timestamp = now;
-          if (data.source) source = data.source;
-          for (const q of data.quotes ?? []) {
-            const parsed = parseV7Quote(q, now);
-            if (parsed) allQuotes.push(parsed);
+      const batchResults = await Promise.all(
+        chunks.map(async (batch) => {
+          const url = `${base}/api/market/quotes?symbols=${encodeURIComponent(batch.join(','))}`;
+          const res = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, 10000);
+          const contentType = res.headers.get('content-type') || '';
+          if (res.ok && contentType.includes('application/json')) {
+            return (await res.json()) as {
+              quotes?: Array<Record<string, unknown>>;
+              source?: string;
+              timestamp?: number;
+            };
           }
+          return null;
+        })
+      );
+      for (const data of batchResults) {
+        if (!data) continue;
+        const now = data.timestamp ?? Date.now();
+        timestamp = now;
+        if (data.source) source = data.source;
+        for (const q of data.quotes ?? []) {
+          const parsed = parseV7Quote(q, now);
+          if (parsed) allQuotes.push(parsed);
         }
       }
-      if (allQuotes.length > 0) {
+      // Require at least one requested non-FX stock quote (unless only FX was requested) so a lone USDCAD=X
+      // never blocks Tier 2 direct fallback when Yahoo fails for equities.
+      const requestedNonFx = clean.filter((s) => s !== STK_FX_SYMBOL_USDCAD);
+      const returnedNonFx = allQuotes.filter((q) => q.symbol !== STK_FX_SYMBOL_USDCAD);
+      if (returnedNonFx.length > 0 || (requestedNonFx.length === 0 && allQuotes.length > 0)) {
         return {
           quotes: allQuotes,
           source,
@@ -1190,8 +1337,8 @@ export async function fetchStockChart(
 
           const meta = result.meta ?? {};
           const rawMetaCurrency = String(meta.currency || 'USD');
-          const chartIsPence = isPenceCurrency(rawMetaCurrency);
-          const chartScale = chartIsPence ? 0.01 : 1;
+          const chartIsSubUnit = isSubUnitCurrency(rawMetaCurrency);
+          const chartScale = chartIsSubUnit ? 0.01 : 1;
 
           let points: ChartPoint[] = [];
           for (let i = 0; i < timestamps.length; i++) {
@@ -1219,7 +1366,7 @@ export async function fetchStockChart(
               symbol: sym,
               range,
               interval,
-              currency: chartIsPence ? 'GBP' : rawMetaCurrency,
+              currency: majorCurrencyCode(rawMetaCurrency),
               previousClose: scaleNullable(numOrNull(meta.chartPreviousClose) ?? numOrNull(meta.previousClose), chartScale),
               points,
               fetchedAt: Date.now()
@@ -1331,11 +1478,30 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
           const catalog = STK_CATALOG_BY_SYMBOL.get(sym);
 
           const rawDetailCurrency = String(priceObj.currency || catalog?.currency || 'USD');
-          const detailIsPence = isPenceCurrency(rawDetailCurrency);
-          const detailScale = detailIsPence ? 0.01 : 1;
+          const rawFinCur = typeof fd.financialCurrency === 'string' && fd.financialCurrency.trim() ? fd.financialCurrency.trim() : null;
+          const detailIsSubUnit = isSubUnitCurrency(rawDetailCurrency);
+          const detailScale = detailIsSubUnit ? 0.01 : 1;
+          const rawDetailPrice = numOrNull(priceObj.regularMarketPrice);
+          const detailMajorPrice = rawDetailPrice !== null ? rawDetailPrice * detailScale : 0;
 
-          const divDec = numOrNull(sd.dividendYield) ?? numOrNull(sd.trailingAnnualDividendYield);
-          const divYieldPct = divDec !== null && divDec > 0 ? (divDec <= 0.5 ? divDec * 100 : divDec) : null;
+          const rawDetailTrailingPE = numOrNull(sd.trailingPE);
+          const detailTrailingPE = rawDetailTrailingPE !== null && rawDetailTrailingPE > 0 ? rawDetailTrailingPE : null;
+          const rawDetailForwardPE = numOrNull(sd.forwardPE) ?? numOrNull(ks.forwardPE);
+          const detailForwardPE = rawDetailForwardPE !== null && rawDetailForwardPE > 0 ? rawDetailForwardPE : null;
+          const detailImpliedEps = detailTrailingPE !== null && detailMajorPrice > 0 ? detailMajorPrice / detailTrailingPE : null;
+
+          // Prefer trailingAnnualDividendYield (always decimal) or normalized dividendRate / price before raw summaryDetail.dividendYield
+          const detailTrailingDivDec = numOrNull(sd.trailingAnnualDividendYield);
+          const detailDivRate = normalizeSubUnitDivRate(numOrNull(sd.dividendRate), detailIsSubUnit, detailMajorPrice, detailTrailingDivDec);
+          const rawSdDivYield = numOrNull(sd.dividendYield);
+          let divYieldPct: number | null = null;
+          if (detailTrailingDivDec !== null && detailTrailingDivDec > 0 && detailTrailingDivDec < 0.35) {
+            divYieldPct = detailTrailingDivDec * 100;
+          } else if (detailDivRate !== null && detailDivRate > 0 && detailMajorPrice > 0) {
+            divYieldPct = (detailDivRate / detailMajorPrice) * 100;
+          } else if (rawSdDivYield !== null && rawSdDivYield > 0) {
+            divYieldPct = rawSdDivYield < 0.2 ? rawSdDivYield * 100 : rawSdDivYield;
+          }
 
           // Extract consensus 5-year annualized EPS growth (%) from Yahoo earningsTrend if present
           let epsGrowth5y: number | null = null;
@@ -1351,7 +1517,7 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
 
           const rawAnalyst = buildAnalystConsensus(rt, fd);
           const analyst =
-            rawAnalyst && detailIsPence
+            rawAnalyst && detailIsSubUnit
               ? {
                   ...rawAnalyst,
                   targetMeanPrice: scaleNullable(rawAnalyst.targetMeanPrice, detailScale),
@@ -1364,16 +1530,17 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
             symbol: sym,
             longName: String(priceObj.longName || priceObj.shortName || catalog?.name || sym),
             exchange: String(priceObj.exchangeName || catalog?.exchange || 'US'),
-            currency: detailIsPence ? 'GBP' : rawDetailCurrency,
+            currency: detailIsSubUnit ? majorCurrencyCode(rawDetailCurrency) : rawDetailCurrency,
+            financialCurrency: rawFinCur,
             sector: String(ap.sector || catalog?.sector || 'Other'),
             industry: String(ap.industry || catalog?.industry || 'General'),
             website: typeof ap.website === 'string' ? ap.website : null,
             summary: typeof ap.longBusinessSummary === 'string' ? ap.longBusinessSummary : null,
-            trailingPE: numOrNull(sd.trailingPE),
-            forwardPE: numOrNull(sd.forwardPE) ?? numOrNull(ks.forwardPE),
+            trailingPE: detailTrailingPE,
+            forwardPE: detailForwardPE,
             pegRatio: numOrNull(ks.pegRatio),
-            epsTTM: scaleNullable(numOrNull(ks.trailingEps), detailScale),
-            epsForward: scaleNullable(numOrNull(ks.forwardEps), detailScale),
+            epsTTM: normalizeSubUnitEps(numOrNull(ks.trailingEps), detailIsSubUnit, rawFinCur, detailImpliedEps),
+            epsForward: normalizeSubUnitEps(numOrNull(ks.forwardEps), detailIsSubUnit, rawFinCur, detailImpliedEps),
             epsGrowth5y,
             earningsGrowth: numOrNull(fd.earningsGrowth) !== null ? numOrNull(fd.earningsGrowth)! * 100 : null,
             priceToBook: numOrNull(ks.priceToBook),
@@ -1381,7 +1548,7 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
             marketCap: numOrNull(sd.marketCap) ?? numOrNull(priceObj.marketCap),
             enterpriseValue: numOrNull(ks.enterpriseValue),
             dividendYield: divYieldPct,
-            dividendRate: scaleNullable(numOrNull(sd.dividendRate), detailScale),
+            dividendRate: detailDivRate,
             beta: numOrNull(sd.beta) ?? numOrNull(ks.beta),
             profitMargins: numOrNull(fd.profitMargins) !== null ? numOrNull(fd.profitMargins)! * 100 : null,
             operatingMargins: numOrNull(fd.operatingMargins) !== null ? numOrNull(fd.operatingMargins)! * 100 : null,

@@ -378,19 +378,111 @@ export const collectCombinedBreakpoints = (
   for (const tier of provCfg.surtax) {
     const solved = solveIncomeForBasicProvTax(provCfg, tier.threshold);
     if (solved !== null && Number.isFinite(solved) && solved > 0) {
-      pts.add(Math.round(solved));
+      pts.add(solved);
     }
   }
 
   const sorted = Array.from(pts).sort((a, b) => a - b);
-  // Merge near-identical breakpoints within $1
+  // Merge near-identical breakpoints within $0.01 (preserving exact fractional surtax boundaries)
   const deduped: number[] = [];
   for (const p of sorted) {
-    if (deduped.length === 0 || p - deduped[deduped.length - 1]! >= 1) {
+    if (deduped.length === 0 || p - deduped[deduped.length - 1]! >= 0.01) {
       deduped.push(p);
     }
   }
   return deduped;
+};
+
+export type IncrementalIncomeType = 'ordinary' | 'capitalGains' | 'eligible' | 'nonEligible';
+
+export interface IncrementalIncomeTaxResult {
+  cashAmount: number;
+  taxableDelta: number;
+  federalTaxDelta: number;
+  provincialTaxDelta: number;
+  incrementalTax: number;
+  keepAmount: number;
+  effectiveRate: number;
+}
+
+/**
+ * Computes exact incremental income tax on an additional `deltaCash` of a specific income type
+ * stacked on top of `baseTaxableIncome`, accounting for bracket crossings, BPA phase-outs,
+ * Ontario surtax (before ON DTC per Form ON428), Quebec 16.5% federal abatement, and separate
+ * federal & provincial non-refundable dividend tax credit floors (>= $0 each).
+ * Excludes Ontario Health Premium cliffs to match statutory income-tax comparisons.
+ */
+export const computeIncrementalIncomeTypeTax = (
+  province: ProvinceCode,
+  year: TaxYear,
+  baseTaxableIncome: number,
+  deltaCash: number,
+  type: IncrementalIncomeType,
+  options?: { includeEmploymentAmount?: boolean; grossIncomeForEmp?: number }
+): IncrementalIncomeTaxResult => {
+  const safeCash = Math.max(0, Number.isFinite(deltaCash) ? deltaCash : 0);
+  const safeBase = Math.max(0, Number.isFinite(baseTaxableIncome) ? baseTaxableIncome : 0);
+  if (safeCash <= 0) {
+    return {
+      cashAmount: 0,
+      taxableDelta: 0,
+      federalTaxDelta: 0,
+      provincialTaxDelta: 0,
+      incrementalTax: 0,
+      keepAmount: 0,
+      effectiveRate: 0
+    };
+  }
+
+  const fedCfg = TAX_FEDERAL_CONFIG[year];
+  const provCfg = TAX_PROVINCE_CONFIG[year][province];
+  const coreOpts = {
+    includeOhp: false,
+    includeEmploymentAmount: Boolean(options?.includeEmploymentAmount),
+    grossIncomeForEmp: Math.max(safeBase, options?.grossIncomeForEmp ?? safeBase)
+  };
+
+  let taxableDelta = safeCash;
+  let fedDtc = 0;
+  let provDtc = 0;
+
+  if (type === 'capitalGains') {
+    taxableDelta = safeCash * fedCfg.capitalGainsInclusion;
+  } else if (type === 'eligible') {
+    taxableDelta = safeCash * fedCfg.eligibleDivGrossUp;
+    fedDtc = taxableDelta * fedCfg.eligibleDivCredit;
+    provDtc = taxableDelta * provCfg.eligibleDivCredit;
+  } else if (type === 'nonEligible') {
+    taxableDelta = safeCash * fedCfg.nonEligibleDivGrossUp;
+    fedDtc = taxableDelta * fedCfg.nonEligibleDivCredit;
+    provDtc = taxableDelta * provCfg.nonEligibleDivCredit;
+  }
+
+  const baseCore = computeCoreTaxAt(safeBase, fedCfg, provCfg, coreOpts);
+  const newCore = computeCoreTaxAt(safeBase + taxableDelta, fedCfg, provCfg, coreOpts);
+
+  // Separate non-refundable floors per CRA T1 (Line 42900 -> QC abatement) and Form ON428 (surtax -> ON DTC)
+  const newFedBasicAfterDtc = Math.max(0, newCore.federalBasicTax - fedDtc);
+  const newFedTax = newFedBasicAfterDtc * (1 - provCfg.federalAbatementRate);
+  const federalTaxDelta = newFedTax - baseCore.federalTax;
+
+  const baseProvExclOhp = baseCore.provincialBasicTax + baseCore.provincialSurtax;
+  const newProvExclOhp = Math.max(0, newCore.provincialBasicTax + newCore.provincialSurtax - provDtc);
+  const provincialTaxDelta = newProvExclOhp - baseProvExclOhp;
+
+  const incrementalTax = federalTaxDelta + provincialTaxDelta;
+  const keepAmount = safeCash - incrementalTax;
+  const effectiveRate = incrementalTax / safeCash;
+
+  return {
+    cashAmount: safeCash,
+    taxableDelta,
+    federalTaxDelta,
+    provincialTaxDelta,
+    incrementalTax,
+    keepAmount,
+    effectiveRate
+  };
 };
 
 /** Builds Tax Freedom Day (1..365) and short calendar label ("Mar 6") for a tax year. */
@@ -472,9 +564,9 @@ export const calculateProvinceTax = (
       prevTax = endCore.totalIncomeTaxExclOhp;
       const keptInSlice = Math.max(0, span - taxInSlice);
 
-      // Merge adjacent slices with virtually identical combined rate (e.g. <0.02% difference)
+      // Merge adjacent slices with virtually identical combined rate (e.g. <0.02% diff) or degenerate <$2 slivers (e.g. NU $181,439–$181,440)
       const prevSlice = combinedSlices[combinedSlices.length - 1];
-      if (prevSlice && Math.abs(prevSlice.combinedRate - sliceMarg.ordinary) < 0.0002) {
+      if (prevSlice && (Math.abs(prevSlice.combinedRate - sliceMarg.ordinary) < 0.0002 || span < 2)) {
         prevSlice.max = hi;
         prevSlice.incomeInSlice += span;
         prevSlice.taxInSlice += taxInSlice;
@@ -502,8 +594,8 @@ export const calculateProvinceTax = (
   let nextBracketThreshold: number | null = null;
   let nextBracketRate: number | null = null;
   for (const pt of breakpoints) {
-    if (pt > taxableIncome + 0.5) {
-      const rateAbove = computeMarginalRatesAt(pt + 1, fedCfg, provCfg, includeEmploymentAmount).ordinary;
+    if (pt > taxableIncome + 1e-6) {
+      const rateAbove = computeMarginalRatesAt(pt + 0.01, fedCfg, provCfg, includeEmploymentAmount).ordinary;
       if (Math.abs(rateAbove - marginal.ordinary) >= 0.0002) {
         nextBracketThreshold = pt;
         nextBracketRate = rateAbove;
@@ -664,6 +756,21 @@ const buildTaxNotes = (
           toast: `Included Ontario Health Premium (+${fmtMoney(selected.potentialOhp)})`
         }
       });
+    } else if (inputs.includeOhp) {
+      const ohpRamps: ReadonlyArray<[number, number, number, number]> = [
+        [20_000, 25_000, 0.06, 300],
+        [36_000, 38_500, 0.06, 450],
+        [48_000, 48_600, 0.25, 600],
+        [72_000, 72_600, 0.25, 750],
+        [200_000, 200_600, 0.25, 900]
+      ];
+      const ramp = ohpRamps.find(([lo, hi]) => selected.taxableIncome >= lo && selected.taxableIncome < hi);
+      if (ramp) {
+        notes.push({
+          tone: 'info',
+          text: `Ontario Health Premium ramp zone (${fmtMoney(ramp[0])}–${fmtMoney(ramp[1])}): OHP phases in at ${Math.round(ramp[2] * 100)}% up to ${fmtMoney(ramp[3])}, temporarily adding ${Math.round(ramp[2] * 100)}% above your statutory marginal income-tax rate.`
+        });
+      }
     }
   }
 
@@ -678,21 +785,21 @@ const buildTaxNotes = (
   // 5. Federal / Yukon / Manitoba BPA clawback band note
   const fedBpaRule = TAX_FEDERAL_CONFIG[inputs.year].bpa;
   const provCfg = TAX_PROVINCE_CONFIG[inputs.year][inputs.province];
-  if (selected.taxableIncome > fedBpaRule.phaseoutStart && selected.taxableIncome < fedBpaRule.phaseoutEnd) {
+  if (selected.taxableIncome >= fedBpaRule.phaseoutStart && selected.taxableIncome < fedBpaRule.phaseoutEnd) {
     const fedClawback = computeBpaClawbackMarginalRate(selected.taxableIncome, fedBpaRule) * (1 - provCfg.federalAbatementRate);
     notes.push({
       tone: 'info',
       text: `Federal enhanced BPA phase-out zone (${fmtMoney(fedBpaRule.phaseoutStart)}–${fmtMoney(fedBpaRule.phaseoutEnd)}): gradual BPA clawback adds ~${fmtPct(fedClawback)} to your effective federal marginal rate (${fmtPct(selected.marginal.federal)}).`
     });
   }
-  if (inputs.province === 'YT' && selected.taxableIncome > provCfg.bpa.phaseoutStart && selected.taxableIncome < provCfg.bpa.phaseoutEnd) {
+  if (inputs.province === 'YT' && selected.taxableIncome >= provCfg.bpa.phaseoutStart && selected.taxableIncome < provCfg.bpa.phaseoutEnd) {
     const ytClawback = computeBpaClawbackMarginalRate(selected.taxableIncome, provCfg.bpa);
     notes.push({
       tone: 'info',
       text: `Yukon enhanced BPA phase-out zone (${fmtMoney(provCfg.bpa.phaseoutStart)}–${fmtMoney(provCfg.bpa.phaseoutEnd)}): reducing the territorial BPA adds ~${fmtPct(ytClawback)} to Yukon's effective marginal rate (${fmtPct(selected.marginal.provincial)}).`
     });
   }
-  if (inputs.province === 'MB' && selected.taxableIncome > 200_000 && selected.taxableIncome < 400_000) {
+  if (inputs.province === 'MB' && selected.taxableIncome >= 200_000 && selected.taxableIncome < 400_000) {
     notes.push({
       tone: 'info',
       text: `Manitoba BPA phase-out zone ($200,000–$400,000): reducing the $15,780 provincial BPA adds ~0.85% to Manitoba's effective marginal rate (18.25%).`
@@ -780,7 +887,7 @@ export const taxSerializeUrlInputs = (inputs: TaxInputs): string => {
   params.set('year', String(inputs.year));
   params.set('income', String(Math.round(inputs.income)));
   if (inputs.rrspContribution > 0) params.set('rrsp', String(Math.round(inputs.rrspContribution)));
-  if (inputs.includeOhp) params.set('ohp', '1');
+  if (inputs.includeOhp && inputs.province === 'ON') params.set('ohp', '1');
   if (inputs.includeEmploymentAmount) params.set('emp', '1');
   if (inputs.payMode !== 'annual') params.set('pay', inputs.payMode);
   return `?${params.toString()}`;

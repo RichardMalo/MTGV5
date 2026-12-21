@@ -409,8 +409,8 @@
               <div class="field year-toggle-field">
                 <label id="year-toggle-label">Tax year</label>
                 <div class="segmented segmented-year" id="year-toggle" role="radiogroup" aria-labelledby="year-toggle-label">
-                  <button type="button" class="seg-btn active" id="btn-year-2026" data-year="2026" role="radio" aria-checked="true">2026</button>
-                  <button type="button" class="seg-btn" id="btn-year-2027" data-year="2027" role="radio" aria-checked="false">2027</button>
+                  <button type="button" class="seg-btn active" id="btn-year-2026" data-year="2026" role="radio" aria-checked="true" tabindex="0">2026</button>
+                  <button type="button" class="seg-btn" id="btn-year-2027" data-year="2027" role="radio" aria-checked="false" tabindex="-1">2027</button>
                 </div>
               </div>
             </div>
@@ -423,7 +423,7 @@
               </div>
               <div class="input-wrap">
                 <span class="prefix">$</span>
-                <input id="in-income" data-key="income" data-format="currency" type="text" inputmode="decimal" placeholder="75,000" />
+                <input id="in-income" data-key="income" data-format="currency" type="text" inputmode="numeric" placeholder="0" />
               </div>
               <div class="slider-wrap">
                 <input id="slider-income" class="hairline-slider" type="range" min="0" max="500000" step="1000" value="75000" aria-label="Adjust annual earned income" />
@@ -475,10 +475,10 @@
                 </div>
                 <div class="input-wrap">
                   <span class="prefix">$</span>
-                  <input id="in-rrsp" data-key="rrspContribution" data-format="currency" type="text" inputmode="decimal" placeholder="0" />
+                  <input id="in-rrsp" data-key="rrspContribution" data-format="currency" type="text" inputmode="numeric" placeholder="0" />
                 </div>
                 <div class="slider-wrap">
-                  <input id="slider-rrsp" class="hairline-slider" type="range" min="0" max="33810" step="500" value="0" aria-label="Adjust RRSP contribution" />
+                  <input id="slider-rrsp" class="hairline-slider" type="range" min="0" max="33810" step="10" value="0" aria-label="Adjust RRSP contribution" />
                 </div>
                 <div class="quick-pills" role="group" aria-label="RRSP contribution presets">
                   <span class="quick-pill-label">RRSP</span>
@@ -583,9 +583,9 @@
           <div class="hero-top">
             <div class="hero-label">AFTER-TAX INCOME YOU KEEP</div>
             <div class="hero-pay-switch" id="pay-mode-switch" role="radiogroup" aria-label="Take-home display interval">
-              <button type="button" class="hero-pay-btn active" data-pay-mode="annual" role="radio" aria-checked="true">Annual</button>
-              <button type="button" class="hero-pay-btn" data-pay-mode="monthly" role="radio" aria-checked="false">Monthly</button>
-              <button type="button" class="hero-pay-btn" data-pay-mode="biweekly" role="radio" aria-checked="false">Bi-Wk</button>
+              <button type="button" class="hero-pay-btn active" data-pay-mode="annual" role="radio" aria-checked="true" tabindex="0">Annual</button>
+              <button type="button" class="hero-pay-btn" data-pay-mode="monthly" role="radio" aria-checked="false" tabindex="-1">Monthly</button>
+              <button type="button" class="hero-pay-btn" data-pay-mode="biweekly" role="radio" aria-checked="false" tabindex="-1">Bi-Wk</button>
             </div>
           </div>
 
@@ -673,7 +673,7 @@
             </button>
           </div>
 
-          <div class="chart-carousel-viewport" id="chart-carousel-viewport" tabindex="0" aria-label="Interactive taxation charts (use Left/Right arrows to switch charts, Up/Down arrows to inspect values, Enter to apply)">
+          <div class="chart-carousel-viewport" id="chart-carousel-viewport" role="region" tabindex="0" aria-label="Interactive taxation charts (use Left/Right arrows to switch charts, Up/Down arrows to inspect values, Enter to apply)">
             <!-- Slide 0: Bracket Ladder -->
             <div class="chart-slide print-featured" id="chart-slide-0" role="tabpanel" aria-labelledby="chart-tab-0" data-slide="0" data-chart="brackets" data-title="Your Income by Tax Bracket">
               <div class="print-chart-title">Your Income by Tax Bracket</div>
@@ -797,8 +797,8 @@
                 <span id="table-card-title">All provinces &amp; territories</span>
               </span>
               <span class="schedule-switch" id="table-view-switch" role="radiogroup" aria-label="Tax table view">
-                <button type="button" class="schedule-switch-btn active" id="tab-view-provinces" data-table-view="provinces" role="radio" aria-checked="true">All Provinces</button>
-                <button type="button" class="schedule-switch-btn" id="tab-view-brackets" data-table-view="brackets" role="radio" aria-checked="false">Your Brackets</button>
+                <button type="button" class="schedule-switch-btn active" id="tab-view-provinces" data-table-view="provinces" role="radio" aria-checked="true" tabindex="0">All Provinces</button>
+                <button type="button" class="schedule-switch-btn" id="tab-view-brackets" data-table-view="brackets" role="radio" aria-checked="false" tabindex="-1">Your Brackets</button>
               </span>
             </span>
           </summary>

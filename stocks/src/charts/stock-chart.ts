@@ -97,6 +97,10 @@ export class StockChartInstance {
     this.render();
   }
 
+  private touchStartX = 0;
+  private touchStartY = 0;
+  private touchScrubActive = false;
+
   public destroy(): void {
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
@@ -104,30 +108,51 @@ export class StockChartInstance {
     }
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
-    this.canvas.removeEventListener('pointerup', this.onPointerLeave);
+    this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointercancel', this.onPointerLeave);
     this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
+    document.removeEventListener('pointerdown', this.onOutsidePointerDown);
   }
 
   private bindEvents(): void {
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
     this.canvas.addEventListener('pointermove', this.onPointerMove);
-    this.canvas.addEventListener('pointerup', this.onPointerLeave);
+    this.canvas.addEventListener('pointerup', this.onPointerUp);
     this.canvas.addEventListener('pointercancel', this.onPointerLeave);
     this.canvas.addEventListener('pointerleave', this.onPointerLeave);
+    document.addEventListener('pointerdown', this.onOutsidePointerDown);
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.render());
       this.resizeObserver.observe(this.container);
     }
   }
 
+  private onOutsidePointerDown = (ev: PointerEvent): void => {
+    if (this.hoverIndex !== null && ev.target instanceof Node && !this.canvas.contains(ev.target)) {
+      this.onPointerLeave();
+    }
+  };
+
   private onPointerDown = (ev: PointerEvent): void => {
-    try {
-      this.canvas.setPointerCapture(ev.pointerId);
-    } catch {
-      // ignore unsupported pointer capture
+    this.touchStartX = ev.clientX;
+    this.touchStartY = ev.clientY;
+    this.touchScrubActive = ev.pointerType !== 'touch';
+    if (ev.pointerType !== 'touch') {
+      try {
+        this.canvas.setPointerCapture(ev.pointerId);
+      } catch {
+        // ignore unsupported pointer capture
+      }
     }
     this.onPointerMove(ev);
+  };
+
+  private onPointerUp = (ev: PointerEvent): void => {
+    if (ev.pointerType === 'touch') {
+      this.touchScrubActive = false;
+      return;
+    }
+    this.onPointerLeave();
   };
 
   private getPlotGeometry() {
@@ -149,6 +174,19 @@ export class StockChartInstance {
   }
 
   private onPointerMove = (ev: PointerEvent): void => {
+    if (ev.pointerType === 'touch' && !this.touchScrubActive) {
+      const dx = Math.abs(ev.clientX - this.touchStartX);
+      const dy = Math.abs(ev.clientY - this.touchStartY);
+      if (dy > dx && dy > 6) return;
+      if (dx > 6) {
+        this.touchScrubActive = true;
+        try {
+          this.canvas.setPointerCapture(ev.pointerId);
+        } catch {
+          // ignore
+        }
+      }
+    }
     const pts = this.options.series.points;
     if (pts.length < 2) return;
     const rect = this.canvas.getBoundingClientRect();
