@@ -364,6 +364,7 @@ body {
 
 .brand:hover .brand-emblem {
   transform: translateY(-1px);
+  border-color: var(--tax-warn);
   border-color: color-mix(in srgb, var(--tax-warn) 46%, transparent);
 }
 
@@ -491,24 +492,28 @@ body {
 .suite-icon-mortgage {
   color: var(--tax-primary);
   background: var(--tax-primary-soft);
+  border-color: var(--tax-border);
   border-color: color-mix(in srgb, var(--tax-primary) 24%, transparent);
 }
 
 .suite-icon-wealth {
   color: var(--tax-keep);
   background: var(--tax-keep-soft);
+  border-color: var(--tax-border);
   border-color: color-mix(in srgb, var(--tax-keep) 26%, transparent);
 }
 
 .suite-icon-stocks {
   color: var(--tax-stocks);
   background: var(--tax-stocks-soft);
+  border-color: var(--tax-border);
   border-color: color-mix(in srgb, var(--tax-stocks) 26%, transparent);
 }
 
 .suite-icon-tax {
   color: var(--tax-warn);
   background: var(--tax-warn-soft);
+  border-color: var(--tax-border);
   border-color: color-mix(in srgb, var(--tax-warn) 28%, transparent);
 }
 
@@ -948,7 +953,7 @@ select,
   font-family: inherit;
   font-weight: 600;
   font-size: 15px;
-  line-height: 1;
+  line-height: normal;
   font-variant-numeric: tabular-nums;
   padding: 0 12px;
   outline: none;
@@ -1626,6 +1631,7 @@ details[open] > summary .expand-pill-chevron { transform: rotate(180deg); }
   gap: 13px;
   padding: 14px 16px;
   background: var(--tax-savings-bg);
+  border-color: var(--tax-border-hover);
   border-color: color-mix(in srgb, var(--tax-keep) 32%, transparent);
 }
 
@@ -2221,10 +2227,24 @@ tbody td {
   transition: background 120ms ease;
 }
 
-.prov-row:hover,
+.prov-row:hover {
+  background: var(--tax-accent-soft);
+}
+
+.prov-row:focus {
+  background: var(--tax-accent-soft);
+  outline: 2px solid var(--tax-primary);
+  outline-offset: -2px;
+}
+
+.prov-row:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .prov-row:focus-visible {
   background: var(--tax-accent-soft);
-  outline: none;
+  outline: 2px solid var(--tax-primary);
+  outline-offset: -2px;
 }
 
 .prov-row.is-selected {
@@ -2551,6 +2571,7 @@ footer.disclaimer {
 
 .tax-warning-card {
   background: var(--tax-note-warn-bg);
+  border-color: var(--tax-border-hover);
   border-color: color-mix(in srgb, var(--tax-warn) 32%, transparent);
   padding: 16px 20px;
 }
@@ -2647,6 +2668,7 @@ footer.disclaimer {
   border-radius: var(--tax-radius-pill);
   font-size: 13px;
   font-weight: 600;
+  max-width: calc(100vw - 24px);
   box-shadow: var(--tax-shadow-lg);
   display: inline-flex;
   align-items: center;
@@ -2655,6 +2677,7 @@ footer.disclaimer {
 }
 
 .toast-action {
+  flex-shrink: 0;
   border: 1px solid currentColor;
   background: transparent;
   color: inherit;
@@ -2675,6 +2698,21 @@ footer.disclaimer {
   color: var(--tax-muted);
 }
 
+button:focus,
+a:focus,
+summary:focus,
+.chart-carousel-viewport:focus {
+  outline: 2px solid var(--tax-primary);
+  outline-offset: 2px;
+}
+
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+summary:focus:not(:focus-visible),
+.chart-carousel-viewport:focus:not(:focus-visible) {
+  outline: none;
+}
+
 button:focus-visible,
 a:focus-visible,
 summary:focus-visible,
@@ -2683,13 +2721,38 @@ summary:focus-visible,
   outline-offset: 2px;
 }
 
+.hero-toggle input:focus + .hero-toggle-track {
+  outline: 2px solid var(--tax-primary);
+  outline-offset: 2px;
+}
+
+.hero-toggle input:focus:not(:focus-visible) + .hero-toggle-track {
+  outline: none;
+}
+
 .hero-toggle input:focus-visible + .hero-toggle-track {
   outline: 2px solid var(--tax-primary);
   outline-offset: 2px;
 }
 
+.hairline-slider:focus::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px var(--tax-primary-soft), 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+.hairline-slider:focus:not(:focus-visible)::-webkit-slider-thumb {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
 .hairline-slider:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 4px var(--tax-primary-soft), 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+.hairline-slider:focus::-moz-range-thumb {
+  box-shadow: 0 0 0 4px var(--tax-primary-soft), 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+.hairline-slider:focus:not(:focus-visible)::-moz-range-thumb {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 }
 
 .hairline-slider:focus-visible::-moz-range-thumb {
@@ -2810,7 +2873,7 @@ summary:focus-visible,
     grid-column: 2 / 3;
   }
 
-  html[data-layout='wide'] .results:has(#chart-card.expanded) .breakdown-card,
+  /* Rely on JS-managed class alone so Safari 14–15.3 / Firefox < 121 never drop the rule due to :has() */
   html[data-layout='wide'] .results.has-expanded-chart .breakdown-card {
     grid-column: 1 / -1;
   }
@@ -2900,8 +2963,8 @@ summary:focus-visible,
   }
 
   .share-tooltip {
-    left: 0;
-    right: auto;
+    right: 0;
+    left: auto;
     max-width: calc(100vw - 28px);
   }
 }
@@ -2994,7 +3057,9 @@ summary:focus-visible,
   .country-preset-nav,
   .toast,
   .note-action-btn,
-  .hero-pay-switch {
+  .hero-pay-switch,
+  .schedule-switch,
+  .schedule-chevron-pill {
     display: none !important;
   }
 
@@ -3043,6 +3108,11 @@ summary:focus-visible,
     display: block !important;
     break-inside: avoid;
     margin-bottom: 14px;
+  }
+
+  .chart-canvas {
+    width: 100% !important;
+    height: auto !important;
   }
 
   .print-chart-title {

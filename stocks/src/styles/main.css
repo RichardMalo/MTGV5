@@ -1634,7 +1634,6 @@ html[data-theme='dark'] .ptab-add-btn:hover,
   width: min(490px, 100%);
   max-height: calc(100vh - 32px);
   max-height: calc(100dvh - 32px);
-  max-height: calc(100dvh - 32px);
   overflow-y: auto;
   border-radius: var(--stk-radius-lg);
   background: var(--stk-card-elevated);
@@ -2256,6 +2255,14 @@ html[data-theme='dark'] .ptab-add-btn:hover,
   gap: 9px;
   animation: popover-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
   transform-origin: top left;
+}
+
+@media screen and (min-width: 761px) and (max-width: 1020px) {
+  .graham-yield-popover {
+    left: auto;
+    right: 0;
+    transform-origin: top right;
+  }
 }
 
 .graham-pop-head {
@@ -3039,6 +3046,19 @@ html[data-theme='dark'] .holding-row.is-expanded .expand-caret,
   border-top: 1px solid var(--stk-border);
   background: linear-gradient(180deg, var(--stk-card-elevated) 0%, var(--stk-card) 100%);
   animation: drawer-open 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.detail-drawer.no-animate {
+  animation: none;
+}
+
+.tab-save-indicator.is-error {
+  color: var(--stk-bad);
+  border-color: var(--stk-bad);
+}
+
+.tab-save-indicator.is-error .tab-save-dot {
+  background: var(--stk-bad);
 }
 
 @keyframes drawer-open {
@@ -4323,7 +4343,7 @@ html[data-theme='dark'] .holding-row.is-expanded .expand-caret,
 
 .composer-preview {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   padding: 11px 13px;
   border-radius: var(--stk-radius-md);
@@ -4853,8 +4873,10 @@ html[data-layout='wide'] .btn-layout-wide {
     flex-direction: column;
     padding: 0;
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
   }
 
   /* Reveal ALL 10 holding metrics cleanly on mobile (zero hidden columns) */
@@ -5138,10 +5160,13 @@ html[data-layout='wide'] .btn-layout-wide {
   .screen-tab {
     justify-content: center;
     padding: 0 8px;
-    height: 34px;
-    font-size: 0.77rem;
+    height: 36px;
+    font-size: clamp(0.7rem, 3.2vw, 0.77rem);
     gap: 5px;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
   }
 
   .screen-tab svg {
@@ -5207,14 +5232,28 @@ html[data-layout='wide'] .btn-layout-wide {
   }
 
   .ptab-pill {
-    height: 29px;
-    padding: 0 9px;
+    height: 34px;
+    padding: 0 10px;
     font-size: 0.76rem;
   }
 
   .ptab-add-btn {
-    width: 29px;
-    height: 29px;
+    width: 34px;
+    height: 34px;
+  }
+
+  .ptab-action-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .mobile-sort-trigger,
+  .mobile-sort-dir-btn {
+    min-height: 34px;
+  }
+
+  .hero-cur-btn {
+    min-height: 30px;
   }
 
   .ptab-share-btn {
@@ -5315,7 +5354,10 @@ html[data-layout='wide'] .btn-layout-wide {
   }
 
   .stat-value {
-    font-size: clamp(0.98rem, 4.2vw, 1.2rem);
+    font-size: clamp(0.9rem, 3.9vw, 1.2rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .stat-foot {
@@ -5825,6 +5867,10 @@ html[data-layout='wide'] .btn-layout-wide {
     margin-bottom: 12pt;
   }
 
+  .card.holdings-card {
+    break-inside: auto;
+  }
+
   .holdings-table-wrap {
     overflow: visible !important;
   }
@@ -5906,6 +5952,10 @@ tr.holding-row:focus-visible,
 
 .chart-error-overlay {
   position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   display: flex;
   flex-direction: column;

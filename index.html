@@ -521,6 +521,7 @@
 
         <div class="quick-pills term-pills" role="group" aria-label="Fixed term length">
           <span class="quick-pill-label" data-label="term">Term</span>
+          <button type="button" class="micro-pill" data-term="1" data-show-country="NZ" hidden>1y</button>
           <button type="button" class="micro-pill" data-term="2" data-show-country="CA,UK,AU,NZ">2y</button>
           <button type="button" class="micro-pill" data-term="3" data-show-country="CA,UK,AU,NZ">3y</button>
           <button type="button" class="micro-pill" data-term="5">5y</button>
@@ -544,7 +545,7 @@
           </div>
           <div class="field grow">
             <label for="in-start">First payment</label>
-            <input id="in-start" data-key="startDate" type="date" />
+            <input id="in-start" data-key="startDate" type="date" placeholder="YYYY-MM-DD" />
           </div>
         </div>
         </div>
@@ -636,7 +637,7 @@
                     </button>
                   </div>
                 </div>
-                <input id="in-onetime-date" data-key="oneTimeLumpSumDate" type="date" aria-label="One-time lump sum date" />
+                <input id="in-onetime-date" data-key="oneTimeLumpSumDate" type="date" placeholder="YYYY-MM-DD" aria-label="One-time lump sum date" />
               </div>
             </div>
             <div class="lump-additional-list" id="lump-additional-list"></div>

@@ -85,8 +85,10 @@ export const taxSanitizeInputs = (raw: Partial<TaxInputs> | null | undefined): T
       : TAX_DEFAULT_INPUTS.province;
   const year: TaxYear = Number(src.year) === 2027 ? 2027 : 2026;
   const income = taxClamp(Number(src.income ?? TAX_DEFAULT_INPUTS.income), 0, TAX_MAX_INCOME);
-  const maxRrsp = Math.min(income, TAX_FEDERAL_CONFIG[year].rrspDollarLimit);
-  const rrspContribution = taxClamp(Number(src.rrspContribution ?? 0), 0, Math.max(0, maxRrsp));
+  // Cap at the annual RRSP dollar limit without clamping to transient mid-edit income;
+  // calculateProvinceTax() caps the applied deduction at grossIncome during evaluation.
+  const maxRrsp = TAX_FEDERAL_CONFIG[year].rrspDollarLimit;
+  const rrspContribution = taxClamp(Number(src.rrspContribution ?? 0), 0, maxRrsp);
   const includeOhp = Boolean(src.includeOhp);
   const includeEmploymentAmount = Boolean(src.includeEmploymentAmount);
   const payMode: PayDisplayMode =
@@ -700,14 +702,21 @@ const buildTaxNotes = (
   // 1. Next bracket headroom
   if (selected.taxableIncome > 0 && selected.nextBracketThreshold !== null && selected.nextBracketRate !== null) {
     const dir = selected.nextBracketRate > selected.marginal.ordinary ? 'steps up' : 'adjusts';
+    const thresholdScope = selected.rrspDeduction > 0 ? ' taxable income' : '';
     notes.push({
       tone: 'info',
-      text: `Next bracket headroom: ${fmtMoney(selected.roomToNextBracket ?? 0)} remaining before ${fmtMoney(selected.nextBracketThreshold)}, where your combined marginal rate ${dir} from ${fmtPct(selected.marginal.ordinary)} to ${fmtPct(selected.nextBracketRate)}.`
+      text: `Next bracket headroom: ${fmtMoney(selected.roomToNextBracket ?? 0)} remaining before ${fmtMoney(selected.nextBracketThreshold)}${thresholdScope}, where your combined marginal rate ${dir} from ${fmtPct(selected.marginal.ordinary)} to ${fmtPct(selected.nextBracketRate)}.`
     });
   } else if (selected.taxableIncome > 0) {
     notes.push({
       tone: 'warn',
       text: `You are in ${selected.provinceName}'s top combined marginal bracket (${fmtPct(selected.marginal.ordinary)}). Every $1,000 of RRSP deduction saves ${fmtMoney(selected.marginal.ordinary * 1000)} in immediate income tax.`
+    });
+  }
+  if (inputs.rrspContribution > selected.grossIncome + 0.5 && selected.grossIncome > 0) {
+    notes.push({
+      tone: 'info',
+      text: `RRSP deduction applied is capped at your ${fmtMoney(selected.grossIncome)} earned income (unused contribution room carries forward).`
     });
   }
 
@@ -741,9 +750,15 @@ const buildTaxNotes = (
   // 3. Ontario Surtax & Ontario Health Premium contextual guidance
   if (inputs.province === 'ON') {
     if (selected.provincialSurtax >= 1) {
+      const onSurtaxCfg = TAX_PROVINCE_CONFIG[inputs.year].ON.surtax;
+      const tier2Threshold = onSurtaxCfg[1]?.threshold ?? Infinity;
+      const surtaxTierDesc =
+        selected.provincialBasicTax > tier2Threshold
+          ? '20% + 36% tiers / 56% combined on basic Ontario tax'
+          : '20% Tier 1 on basic Ontario tax';
       notes.push({
         tone: 'warn',
-        text: `Ontario Surtax active: adds ${fmtMoney(selected.provincialSurtax)} (20% + 36% tiers / 56% combined on basic Ontario tax), raising your effective provincial marginal rate to ${fmtPct(selected.marginal.provincial)}.`
+        text: `Ontario Surtax active: adds ${fmtMoney(selected.provincialSurtax)} (${surtaxTierDesc}), raising your effective provincial marginal rate to ${fmtPct(selected.marginal.provincial)}.`
       });
     }
     if (!inputs.includeOhp && selected.potentialOhp > 0) {
@@ -813,10 +828,12 @@ const buildTaxNotes = (
 export const analyzeTax = (rawInputs: Partial<TaxInputs>): TaxAnalysis => {
   const inputs = taxSanitizeInputs(rawInputs);
   const altYear: TaxYear = inputs.year === 2026 ? 2027 : 2026;
+  // Ontario Health Premium toggle is Ontario-scoped (hidden & omitted from URLs when viewing other provinces)
+  const effectiveOhp = inputs.province === 'ON' && inputs.includeOhp;
 
   const selected = calculateProvinceTax(inputs.province, inputs.year, inputs.income, {
     rrspContribution: inputs.rrspContribution,
-    includeOhp: inputs.includeOhp,
+    includeOhp: effectiveOhp,
     includeEmploymentAmount: inputs.includeEmploymentAmount
   });
 
@@ -824,7 +841,7 @@ export const analyzeTax = (rawInputs: Partial<TaxInputs>): TaxAnalysis => {
     inputs.rrspContribution > 0
       ? calculateProvinceTax(inputs.province, inputs.year, inputs.income, {
           rrspContribution: 0,
-          includeOhp: inputs.includeOhp,
+          includeOhp: effectiveOhp,
           includeEmploymentAmount: inputs.includeEmploymentAmount
         })
       : selected;
@@ -835,7 +852,7 @@ export const analyzeTax = (rawInputs: Partial<TaxInputs>): TaxAnalysis => {
 
   const alternateYear = calculateProvinceTax(inputs.province, altYear, inputs.income, {
     rrspContribution: inputs.rrspContribution,
-    includeOhp: inputs.includeOhp,
+    includeOhp: effectiveOhp,
     includeEmploymentAmount: inputs.includeEmploymentAmount
   });
 
@@ -844,7 +861,7 @@ export const analyzeTax = (rawInputs: Partial<TaxInputs>): TaxAnalysis => {
       ? selected
       : calculateProvinceTax(code, inputs.year, inputs.income, {
           rrspContribution: inputs.rrspContribution,
-          includeOhp: inputs.includeOhp,
+          includeOhp: effectiveOhp,
           includeEmploymentAmount: inputs.includeEmploymentAmount
         })
   );
@@ -858,7 +875,7 @@ export const analyzeTax = (rawInputs: Partial<TaxInputs>): TaxAnalysis => {
     50,
     {
       rrspContribution: inputs.rrspContribution,
-      includeOhp: inputs.includeOhp,
+      includeOhp: effectiveOhp,
       includeEmploymentAmount: inputs.includeEmploymentAmount
     }
   );

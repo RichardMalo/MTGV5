@@ -474,5 +474,14 @@ describe('TrueWealth Core Financial Engine', () => {
     const validLeap = wlthParseDate('2028-02-29', fallback);
     expect(validLeap.getMonth()).toBe(1);
     expect(validLeap.getDate()).toBe(29);
+
+    // 4. Period CSV includes Fee Drag column and executive summary handles negative growth accurately
+    const periodCsv = wlthBuildScheduleCsv(analyzeWealth({ ...WLTH_DEFAULT_INPUTS, startAge: 30, endAge: 32, feeRate: 0.5 }), 'period');
+    expect(periodCsv.split('\n')[0]).toContain('Fee Drag');
+    const bearBrief = wlthBuildExecutiveSummary(
+      analyzeWealth({ ...WLTH_DEFAULT_INPUTS, startAge: 30, endAge: 35, startingSum: 50_000, contributionAmount: 0, annualReturn: -5, feeRate: 0 })
+    );
+    expect(bearBrief).toContain('net market loss');
+    expect(bearBrief).not.toContain('compound growth');
   });
 });

@@ -13,6 +13,7 @@ import {
 import {
   TAX_MAX_INCOME,
   analyzeTax,
+  calculateProvinceTax,
   taxParseUrlInputs,
   taxSanitizeInputs,
   taxSerializeUrlInputs
@@ -765,7 +766,7 @@ const renderBracketsTables = (a: TaxAnalysis) => {
     ${
       s.provincialSurtax > 0
         ? `<tr class="tier-surtax-row">
-      <td colspan="2">Plus Ontario Surtax (20% + 36% tiers / 56% combined)</td>
+      <td colspan="2">Plus Ontario Surtax (${s.provincialBasicTax > (provCfg.surtax[1]?.threshold ?? Infinity) ? '20% + 36% tiers / 56% combined' : '20% Tier 1'})</td>
       <td class="col-num">—</td>
       <td class="col-num gov">+${taxFormatMoney(s.provincialSurtax)}</td>
     </tr>`
@@ -800,7 +801,11 @@ const render = (forceInputs = false) => {
 
   // Input card hints & badges
   el('bracket-tier-badge').textContent =
-    s.taxableIncome > 0 ? `${taxFormatPercent(s.marginal.ordinary)} marginal` : 'Enter income';
+    s.taxableIncome > 0
+      ? `${taxFormatPercent(s.marginal.ordinary)} marginal`
+      : s.grossIncome > 0
+        ? '0.00% marginal ($0 taxable)'
+        : 'Enter income';
   el('province-index-hint').textContent = provCfg.indexationNote;
   if (s.province === 'ON') {
     el('ohp-toggle-sub').textContent = `Form ON428 (+${taxFormatMoney(s.potentialOhp)} at this income)`;
@@ -821,10 +826,21 @@ const render = (forceInputs = false) => {
       s.rrspDeduction > 0
         ? ` (taxable income <strong>${taxFormatMoney(s.taxableIncome)}</strong> after ${taxFormatMoney(s.rrspDeduction)} RRSP)`
         : '';
+    const ohpRampActive =
+      s.province === 'ON' &&
+      state.includeOhp &&
+      [
+        [20_000, 25_000],
+        [36_000, 38_500],
+        [48_000, 48_600],
+        [72_000, 72_600],
+        [200_000, 200_600]
+      ].some(([lo, hi]) => s.taxableIncome >= lo && s.taxableIncome < hi);
+    const ohpNote = ohpRampActive ? ' (+ OHP phase-in ramp)' : '';
     el('out-hero-sub').innerHTML =
       `In <strong>${escapeHtml(s.provinceName)} (${s.year})</strong>, you keep <strong>${taxFormatPercent(s.keepRate, 1)}</strong> of ${taxFormatMoney(s.grossIncome)}${rrspPart} ` +
       `(<strong>${taxFormatMoney(s.afterTaxIncome / 12)}/mo</strong> · <strong>${taxFormatMoney(s.afterTaxIncome / 26)}/bi-wk</strong>). ` +
-      `On your next dollar, you keep <strong>${keepCents}¢</strong> and pay <strong>${taxCents}¢</strong>.`;
+      `On your next dollar, you keep <strong>${keepCents}¢</strong> and pay <strong>${taxCents}¢</strong>${ohpNote}.`;
   }
 
   // 3 Stat cards
@@ -892,16 +908,25 @@ const render = (forceInputs = false) => {
     el('out-freedom-sub').textContent = `Day ${s.taxFreedomDayOfYear} of 365 working for taxes`;
   }
 
-  const keep1k = 1_000 * (1 - s.marginal.ordinary);
-  const tax1k = 1_000 * s.marginal.ordinary;
+  const next1kResult = calculateProvinceTax(s.province, s.year, s.grossIncome + 1_000, {
+    rrspContribution: state.rrspContribution,
+    includeOhp: s.province === 'ON' && state.includeOhp,
+    includeEmploymentAmount: state.includeEmploymentAmount
+  });
+  const tax1k = Math.max(0, next1kResult.totalTax - s.totalTax);
+  const keep1k = Math.max(0, 1_000 - tax1k);
+  const effRate1k = tax1k / 1_000;
   el('out-next-1k-keep').textContent = `Keep ${taxFormatMoney(keep1k)}`;
-  el('out-next-1k-tax').textContent = `Gov takes ${taxFormatMoney(tax1k)} (${taxFormatPercent(s.marginal.ordinary)})`;
+  el('out-next-1k-tax').textContent = `Gov takes ${taxFormatMoney(tax1k)} (${taxFormatPercent(effRate1k)})`;
 
   el('out-capgains-marg').textContent = `${taxFormatPercent(s.marginal.capitalGains)} Cap Gains`;
   el('out-div-marg').textContent = `Elig. ${taxFormatPercent(s.marginal.eligibleDividends)} · Inelig. ${taxFormatPercent(s.marginal.nonEligibleDividends)}`;
 
   if (s.nextBracketThreshold !== null && s.nextBracketRate !== null) {
-    el('out-next-bracket').textContent = taxFormatMoney(s.nextBracketThreshold);
+    el('out-next-bracket').textContent =
+      s.rrspDeduction > 0
+        ? `${taxFormatMoney(s.nextBracketThreshold)} taxable`
+        : taxFormatMoney(s.nextBracketThreshold);
     el('out-next-bracket-sub').textContent = `${taxFormatMoney(s.roomToNextBracket ?? 0)} room before ${taxFormatPercent(s.nextBracketRate)}`;
   } else {
     el('out-next-bracket').textContent = 'Top bracket';
@@ -1227,7 +1252,11 @@ const bindEvents = () => {
     if (!row) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
+      const prov = row.dataset.provCode as ProvinceCode | undefined;
       row.click();
+      if (prov) {
+        document.getElementById(`prov-row-${prov}`)?.focus({ preventScroll: true });
+      }
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       (row.nextElementSibling as HTMLElement | null)?.focus();
@@ -1355,9 +1384,12 @@ const bindEvents = () => {
 
   el('btn-suite-menu').addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
-      if (suitePopover.hidden && e.key === 'ArrowDown') {
+      if (suitePopover.hidden) {
         e.preventDefault();
         setSuitePopoverOpen(true);
+        getSuiteItems()[0]?.focus();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
         getSuiteItems()[0]?.focus();
       }
     }
@@ -1421,15 +1453,21 @@ const bindEvents = () => {
 
   el('theme-control')?.addEventListener('focusout', (e) => {
     const next = e.relatedTarget as Node | null;
-    if (!el('theme-popover').hidden && (!next || !el('theme-control').contains(next))) {
+    if (!el('theme-popover').hidden && next && !el('theme-control').contains(next)) {
       setThemePopoverOpen(false);
     }
   });
 
   el('brand-switcher')?.addEventListener('focusout', (e) => {
     const next = e.relatedTarget as Node | null;
-    if (!el('suite-popover').hidden && (!next || !el('brand-switcher').contains(next))) {
+    if (!el('suite-popover').hidden && next && !el('brand-switcher').contains(next)) {
       setSuitePopoverOpen(false);
+    }
+  });
+
+  window.addEventListener('focus', () => {
+    if (printPrepared && !window.matchMedia?.('print')?.matches) {
+      restoreAfterPrint();
     }
   });
 

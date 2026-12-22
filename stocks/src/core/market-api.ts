@@ -25,10 +25,12 @@ import type {
 import { STK_CATALOG_BY_SYMBOL } from '../data/stock-catalog.js';
 import { STK_DEFAULT_AAA_BOND_YIELD, clampAaaBondYield } from './graham-valuation.js';
 import { inferCurrency } from './portfolio.js';
+import { isSubUnitCurrency, majorCurrencyCode } from './format.js';
 
 const STK_QUOTE_CACHE_KEY = 'truestock:quoteCache:v2';
 const STK_LEGACY_QUOTE_CACHE_KEY = 'truestock:quoteCache:v1';
 const STK_FX_CACHE_KEY = 'truestock:fxUsdCad:v1';
+const STK_MULTI_FX_CACHE_KEY = 'truestock:fxRates:v1';
 const STK_AAA_YIELD_CACHE_KEY = 'truestock:aaaYield:v1';
 const STK_API_BASE_KEY = 'truestock:apiBase';
 
@@ -52,17 +54,40 @@ const stkDetailCache = new Map<string, CacheEntry<StockDetail>>();
 let stkLiveFxToUsd: Record<string, number> = {};
 let stkLiveFxFetchedAt = 0;
 
+function hydrateCachedMultiFxRates(): void {
+  if (Object.keys(stkLiveFxToUsd).length > 5) return;
+  try {
+    const raw = localStorage.getItem(STK_MULTI_FX_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { rates?: Record<string, number>; fetchedAt?: number };
+    if (
+      parsed &&
+      parsed.rates &&
+      typeof parsed.rates === 'object' &&
+      typeof parsed.fetchedAt === 'number' &&
+      Date.now() - parsed.fetchedAt < 24 * 60 * 60_000
+    ) {
+      stkLiveFxToUsd = parsed.rates;
+      stkLiveFxFetchedAt = parsed.fetchedAt;
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function clearMarketCaches(): void {
   stkChartCache.clear();
   stkDetailCache.clear();
 }
 
 export function getCachedFxRatesToUsd(): Readonly<Record<string, number>> {
+  hydrateCachedMultiFxRates();
   return stkLiveFxToUsd;
 }
 
 /** Fetches live multi-currency rates (1 unit of currency -> USD) from open.er-api.com with 1-hour cache. */
 export async function fetchMultiCurrencyFxRates(): Promise<Readonly<Record<string, number>>> {
+  hydrateCachedMultiFxRates();
   const now = Date.now();
   if (stkLiveFxFetchedAt > 0 && now - stkLiveFxFetchedAt < 60 * 60_000 && Object.keys(stkLiveFxToUsd).length > 5) {
     return stkLiveFxToUsd;
@@ -80,6 +105,11 @@ export async function fetchMultiCurrencyFxRates(): Promise<Readonly<Record<strin
         }
         stkLiveFxToUsd = next;
         stkLiveFxFetchedAt = now;
+        try {
+          localStorage.setItem(STK_MULTI_FX_CACHE_KEY, JSON.stringify({ rates: next, fetchedAt: now }));
+        } catch {
+          // ignore quota errors
+        }
       }
     }
   } catch {
@@ -105,19 +135,24 @@ async function fetchWithTimeout(input: string, init: RequestInit | undefined, ti
   }
 }
 
-function isSubUnitCurrency(currency: string | null | undefined): boolean {
-  return currency === 'GBp' || currency === 'GBX' || currency === 'ZAc' || currency === 'ILA';
-}
-
-function majorCurrencyCode(currency: string): string {
-  if (currency === 'GBp' || currency === 'GBX') return 'GBP';
-  if (currency === 'ZAc') return 'ZAR';
-  if (currency === 'ILA') return 'ILS';
-  return currency;
+/**
+ * Normalize sub-unit analyst price targets:
+ * TradingView returns LSE/JSE/TASE price targets already in major units (GBP/ZAR/ILS), whereas
+ * Yahoo quoteSummary can return them in minor units (GBp/ZAc/ILA). Scale by 0.01 only when the
+ * target is unmistakably in minor units (~100× major price).
+ */
+export function normalizeSubUnitPriceTarget(
+  rawTarget: number | null,
+  isSubUnit: boolean,
+  majorPrice: number
+): number | null {
+  if (rawTarget === null || !Number.isFinite(rawTarget) || rawTarget <= 0) return null;
+  if (!isSubUnit || majorPrice <= 0) return rawTarget;
+  return rawTarget / majorPrice > 25 ? rawTarget * 0.01 : rawTarget;
 }
 
 /**
- * LSE / JSE / TASE quotes trade in minor units (GBp/GBX pence, ZAc cents, ILA agorot),
+ * LSE / JSE / TASE quotes trade in minor units (GBp/GBX pence, ZAc/ZAC cents, ILA/ILa agorot),
  * whereas Yahoo Finance fundamentals (EPS, dividendRate) are almost always already in major units
  * (GBP/USD/EUR/ZAR/ILS). Only scale a fundamental by 0.01 when financialCurrency is explicitly minor-unit
  * or when rawVal is ~100× larger than the implied major-unit value (price / trailingPE).
@@ -502,6 +537,48 @@ export function toTradingViewName(symbol: string): { market: string; tvName: str
   if (sym.endsWith('.AX')) {
     return { market: 'australia', tvName: sym.slice(0, -3), preferredExchanges: ['ASX'] };
   }
+  if (sym.endsWith('.NZ')) {
+    return { market: 'newzealand', tvName: sym.slice(0, -3), preferredExchanges: ['NZX'] };
+  }
+  if (sym.endsWith('.CO')) {
+    return { market: 'denmark', tvName: sym.slice(0, -3), preferredExchanges: ['OMXCOP'] };
+  }
+  if (sym.endsWith('.ST')) {
+    return { market: 'sweden', tvName: sym.slice(0, -3), preferredExchanges: ['OMXSTO'] };
+  }
+  if (sym.endsWith('.OL')) {
+    return { market: 'norway', tvName: sym.slice(0, -3), preferredExchanges: ['OSL'] };
+  }
+  if (sym.endsWith('.MI')) {
+    return { market: 'italy', tvName: sym.slice(0, -3), preferredExchanges: ['MIL'] };
+  }
+  if (sym.endsWith('.MC')) {
+    return { market: 'spain', tvName: sym.slice(0, -3), preferredExchanges: ['BME'] };
+  }
+  if (sym.endsWith('.NS')) {
+    return { market: 'india', tvName: sym.slice(0, -3), preferredExchanges: ['NSE', 'BSE'] };
+  }
+  if (sym.endsWith('.BO')) {
+    return { market: 'india', tvName: sym.slice(0, -3), preferredExchanges: ['BSE', 'NSE'] };
+  }
+  if (sym.endsWith('.TW') || sym.endsWith('.TWO')) {
+    return { market: 'taiwan', tvName: sym.replace(/\.TWO?$/, ''), preferredExchanges: ['TWSE', 'TPEX'] };
+  }
+  if (sym.endsWith('.SA')) {
+    return { market: 'brazil', tvName: sym.slice(0, -3), preferredExchanges: ['BMFBOVESPA'] };
+  }
+  if (sym.endsWith('.JO')) {
+    return { market: 'rsa', tvName: sym.slice(0, -3), preferredExchanges: ['JSE'] };
+  }
+  if (sym.endsWith('.TA')) {
+    return { market: 'israel', tvName: sym.slice(0, -3), preferredExchanges: ['TASE'] };
+  }
+  if (sym.endsWith('.KS') || sym.endsWith('.KQ')) {
+    return { market: 'korea', tvName: sym.slice(0, -3), preferredExchanges: ['KRX'] };
+  }
+  if (sym.endsWith('.SI')) {
+    return { market: 'singapore', tvName: sym.slice(0, -3), preferredExchanges: ['SGX'] };
+  }
   return {
     market: 'america',
     tvName: sym.replace(/-/g, '.'),
@@ -633,9 +710,9 @@ function parseTvRowToQuoteAndDetail(
     rawAnalyst && isSubUnit
       ? {
           ...rawAnalyst,
-          targetMeanPrice: scaleNullable(rawAnalyst.targetMeanPrice, scale),
-          targetHighPrice: scaleNullable(rawAnalyst.targetHighPrice, scale),
-          targetLowPrice: scaleNullable(rawAnalyst.targetLowPrice, scale)
+          targetMeanPrice: normalizeSubUnitPriceTarget(rawAnalyst.targetMeanPrice, isSubUnit, price),
+          targetHighPrice: normalizeSubUnitPriceTarget(rawAnalyst.targetHighPrice, isSubUnit, price),
+          targetLowPrice: normalizeSubUnitPriceTarget(rawAnalyst.targetLowPrice, isSubUnit, price)
         }
       : rawAnalyst;
 
@@ -973,6 +1050,35 @@ async function fetchDirectChart(
   }
 
   const currency = majorCurrencyCode(inferCurrency(sym));
+
+  // CNBC Harmony returns raw sub-unit prices (pence/cents/agorot) for LSE (.L), JSE (.JO), and TASE (.TA)
+  // with an empty currency field. Detect ~100× scale against knownPreviousClose or cached major quote price.
+  if (sym.endsWith('.L') || sym.endsWith('.JO') || sym.endsWith('.TA')) {
+    const latestClose = points[points.length - 1]?.close ?? 0;
+    let refMajorPrice =
+      knownPreviousClose && Number.isFinite(knownPreviousClose) && knownPreviousClose > 0
+        ? knownPreviousClose
+        : null;
+    if (refMajorPrice === null) {
+      const cachedDetail = stkDetailCache.get(sym)?.data;
+      if (cachedDetail?.previousClose && cachedDetail.previousClose > 0) {
+        refMajorPrice = cachedDetail.previousClose;
+      }
+    }
+    if (refMajorPrice !== null && latestClose > 0) {
+      const ratio = latestClose / refMajorPrice;
+      if (ratio > 40 && ratio < 250) {
+        points = points.map((p) => ({
+          ...p,
+          open: p.open * 0.01,
+          high: p.high * 0.01,
+          low: p.low * 0.01,
+          close: p.close * 0.01
+        }));
+      }
+    }
+  }
+
   const prevClose =
     range === '1d' && knownPreviousClose && Number.isFinite(knownPreviousClose) && knownPreviousClose > 0
       ? knownPreviousClose
@@ -1055,28 +1161,43 @@ async function searchDirectSymbols(
   const q = query.trim();
   if (q.length < 2) return [];
 
-  const cleanQ = q.replace(/\.(TO|V|NE)$/i, '');
-  const payload = {
-    filter2: {
-      operator: 'and',
-      operands: [
-        {
-          operation: {
-            operator: 'or',
-            operands: [
-              { expression: { left: 'name', operation: 'match', right: cleanQ } },
-              { expression: { left: 'description', operation: 'match', right: cleanQ } }
-            ]
-          }
+  const cleanQ = q.replace(/\.(TO|V|NE|CN)$/i, '');
+  const matchFilter = {
+    operator: 'and',
+    operands: [
+      {
+        operation: {
+          operator: 'or',
+          operands: [
+            { expression: { left: 'name', operation: 'match', right: cleanQ } },
+            { expression: { left: 'description', operation: 'match', right: cleanQ } }
+          ]
         }
-      ]
-    },
-    columns: ['name', 'description', 'exchange', 'type', 'sector', 'industry', 'currency', 'market_cap_basic'],
+      }
+    ]
+  };
+  const exactFilter = {
+    operator: 'and',
+    operands: [{ expression: { left: 'name', operation: 'equal', right: cleanQ.toUpperCase().replace(/-/g, '.') } }]
+  };
+  const searchCols = ['name', 'description', 'exchange', 'type', 'sector', 'industry', 'currency', 'market_cap_basic'];
+  const payload = {
+    filter2: matchFilter,
+    columns: searchCols,
     sort: { sortBy: 'market_cap_basic', sortOrder: 'desc' },
     range: [0, 8]
   };
+  // Exact-name lookup (without market_cap_basic sort) ensures ETFs with null market cap (e.g. TSX:CASH, VFV, XEQT) are found
+  const exactPayload = {
+    filter2: exactFilter,
+    columns: searchCols,
+    sort: { sortBy: 'volume', sortOrder: 'desc' },
+    range: [0, 6]
+  };
 
-  const [usRows, caRows] = await Promise.all([
+  const [usExact, caExact, usRows, caRows] = await Promise.all([
+    queryTradingViewScanner('america', exactPayload).catch(() => []),
+    queryTradingViewScanner('canada', exactPayload).catch(() => []),
     queryTradingViewScanner('america', payload).catch(() => []),
     queryTradingViewScanner('canada', payload).catch(() => [])
   ]);
@@ -1097,6 +1218,7 @@ async function searchDirectSymbols(
       if (isCanada) {
         if (exch === 'TSXV') symbol = `${symbol}.V`;
         else if (exch === 'NEO') symbol = `${symbol}.NE`;
+        else if (exch === 'CSE') symbol = `${symbol}.CN`;
         else symbol = `${symbol}.TO`;
       }
       if (seen.has(symbol)) continue;
@@ -1121,10 +1243,14 @@ async function searchDirectSymbols(
     }
   };
 
-  if (/\.(TO|V|NE)$/i.test(q)) {
+  if (/\.(TO|V|NE|CN)$/i.test(q)) {
+    pushRows(caExact, true);
     pushRows(caRows, true);
+    pushRows(usExact, false);
     pushRows(usRows, false);
   } else {
+    pushRows(usExact, false);
+    pushRows(caExact, true);
     // Interleave US and Canadian matches so TSX tickers are never starved out of top 10
     const maxLen = Math.max(usRows.length, caRows.length);
     for (let i = 0; i < maxLen && out.length < 10; i++) {
@@ -1166,15 +1292,18 @@ function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | n
   const rawDivRate = numOrNull(raw.trailingAnnualDividendRate) ?? numOrNull(raw.dividendRate);
   const trailingDivRate = normalizeSubUnitDivRate(rawDivRate, isSubUnit, price, trailingDivDec);
   const divYieldField = numOrNull(raw.dividendYield);
+  const etfYieldField = numOrNull(raw.yield);
+  const sameFinCurrency = !rawFinCurrency || majorCurrencyCode(rawFinCurrency) === currency;
   if (trailingDivDec !== null && trailingDivDec > 0 && trailingDivDec < 0.35) {
     divYieldPct = trailingDivDec * 100;
-  } else if (trailingDivRate !== null && trailingDivRate > 0 && price > 0) {
+  } else if (sameFinCurrency && trailingDivRate !== null && trailingDivRate > 0 && price > 0) {
     divYieldPct = (trailingDivRate / price) * 100;
   } else if (divYieldField !== null && divYieldField > 0) {
     // Yahoo v7 dividendYield is normally already a percentage, while decimal feeds use <= 0.10 (e.g. 0.0044, 0.034).
-    // If trailingDivRate was explicitly 0, keep percentage scale; otherwise treat tiny values < 0.08 with >2 decimal places as decimals.
     const looksDecimal = divYieldField < 0.1 && (divYieldField < 0.01 || Math.abs(divYieldField * 100 - Math.round(divYieldField * 100)) > 1e-6);
     divYieldPct = looksDecimal ? divYieldField * 100 : divYieldField;
+  } else if (etfYieldField !== null && etfYieldField > 0 && etfYieldField < 0.35) {
+    divYieldPct = etfYieldField * 100;
   }
 
   const rawTrailingPE = numOrNull(raw.trailingPE);
@@ -1509,17 +1638,23 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
           const detailForwardPE = rawDetailForwardPE !== null && rawDetailForwardPE > 0 ? rawDetailForwardPE : null;
           const detailImpliedEps = detailTrailingPE !== null && detailMajorPrice > 0 ? detailMajorPrice / detailTrailingPE : null;
 
-          // Prefer trailingAnnualDividendYield (always decimal) or normalized dividendRate / price before raw summaryDetail.dividendYield
+          // Prefer trailingAnnualDividendYield (always decimal) or same-currency normalized dividendRate / price,
+          // falling back to summaryDetail.dividendYield or ETF summaryDetail.yield.
           const detailTrailingDivDec = numOrNull(sd.trailingAnnualDividendYield);
           const detailDivRate = normalizeSubUnitDivRate(numOrNull(sd.dividendRate), detailIsSubUnit, detailMajorPrice, detailTrailingDivDec);
           const rawSdDivYield = numOrNull(sd.dividendYield);
+          const rawSdEtfYield = numOrNull(sd.yield);
+          const detailCurrencyMajor = detailIsSubUnit ? majorCurrencyCode(rawDetailCurrency) : rawDetailCurrency;
+          const detailSameFinCur = !rawFinCur || majorCurrencyCode(rawFinCur) === detailCurrencyMajor;
           let divYieldPct: number | null = null;
           if (detailTrailingDivDec !== null && detailTrailingDivDec > 0 && detailTrailingDivDec < 0.35) {
             divYieldPct = detailTrailingDivDec * 100;
-          } else if (detailDivRate !== null && detailDivRate > 0 && detailMajorPrice > 0) {
+          } else if (detailSameFinCur && detailDivRate !== null && detailDivRate > 0 && detailMajorPrice > 0) {
             divYieldPct = (detailDivRate / detailMajorPrice) * 100;
           } else if (rawSdDivYield !== null && rawSdDivYield > 0) {
             divYieldPct = rawSdDivYield < 0.2 ? rawSdDivYield * 100 : rawSdDivYield;
+          } else if (rawSdEtfYield !== null && rawSdEtfYield > 0 && rawSdEtfYield < 0.35) {
+            divYieldPct = rawSdEtfYield * 100;
           }
 
           // Extract consensus 5-year (+5y) and next-FY (+1y) EPS growth (%) from Yahoo earningsTrend if present
@@ -1541,9 +1676,9 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
             rawAnalyst && detailIsSubUnit
               ? {
                   ...rawAnalyst,
-                  targetMeanPrice: scaleNullable(rawAnalyst.targetMeanPrice, detailScale),
-                  targetHighPrice: scaleNullable(rawAnalyst.targetHighPrice, detailScale),
-                  targetLowPrice: scaleNullable(rawAnalyst.targetLowPrice, detailScale)
+                  targetMeanPrice: normalizeSubUnitPriceTarget(rawAnalyst.targetMeanPrice, detailIsSubUnit, detailMajorPrice),
+                  targetHighPrice: normalizeSubUnitPriceTarget(rawAnalyst.targetHighPrice, detailIsSubUnit, detailMajorPrice),
+                  targetLowPrice: normalizeSubUnitPriceTarget(rawAnalyst.targetLowPrice, detailIsSubUnit, detailMajorPrice)
                 }
               : rawAnalyst;
 
@@ -1630,17 +1765,36 @@ export async function searchRemoteSymbols(
           if (!symbol || !['EQUITY', 'ETF', 'MUTUALFUND', 'ADR'].includes(qType)) continue;
           const cat = STK_CATALOG_BY_SYMBOL.get(symbol);
           const exchange = String(item.exchDisp || item.exchange || cat?.exchange || '');
-          const country =
-            cat?.country ??
-            (symbol.endsWith('.TO') || symbol.endsWith('.V') || symbol.endsWith('.NE')
-              ? 'CA'
-              : symbol.endsWith('.L')
-              ? 'GB'
-              : symbol.endsWith('.AX')
-              ? 'AU'
-              : 'US');
-          const isTsx = symbol.endsWith('.TO') || symbol.endsWith('.V') || symbol.endsWith('.NE');
-          const currency = cat?.currency ?? (isTsx ? 'CAD' : 'USD');
+          const inferCountryFromSymbol = (sym: string): string => {
+            if (/\.(TO|V|NE|CN)$/.test(sym)) return 'CA';
+            if (sym.endsWith('.L')) return 'GB';
+            if (sym.endsWith('.AX')) return 'AU';
+            if (sym.endsWith('.NZ')) return 'NZ';
+            if (sym.endsWith('.DE')) return 'DE';
+            if (sym.endsWith('.PA')) return 'FR';
+            if (sym.endsWith('.AS')) return 'NL';
+            if (sym.endsWith('.SW')) return 'CH';
+            if (sym.endsWith('.T')) return 'JP';
+            if (sym.endsWith('.HK')) return 'HK';
+            if (sym.endsWith('.CO')) return 'DK';
+            if (sym.endsWith('.ST')) return 'SE';
+            if (sym.endsWith('.OL')) return 'NO';
+            if (sym.endsWith('.MI')) return 'IT';
+            if (sym.endsWith('.MC')) return 'ES';
+            if (sym.endsWith('.NS') || sym.endsWith('.BO')) return 'IN';
+            if (sym.endsWith('.TW') || sym.endsWith('.TWO')) return 'TW';
+            if (sym.endsWith('.KS') || sym.endsWith('.KQ')) return 'KR';
+            if (sym.endsWith('.SI')) return 'SG';
+            if (sym.endsWith('.SA')) return 'BR';
+            if (sym.endsWith('.JO')) return 'ZA';
+            if (sym.endsWith('.TA')) return 'IL';
+            if (sym.endsWith('.SS') || sym.endsWith('.SZ')) return 'CN';
+            if (sym.endsWith('.MX')) return 'MX';
+            return 'US';
+          };
+          const country = cat?.country ?? inferCountryFromSymbol(symbol);
+          const isTsx = /\.(TO|V|NE|CN)$/.test(symbol);
+          const currency = cat?.currency ?? inferCurrency(symbol);
           out.push({
             symbol,
             name: String(item.longname || item.shortname || cat?.name || symbol),
@@ -1681,7 +1835,7 @@ export interface LogoCandidate {
 export function getLogoCandidates(symbol: string): LogoCandidate[] {
   const sym = symbol.trim().toUpperCase();
   const cat = STK_CATALOG_BY_SYMBOL.get(sym);
-  const hasExchangeSuffix = /\.(TO|V|NE|L|AX|PA|DE|HK|T)$/.test(sym);
+  const hasExchangeSuffix = /\.(TO|V|NE|CN|L|AX|NZ|PA|DE|AS|SW|HK|T|CO|ST|OL|MI|MC|NS|BO|TW|TWO|KS|KQ|SI|SA|JO|TA|SS|SZ|MX)$/.test(sym);
 
   if (hasExchangeSuffix) {
     const out: LogoCandidate[] = [];

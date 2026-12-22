@@ -7,31 +7,73 @@ const stkMoney2Cache = new Map<string, Intl.NumberFormat>();
 const stkMoney4Cache = new Map<string, Intl.NumberFormat>();
 const stkMoney0Cache = new Map<string, Intl.NumberFormat>();
 
+export function isSubUnitCurrency(currency: string | null | undefined): boolean {
+  const c = (currency || '').trim();
+  return c === 'GBp' || c === 'GBX' || c === 'ZAc' || c === 'ZAC' || c === 'ILA' || c === 'ILa';
+}
+
+export function majorCurrencyCode(currency: string | null | undefined): string {
+  const c = (currency || '').trim();
+  if (c === 'GBp' || c === 'GBX') return 'GBP';
+  if (c === 'ZAc' || c === 'ZAC') return 'ZAR';
+  if (c === 'ILA' || c === 'ILa') return 'ILS';
+  return c && c.length === 3 ? c.toUpperCase() : 'USD';
+}
+
+export function currencySymbolPrefix(currency: string | null | undefined): string {
+  const code = majorCurrencyCode(currency);
+  switch (code) {
+    case 'GBP':
+      return '£';
+    case 'EUR':
+      return '€';
+    case 'JPY':
+    case 'CNY':
+      return '¥';
+    case 'CAD':
+      return 'CA$';
+    case 'AUD':
+      return 'A$';
+    case 'NZD':
+      return 'NZ$';
+    case 'HKD':
+      return 'HK$';
+    case 'SGD':
+      return 'S$';
+    case 'TWD':
+      return 'NT$';
+    case 'BRL':
+      return 'R$';
+    case 'CHF':
+      return 'CHF ';
+    case 'INR':
+      return '₹';
+    case 'ILS':
+      return '₪';
+    case 'KRW':
+      return '₩';
+    case 'ZAR':
+      return 'R';
+    case 'SEK':
+    case 'NOK':
+    case 'DKK':
+      return 'kr ';
+    case 'PLN':
+      return 'zł';
+    default:
+      return '$';
+  }
+}
+
 function normalizeDisplayCurrency(value: number, currency: string): { value: number; code: string } {
-  if (currency === 'GBp' || currency === 'GBX') {
-    return { value: value / 100, code: 'GBP' };
+  if (isSubUnitCurrency(currency)) {
+    return { value: value / 100, code: majorCurrencyCode(currency) };
   }
-  if (currency === 'ZAc') {
-    return { value: value / 100, code: 'ZAR' };
-  }
-  if (currency === 'ILA') {
-    return { value: value / 100, code: 'ILS' };
-  }
-  const code = currency && currency.length === 3 ? currency.toUpperCase() : 'USD';
-  return { value, code };
+  return { value, code: majorCurrencyCode(currency) };
 }
 
 function stkGetMoneyFormatter(currency: string, decimals: 0 | 2 | 4): Intl.NumberFormat {
-  const code =
-    currency === 'GBp' || currency === 'GBX'
-      ? 'GBP'
-      : currency === 'ZAc'
-        ? 'ZAR'
-        : currency === 'ILA'
-          ? 'ILS'
-          : currency && currency.length === 3
-            ? currency.toUpperCase()
-            : 'USD';
+  const code = majorCurrencyCode(currency);
   const cache = decimals === 0 ? stkMoney0Cache : decimals === 2 ? stkMoney2Cache : stkMoney4Cache;
   let fmt = cache.get(code);
   if (!fmt) {
@@ -124,19 +166,7 @@ export function formatCompactNumber(value: number | null | undefined): string {
 
 export function stkFormatCompactMoney(value: number | null | undefined, currency = 'USD'): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-  const code = currency === 'GBp' || currency === 'GBX' ? 'GBP' : (currency || 'USD').toUpperCase();
-  const sym =
-    code === 'GBP'
-      ? '£'
-      : code === 'EUR'
-      ? '€'
-      : code === 'JPY' || code === 'CNY'
-      ? '¥'
-      : code === 'CHF'
-      ? 'CHF '
-      : code === 'HKD'
-      ? 'HK$'
-      : '$';
+  const sym = currencySymbolPrefix(currency);
   const abs = Math.abs(value);
   const sign = value < 0 ? '−' : '';
   if (abs >= 1e12) return `${sign}${sym}${(abs / 1e12).toFixed(2)}T`;
@@ -171,9 +201,12 @@ export function formatTimeShort(epochMs: number): string {
 
 export function parseNumericInput(raw: string): number {
   const cleaned = raw
+    .trim()
     .replace(/−/g, '-')
     .replace(/(?:CAD|USD|GBP|EUR|AUD|NZD|CHF|HKD|JPY|INR|MXN|CNY|ZAR|ILS|NOK|SEK|DKK|PLN|KRW|BRL|TWD|SGD)/gi, '')
-    .replace(/(?:CA|US|AU|NZ|HK|MX|CN|SG|BR|A|C|S|R)?[$£€¥₹₪%,\s]/gi, '');
+    .replace(/(?:CA|US|AU|NZ|HK|MX|CN|SG|BR|NT|A|C|S|R)?[$£€¥₹₪₩]/gi, '')
+    .replace(/^(?:R|kr|zł)\s*(?=[-+]?\d|\.)/i, '')
+    .replace(/[%,\s]/g, '');
   if (!cleaned) return NaN;
   const num = Number(cleaned);
   return Number.isFinite(num) ? num : NaN;

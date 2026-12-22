@@ -15,7 +15,16 @@ import {
   serializeHoldings,
   serializeWorkspace
 } from '../../stocks/src/core/portfolio.js';
-import { formatPrice, parseNumericInput, stkFormatMoney } from '../../stocks/src/core/format.js';
+import {
+  currencySymbolPrefix,
+  formatPrice,
+  isSubUnitCurrency,
+  majorCurrencyCode,
+  parseNumericInput,
+  stkFormatCompactMoney,
+  stkFormatMoney
+} from '../../stocks/src/core/format.js';
+import { normalizeSubUnitPriceTarget } from '../../stocks/src/core/market-api.js';
 import type { PortfolioHolding, PortfolioWorkspace, StockQuote } from '../../stocks/src/core/types.js';
 
 function makeQuote(
@@ -505,5 +514,43 @@ describe('Portfolio Position Math & Valuation', () => {
     });
     const csv = exportPortfolioCsv(summary);
     expect(csv).toContain(`"'=HYPERLINK`);
+  });
+
+  it('handles ZAC/ILa sub-unit currencies, expanded currency prefixes, TradingView major-unit price targets, and partial costedHoldingCount', () => {
+    // Sub-unit normalization & symbol prefixes
+    expect(isSubUnitCurrency('ZAC')).toBe(true);
+    expect(isSubUnitCurrency('ILa')).toBe(true);
+    expect(majorCurrencyCode('ZAC')).toBe('ZAR');
+    expect(majorCurrencyCode('ILa')).toBe('ILS');
+    expect(currencySymbolPrefix('CAD')).toBe('CA$');
+    expect(currencySymbolPrefix('ZAR')).toBe('R');
+    expect(currencySymbolPrefix('ILS')).toBe('₪');
+    expect(stkFormatMoney(12500, 'ZAC')).toContain('125.00');
+    expect(stkFormatCompactMoney(250_000, 'ZAC')).toBe('R250.0K');
+    expect(parseNumericInput('R125.50')).toBe(125.5);
+    expect(parseNumericInput('kr 450.25')).toBe(450.25);
+    expect(parseNumericInput('zł99.50')).toBe(99.5);
+    expect(getFxMultiplier('ZAC', 'USD', 1.4, { ZAR: 0.06 })).toBeCloseTo(0.0006, 6);
+    expect(getFxMultiplier('ILa', 'USD', 1.4, { ILS: 0.27 })).toBeCloseTo(0.0027, 6);
+
+    // TradingView returns LSE/JSE/TASE targets in major units (keep unscaled); Yahoo minor-unit targets scale by 0.01
+    expect(normalizeSubUnitPriceTarget(45.52, true, 37.225)).toBeCloseTo(45.52, 4);
+    expect(normalizeSubUnitPriceTarget(4552, true, 37.225)).toBeCloseTo(45.52, 4);
+    expect(normalizeSubUnitPriceTarget(150, false, 100)).toBe(150);
+
+    // Partial cost-basis disclosure counter
+    let mixed: PortfolioHolding[] = [];
+    mixed = mutateHoldings(mixed, { symbol: 'AAPL', shares: 10, avgCost: 200, mode: 'add' }).holdings;
+    mixed = mutateHoldings(mixed, { symbol: 'MSFT', shares: 5, avgCost: null, mode: 'add' }).holdings;
+    const summary = computePortfolioSummary(
+      mixed,
+      new Map([
+        ['AAPL', makeQuote('AAPL', 250, 25)],
+        ['MSFT', makeQuote('MSFT', 400, 30)]
+      ]),
+      { isDark: false, sortBy: 'marketValue', sortDir: 'desc' }
+    );
+    expect(summary.costedHoldingCount).toBe(1);
+    expect(summary.totalBookCost).toBeCloseTo(2000, 2);
   });
 });

@@ -146,6 +146,7 @@ export class MortgageChartsManager {
   private isVerticalTouchScroll = false;
   private isPrinting = false;
   private lastTouchAt = 0;
+  private lastTooltipScrollY = 0;
   private flushRaf: number | null = null;
   private darkSchemeMql: MediaQueryList | null = null;
   private onColorSchemeChange: (() => void) | null = null;
@@ -277,7 +278,11 @@ export class MortgageChartsManager {
       this.baselineLegend.hidden = !analysis.hasStrategy;
     }
     if (this.pinnedLegend) {
-      this.pinnedLegend.hidden = !this.pinnedAnalysis;
+      const sameCurPinned = Boolean(
+        this.pinnedAnalysis &&
+          MTG_REGIONS[this.pinnedAnalysis.inputs.country].currency === MTG_REGIONS[analysis.inputs.country].currency
+      );
+      this.pinnedLegend.hidden = !sameCurPinned;
     }
     if (this.keptLegend) this.keptLegend.hidden = !analysis.hasStrategy;
     if (this.tippingLegend) this.tippingLegend.hidden = !analysis.hasStrategy;
@@ -383,7 +388,8 @@ export class MortgageChartsManager {
       this.isPrinting || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('print')?.matches));
     const rect = canvas.parentElement?.getBoundingClientRect();
     const fallbackWidth = this.viewport.clientWidth || 320;
-    const width = Math.max(260, rect && rect.width > 0 ? rect.width : fallbackWidth);
+    const rawWidth = Math.max(260, rect && rect.width > 0 ? rect.width : fallbackWidth);
+    const width = isPrint ? Math.max(660, rawWidth) : rawWidth;
     const height = !isPrint && this.isExpanded ? expandedHeight : defaultHeight;
     const plotWidth = Math.max(10, width - padding.left - padding.right);
     const plotHeight = Math.max(10, height - padding.top - padding.bottom);
@@ -565,10 +571,12 @@ export class MortgageChartsManager {
   // =========================================================================
   private getBalanceMaxYears(a: Analysis): number {
     const pinned = this.pinnedAnalysis;
+    const sameCurPinned =
+      pinned && MTG_REGIONS[pinned.inputs.country].currency === MTG_REGIONS[a.inputs.country].currency;
     return Math.max(
       a.baseline.numPayments / 12,
       a.plan.numPayments / a.plan.periodsPerYear,
-      pinned ? pinned.plan.numPayments / pinned.plan.periodsPerYear : 0,
+      sameCurPinned ? pinned.plan.numPayments / pinned.plan.periodsPerYear : 0,
       1
     );
   }
@@ -692,9 +700,12 @@ export class MortgageChartsManager {
 
     const a = this.currentAnalysis;
     const pinned = this.pinnedAnalysis;
+    const sameCurPinned = Boolean(
+      pinned && MTG_REGIONS[pinned.inputs.country].currency === MTG_REGIONS[a.inputs.country].currency
+    );
     const colors = mtgGetThemeColors();
     const maxYears = this.getBalanceMaxYears(a);
-    const peakLoan = Math.max(a.loanAmount, pinned ? pinned.loanAmount : 0, 1);
+    const peakLoan = Math.max(a.loanAmount, sameCurPinned && pinned ? pinned.loanAmount : 0, 1);
     const yTicks = mtgGetNiceTicks(peakLoan, 5);
     const maxY = yTicks[yTicks.length - 1]!;
 
@@ -739,8 +750,8 @@ export class MortgageChartsManager {
       ctx.setLineDash([]);
     }
 
-    // Pinned Plan A Ghost Curve (if pinned)
-    if (pinned && pinned.plan.rows.length > 0) {
+    // Pinned Plan A Ghost Curve (only when both plans share the same currency)
+    if (sameCurPinned && pinned && pinned.plan.rows.length > 0) {
       ctx.save();
       ctx.strokeStyle = colors.pinnedColor;
       ctx.lineWidth = 2;
@@ -1385,11 +1396,13 @@ export class MortgageChartsManager {
     let x = clientX - cardRect.left;
     let y = clientY - cardRect.top - 12;
 
-    // Reset anchor before unhiding so narrow-edge shrink-to-fit never skews measured width/height
-    this.tooltipEl.style.left = `${Math.round(cardRect.width / 2)}px`;
+    // Measure from left: 0px with transform: none so mobile shrink-to-fit never collapses to half card width
+    this.tooltipEl.style.left = '0px';
     this.tooltipEl.style.top = '0px';
+    this.tooltipEl.style.transform = 'none';
     this.tooltipEl.innerHTML = htmlContent;
     this.tooltipEl.hidden = false;
+    this.lastTooltipScrollY = window.scrollY;
 
     const tipW = this.tooltipEl.offsetWidth || 180;
     const tipH = this.tooltipEl.offsetHeight || 80;
@@ -1414,6 +1427,7 @@ export class MortgageChartsManager {
     const maxTop = Math.max(padY, cardRect.height - tipH - padY);
     y = Math.max(padY, Math.min(y, maxTop));
 
+    this.tooltipEl.style.transform = '';
     this.tooltipEl.style.left = `${Math.round(x)}px`;
     this.tooltipEl.style.top = `${Math.round(y)}px`;
   }
@@ -1763,25 +1777,27 @@ export class MortgageChartsManager {
 
     // 9. ResizeObserver
     this.lastViewportWidth = this.viewport.clientWidth;
-    this.resizeObserver = new ResizeObserver(() => {
-      const width = this.viewport.clientWidth;
-      if (width === this.lastViewportWidth) return;
-      this.lastViewportWidth = width;
-      const isPrint = Boolean(window.matchMedia?.('print')?.matches);
-      const activeSlide = this.slides[this.activeIndex];
-      this.slides.forEach((s) => {
-        if (s === activeSlide || (isPrint && s.el.classList.contains('print-featured'))) {
-          this.drawSlide(s);
-          this.dirtySlides.delete(s.id);
-        } else {
-          this.dirtySlides.add(s.id);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        const width = this.viewport.clientWidth;
+        if (width === this.lastViewportWidth) return;
+        this.lastViewportWidth = width;
+        const isPrint = Boolean(window.matchMedia?.('print')?.matches);
+        const activeSlide = this.slides[this.activeIndex];
+        this.slides.forEach((s) => {
+          if (s === activeSlide || (isPrint && s.el.classList.contains('print-featured'))) {
+            this.drawSlide(s);
+            this.dirtySlides.delete(s.id);
+          } else {
+            this.dirtySlides.add(s.id);
+          }
+        });
+        if (!isPrint) {
+          this.snapViewportInstant(this.activeIndex * width);
         }
       });
-      if (!isPrint) {
-        this.snapViewportInstant(this.activeIndex * width);
-      }
-    });
-    this.resizeObserver.observe(this.viewport);
+      this.resizeObserver.observe(this.viewport);
+    }
 
     // System theme change listener
     this.darkSchemeMql = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
@@ -1832,8 +1848,12 @@ export class MortgageChartsManager {
     };
     watchDpr();
 
-    // Hide tooltip on tap/click outside chart card or window scroll
-    this.onWindowScroll = () => this.hideTooltip(true);
+    // Hide tooltip on tap/click outside chart card or real vertical window scroll (ignore tiny/same-frame scroll jitter)
+    this.onWindowScroll = () => {
+      if (this.tooltipEl.hidden) return;
+      if (Math.abs(window.scrollY - this.lastTooltipScrollY) < 12) return;
+      this.hideTooltip(true);
+    };
     window.addEventListener('scroll', this.onWindowScroll, { passive: true });
     this.onDocumentOutsideTap = (e: Event) => {
       if (!this.tooltipEl.hidden && e.target instanceof Node && !this.card.contains(e.target)) {

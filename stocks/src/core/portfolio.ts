@@ -33,7 +33,15 @@ import {
   evaluateGrahamValuation,
   evaluatePortfolioGrahamBadge
 } from './graham-valuation.js';
-import { csvEscape, stkFormatMoney, formatPercent, formatShares, formatSignedPercent } from './format.js';
+import {
+  csvEscape,
+  stkFormatMoney,
+  formatPercent,
+  formatShares,
+  formatSignedPercent,
+  isSubUnitCurrency,
+  majorCurrencyCode
+} from './format.js';
 
 export const STK_HOLDINGS_STORAGE_KEY = 'truestock:holdings:v2';
 export const STK_PORTFOLIOS_STORAGE_KEY = 'truestock:portfolios:v1';
@@ -78,7 +86,7 @@ const STK_FALLBACK_TO_USD_FX: Readonly<Record<string, number>> = {
 export function inferCurrency(symbol: string, explicit?: string): string {
   if (explicit) {
     const trimmed = explicit.trim();
-    if (trimmed === 'GBp' || trimmed === 'GBX' || trimmed === 'ZAc' || trimmed === 'ILA') return trimmed;
+    if (isSubUnitCurrency(trimmed)) return trimmed;
     if (trimmed.length === 3) return trimmed.toUpperCase();
   }
   const sym = symbol.trim().toUpperCase();
@@ -125,15 +133,8 @@ export function getFxMultiplier(
   liveFxToUsd?: Readonly<Record<string, number>>
 ): number {
   const rawFrom = (fromCurrency || 'USD').trim();
-  const isSubUnit = rawFrom === 'GBp' || rawFrom === 'GBX' || rawFrom === 'ZAc' || rawFrom === 'ILA';
-  const from =
-    rawFrom === 'GBp' || rawFrom === 'GBX'
-      ? 'GBP'
-      : rawFrom === 'ZAc'
-        ? 'ZAR'
-        : rawFrom === 'ILA'
-          ? 'ILS'
-          : rawFrom.toUpperCase();
+  const isSubUnit = isSubUnitCurrency(rawFrom);
+  const from = majorCurrencyCode(rawFrom);
   const scale = isSubUnit ? 0.01 : 1;
   const to = toCurrency.toUpperCase();
   const safeRate = Number.isFinite(usdToCadRate) && usdToCadRate > 0.5 ? usdToCadRate : 1.4;
@@ -557,8 +558,12 @@ export function computePortfolioSummary(
 
   // Portfolio unrealized gain/loss only across positions that have a cost basis
   let costedMarketVal = 0;
+  let costedHoldingCount = 0;
   for (const r of rawRows) {
-    if (r.bookCostDisplay !== null) costedMarketVal += r.marketValueDisplay;
+    if (r.bookCostDisplay !== null) {
+      costedMarketVal += r.marketValueDisplay;
+      costedHoldingCount += 1;
+    }
   }
   const totalUnrealizedGainLoss = hasAnyBookCost ? costedMarketVal - totalBookCost : 0;
   const totalUnrealizedGainLossPct =
@@ -659,6 +664,7 @@ export function computePortfolioSummary(
     totalMarketValue,
     totalBookCost,
     hasAnyBookCost,
+    costedHoldingCount,
     totalUnrealizedGainLoss,
     totalUnrealizedGainLossPct,
     totalDayChange,
@@ -899,15 +905,29 @@ export function loadWorkspaceFromStorage(defaultDisplayCurrency: DisplayCurrency
   };
 }
 
-export function saveWorkspaceToStorage(workspace: PortfolioWorkspace): void {
-  try {
-    localStorage.setItem(STK_PORTFOLIOS_STORAGE_KEY, serializeWorkspace(workspace));
-    const active = workspace.tabs.find((t) => t.id === workspace.activeTabId) ?? workspace.tabs[0];
-    if (active) {
-      localStorage.setItem(STK_HOLDINGS_STORAGE_KEY, serializeHoldings(active.holdings));
+export function saveWorkspaceToStorage(workspace: PortfolioWorkspace): boolean {
+  const serializedWs = serializeWorkspace(workspace);
+  const active = workspace.tabs.find((t) => t.id === workspace.activeTabId) ?? workspace.tabs[0];
+  const serializedHoldings = active ? serializeHoldings(active.holdings) : null;
+  const writeOnce = () => {
+    localStorage.setItem(STK_PORTFOLIOS_STORAGE_KEY, serializedWs);
+    if (serializedHoldings !== null) {
+      localStorage.setItem(STK_HOLDINGS_STORAGE_KEY, serializedHoldings);
     }
+  };
+  try {
+    writeOnce();
+    return true;
   } catch {
-    // ignore quota errors
+    // Quota recovery: evict disposable quote cache and retry once so user holdings aren't lost
+    try {
+      localStorage.removeItem('truestock:quoteCache:v2');
+      localStorage.removeItem('truestock:quoteCache:v1');
+      writeOnce();
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 

@@ -632,7 +632,7 @@ const mtgBindSuiteSwitcher = () => {
 
   switcher.addEventListener('focusout', (e) => {
     const next = e.relatedTarget as Node | null;
-    if (!popover.hidden && (!next || !switcher.contains(next))) {
+    if (!popover.hidden && next && !switcher.contains(next)) {
       mtgSetSuitePopoverOpen(false);
     }
   });
@@ -737,7 +737,7 @@ const mtgBindThemePopover = () => {
 
   control.addEventListener('focusout', (e) => {
     const next = e.relatedTarget as Node | null;
-    if (!popover.hidden && (!next || !control.contains(next))) {
+    if (!popover.hidden && next && !control.contains(next)) {
       mtgSetThemePopoverOpen(false);
     }
   });
@@ -857,7 +857,7 @@ const syncSlider = (el: HTMLInputElement | null, val: number, min: number, max: 
 
 const syncDownPct = (force = false) => {
   const pct = mtgState.homePrice > 0 ? (mtgState.downPayment / mtgState.homePrice) * 100 : 0;
-  const rounded = Math.round(pct * 100) / 100;
+  const rounded = mtgClamp(Math.round(pct * 100) / 100, 0, 100);
   mtgSetField(mtgEl<HTMLInputElement>('in-down-pct'), fmtNum(rounded), force);
   syncSlider(mtgEl<HTMLInputElement>('slider-down-pct'), rounded, 5, 50);
 
@@ -906,7 +906,7 @@ const createAdditionalLumpRow = (extraIdx: number, symbol: string): HTMLDivEleme
         <button type="button" class="stepper-btn lump-btn-remove" data-lump-remove="${extraIdx + 1}" title="Remove lump sum" aria-label="Remove lump sum ${displayNum}">−</button>
       </div>
     </div>
-    <input id="${dateId}" data-lump-extra-date="${extraIdx}" type="date" aria-label="Lump sum ${displayNum} date" />
+    <input id="${dateId}" data-lump-extra-date="${extraIdx}" type="date" placeholder="YYYY-MM-DD" aria-label="Lump sum ${displayNum} date" />
   </div>`;
   return row;
 };
@@ -1673,10 +1673,16 @@ const mtgRenderGoalSeeker = (a: Analysis, hasLoan: boolean) => {
     applyBtn.disabled = a.inputs.extraMonthly <= 0;
     applyBtn.textContent = `Set extra to ${money(0)}/mo`;
   } else if (res.alreadyOnTrack) {
-    textEl.innerHTML = `Your current plan finishes earlier (${mtgFormatMonthYear(
-      a.plan.payoffDate,
-      c
-    )}). To hit <strong>${targetStr}</strong>, you'd need <strong>${money(res.requiredExtraMonthly)}/mo</strong> extra.${capWarn}`;
+    const currentPayoffStr = mtgFormatMonthYear(a.plan.payoffDate, c);
+    if (currentPayoffStr === targetStr) {
+      textEl.innerHTML = `Your current plan already pays off in <strong>${targetStr}</strong> (as little as <strong>${money(
+        res.requiredExtraMonthly
+      )}/mo</strong> extra hits the same month).${capWarn}`;
+    } else {
+      textEl.innerHTML = `Your current plan finishes earlier (${currentPayoffStr}). To hit <strong>${targetStr}</strong>, you'd need <strong>${money(
+        res.requiredExtraMonthly
+      )}/mo</strong> extra.${capWarn}`;
+    }
     applyBtn.disabled = false;
     applyBtn.textContent = `Set ${money(res.requiredExtraMonthly)}/mo`;
   } else {
@@ -2498,11 +2504,25 @@ const mtgRender = (forceInputs = false) => {
   }
   mtgChartsManager.render(a, hasLoan, mtgEntryStrategy, mtgPinnedAnalysis, milestones);
 
+  // Disable no-op actions cleanly when loan amount is $0 (100% down payment)
+  const csvBtn = mtgEl<HTMLButtonElement>('btn-csv');
+  if (csvBtn) csvBtn.disabled = !hasLoan;
+  const copySummaryBtn = mtgEl<HTMLButtonElement>('btn-copy-summary');
+  if (copySummaryBtn) copySummaryBtn.disabled = !hasLoan;
+  const openGoalBtn = mtgEl<HTMLButtonElement>('btn-open-goal-form');
+  if (openGoalBtn) openGoalBtn.disabled = !hasLoan;
+  const payoffCard = mtgEl('stat-payoff-card');
+  if (payoffCard) {
+    payoffCard.setAttribute('aria-disabled', String(!hasLoan));
+    const hint = payoffCard.querySelector<HTMLElement>('.stat-target-hint');
+    if (hint) hint.hidden = !hasLoan;
+  }
+
   // Elevated "Where Your Money Goes" Breakdown Card
   const totalExtra = a.years.reduce((sum, y) => sum + y.extra, 0);
   const regularPrincipal = Math.max(0, a.loanAmount - totalExtra);
   const totalCost = regularPrincipal + totalExtra + plan.totalInterest;
-  const pPct = totalCost > 0 ? (regularPrincipal / totalCost) * 100 : 100;
+  const pPct = totalCost > 0 ? (regularPrincipal / totalCost) * 100 : 0;
   const ePct = totalCost > 0 ? (totalExtra / totalCost) * 100 : 0;
   const iPct = totalCost > 0 ? Math.max(0, 100 - pPct - ePct) : 0;
 
@@ -3797,12 +3817,8 @@ const bind = () => {
       }
       const val = mtgParseCurrencyInput(formatted.value);
       if (Number.isFinite(val)) {
-        if (mtgLastAnalysis && val > mtgLastAnalysis.maxPayment) {
-          customInput.value = mtgFormatCurrencyInput(mtgLastAnalysis.maxPayment, 2);
-          mtgUpdate({ customPayment: mtgLastAnalysis.maxPayment }, false, 2);
-        } else {
-          mtgUpdate({ customPayment: val });
-        }
+        // Let analyzeMortgage() clamp live without overwriting the input mid-keystroke; blur normalizes the display
+        mtgUpdate({ customPayment: val });
       }
     });
 
@@ -4023,6 +4039,12 @@ const restoreAfterPrint = () => {
     mtgChartsManager?.drawAll();
   }
 };
+
+window.addEventListener('focus', () => {
+  if (mtgPrintPrepared && !window.matchMedia?.('print')?.matches) {
+    restoreAfterPrint();
+  }
+});
 
 window.addEventListener('DOMContentLoaded', () => {
   mtgInitTheme();

@@ -240,8 +240,11 @@ export const taxResolveActiveThemeLevel = (): TaxThemeLevel => {
   return 2;
 };
 
+export const taxIsPrintMode = (): boolean =>
+  taxForcePrintLightMode || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('print')?.matches));
+
 export const taxGetThemeColors = (level?: TaxThemeLevel): TaxChartThemeColors => {
-  if (taxForcePrintLightMode || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('print')?.matches))) {
+  if (taxIsPrintMode()) {
     return TAX_PRINT_THEME_COLORS;
   }
   return TAX_THEME_PALETTES[level ?? taxResolveActiveThemeLevel()];

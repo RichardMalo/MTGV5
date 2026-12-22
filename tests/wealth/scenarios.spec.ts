@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WLTH_DEFAULT_INPUTS } from '../../wealth/src/core/presets.js';
 import { analyzeWealth, runSimulation } from '../../wealth/src/core/wealth.js';
 import {
+  balanceAtYears,
   wlthBuildMilestones,
   comparePlans,
   contributionSweep,
@@ -199,5 +200,83 @@ describe('TrueWealth Scenarios, Milestones & Analytical Solvers', () => {
     const realMs = wlthBuildMilestones(realA);
     const horizonMs = realMs.find((m) => m.key === 'horizon')!;
     expect(horizonMs.balance).toBeCloseTo(realA.plan.realEndingBalance, 2);
+  });
+
+  it('interpolates fractional stub horizons, guards Date-mode Cost of Waiting, populates realTotalInvested, keeps fee-free HYSA separate, and avoids goal-seeker +$1 float overshoot', () => {
+    // 1. balanceAtYears interpolates smoothly across a fractional trailing stub period
+    const stubSim = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2026-07-16', // ~6.5 months -> 6 full months + ~0.5 month stub
+      startingSum: 10_000,
+      contributionAmount: 0,
+      frequency: 'monthly',
+      annualReturn: 12,
+      feeRate: 0,
+      inflationRate: 0
+    });
+    const lastFull = stubSim.rows[stubSim.rows.length - 2]!;
+    const stubEnd = stubSim.rows[stubSim.rows.length - 1]!;
+    const midStubY = (lastFull.elapsedYears + stubEnd.elapsedYears) / 2;
+    expect(balanceAtYears(stubSim, midStubY)).toBeCloseTo((lastFull.balance + stubEnd.balance) / 2, 2);
+
+    // 2. Date-mode wlthCostOfWaiting is not collapsed by stale startAge/endAge values
+    const dateModeWithTightAges = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2056-01-01',
+      startAge: 64,
+      endAge: 65
+    });
+    const dateDelayPts = wlthCostOfWaiting(dateModeWithTightAges);
+    expect(dateDelayPts.length).toBeGreaterThanOrEqual(4);
+    expect(dateDelayPts[dateDelayPts.length - 1]!.lostWealth).toBeGreaterThan(0);
+
+    // 3. contributionSweep populates realTotalInvested accurately
+    const sweep = contributionSweep(defaultAnalysis)!;
+    for (const pt of sweep.points) {
+      expect(pt.realTotalInvested).toBeGreaterThan(0);
+      expect(pt.realTotalInvested).toBeLessThanOrEqual(pt.totalInvested);
+    }
+
+    // 4. Fee-free 4% HYSA benchmark stays separate when user sets 4% return + 1% fee
+    const fourPctWithFee = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      annualReturn: 4,
+      feeRate: 1
+    });
+    const sc = marketScenariosAnalysis(fourPctWithFee);
+    const hysaCurve = sc.curves.find((c) => c.id === 'hysa');
+    const customCurve = sc.curves.find((c) => c.id === 'custom' && c.isCurrent);
+    expect(hysaCurve).toBeDefined();
+    expect(customCurve).toBeDefined();
+    expect(hysaCurve!.endingBalance).toBeGreaterThan(customCurve!.endingBalance);
+
+    // 5. <0.5yr trailing stub does not add an extra full year to S&P 500 historical envelope
+    const stubHorizon = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2036-02-15' // 10.12 years -> 10 full historical years, not 11
+    });
+    const histSc = marketScenariosAnalysis(stubHorizon);
+    expect(histSc.historical?.horizonYears).toBe(10);
+
+    // 6. Goal-Seeker exact integer epsilon guard: $0 start, 0% return, 10y yearly, $10k target -> exact $1,000 (not $1,001)
+    const exactPlan = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 30,
+      endAge: 40,
+      startingSum: 0,
+      contributionAmount: 100,
+      frequency: 'yearly',
+      annualReturn: 0,
+      feeRate: 0,
+      inflationRate: 0
+    });
+    const exactGoal = solveContributionForGoal(exactPlan, 10_000);
+    expect(exactGoal.requiredContribution).toBe(1_000);
   });
 });

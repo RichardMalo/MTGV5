@@ -777,7 +777,7 @@ export const tippingPoint = (s: ScheduleResult, startDate: string): TippingPoint
       : paymentDate(mtgParseDate(startDate), Math.max(1, Math.round((i + 0.5) * 12)), 'monthly');
     crossYears = crossRowIndex <= 1 ? 0 : (crossRowIndex - 1) / perYear;
     if (sustainedIdx === 0) {
-      visualCrossYears = 0;
+      visualCrossYears = crossRowIndex <= 1 ? 0 : crossYears;
     } else {
       const prevPt = series[sustainedIdx - 1]!;
       const curPt = series[sustainedIdx]!;
@@ -1255,6 +1255,8 @@ export const computeRenewalStressTest = (
   const baseTermIdx = Math.min(a.baseline.rows.length - 1, termYears * 12 - 1);
   const baselineRow = baseTermIdx >= 0 ? a.baseline.rows[baseTermIdx] : undefined;
   const baselineBalanceAtTerm = baselineRow ? baselineRow.balance : 0;
+  // Fractional amortizations (e.g., 5.04y with 5y term) round baseline to <= termYears * 12 — no renewal occurs
+  if (a.baseline.numPayments <= termYears * 12 || baselineBalanceAtTerm <= 0.005) return null;
 
   const planTermYear = a.years.find((y) => y.year === termYears);
   const paidOffBeforeRenewal = a.years.length <= termYears || !planTermYear || planTermYear.endBalance <= 0.005;

@@ -325,7 +325,7 @@ export const TAX_PROVINCE_CONFIG: Record<TaxYear, Record<ProvinceCode, ProvinceY
       name: 'Yukon',
       shortName: 'Yukon',
       year: 2026,
-      indexationNote: 'Mirrors federal brackets & enhanced BPA clawback up to $181,440; top 15.00% tier over $500k.',
+      indexationNote: 'Mirrors federal brackets & full enhanced BPA up to $181,440 (phased out to $258,482); top 15.00% tier over $500k.',
       brackets: [
         { min: 0, max: 58_523, rate: 0.064 },
         { min: 58_523, max: 117_045, rate: 0.09 },
@@ -474,7 +474,7 @@ export const TAX_PROVINCE_CONFIG: Record<TaxYear, Record<ProvinceCode, ProvinceY
       name: 'Quebec',
       shortName: 'Que.',
       year: 2027,
-      indexationNote: '3.15% Revenu Québec indexation (BPA $19,549); non-eligible DTC adjusts to 2.69%; 16.5% federal abatement.',
+      indexationNote: '3.15% Revenu Québec indexation (BPA $19,549); proposed non-eligible DTC adjusts to 2.69%; 16.5% federal abatement.',
       brackets: [
         { min: 0, max: 56_055, rate: 0.14 },
         { min: 56_055, max: 112_105, rate: 0.19 },

@@ -333,6 +333,7 @@ export interface PortfolioSummary {
   totalMarketValue: number;
   totalBookCost: number;
   hasAnyBookCost: boolean;
+  costedHoldingCount: number;
   totalUnrealizedGainLoss: number;
   totalUnrealizedGainLossPct: number;
   totalDayChange: number;

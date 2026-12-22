@@ -39,19 +39,30 @@ export const activeBalance = (sim: SimulationResult, real: boolean): number =>
 export const yearBalance = (y: YearlyRow, real: boolean): number =>
   real ? y.realEndBalance : y.endBalance;
 
-/** Linearly interpolates balance at elapsed `years` from any simulation. */
+/** Linearly interpolates balance at elapsed `years` from any simulation (honoring fractional stub spans). */
 export const balanceAtYears = (sim: SimulationResult, years: number, real = false): number => {
   if (sim.rows.length === 0) return sim.startingSum;
   if (years <= 0) return sim.startingSum;
   const maxY = sim.horizonYears;
   if (years >= maxY) return real ? sim.realEndingBalance : sim.endingBalance;
 
-  const idxFloat = years * sim.periodsPerYear;
-  const lo = Math.floor(idxFloat);
-  const frac = idxFloat - lo;
-  const b0 = lo === 0 ? sim.startingSum : real ? sim.rows[lo - 1]!.realBalance : sim.rows[lo - 1]!.balance;
-  const hiRow = sim.rows[Math.min(sim.rows.length - 1, lo)]!;
+  // Binary search bracketing rows by exact elapsedYears so fractional trailing stub periods never jump
+  let lo = 0;
+  let hi = sim.rows.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sim.rows[mid]!.elapsedYears < years) lo = mid + 1;
+    else hi = mid;
+  }
+  const hiRow = sim.rows[lo]!;
+  const prevRow = lo > 0 ? sim.rows[lo - 1]! : null;
+  const t0 = prevRow ? prevRow.elapsedYears : 0;
+  const t1 = hiRow.elapsedYears;
+  const b0 = prevRow ? (real ? prevRow.realBalance : prevRow.balance) : sim.startingSum;
   const b1 = real ? hiRow.realBalance : hiRow.balance;
+  const span = t1 - t0;
+  if (span <= 1e-9) return b1;
+  const frac = wlthClamp((years - t0) / span, 0, 1);
   return b0 + (b1 - b0) * frac;
 };
 
@@ -389,8 +400,14 @@ export const wlthCostOfWaiting = (a: WealthAnalysis): WlthDelayPoint[] => {
     const delayedInputs: WealthInputs = { ...a.inputs };
     const shiftedStart = wlthAddMonthsClamped(a.plan.startDate, delayYears * 12);
     delayedInputs.startDate = toIsoDate(shiftedStart);
-    const maxStartAge = Math.max(0, a.inputs.endAge - 1);
-    delayedInputs.startAge = Math.min(maxStartAge, a.inputs.startAge + delayYears);
+    if (a.inputs.mode === 'age') {
+      const effectiveEndAge = Math.min(a.inputs.endAge, a.inputs.startAge + a.plan.horizonYears);
+      delayedInputs.endAge = effectiveEndAge;
+      const maxStartAge = Math.max(0, effectiveEndAge - 1);
+      delayedInputs.startAge = Math.min(maxStartAge, a.inputs.startAge + delayYears);
+    } else {
+      delayedInputs.startAge = a.inputs.startAge + delayYears;
+    }
 
     const sim = runSimulation(delayedInputs, { skipFeeTwin: true });
     // Deflate to TODAY'S dollars using the full target horizon (not horizonYears - delayYears)
@@ -648,6 +665,7 @@ export interface ContributionPoint {
   endingBalance: number;
   realEndingBalance: number;
   totalInvested: number;
+  realTotalInvested: number;
   totalGrowth: number;
   monthlySWR: number;
   realMonthlySWR: number;
@@ -708,6 +726,7 @@ export const contributionSweep = (a: WealthAnalysis): ContributionSweep | null =
       endingBalance: sim.endingBalance,
       realEndingBalance: sim.realEndingBalance,
       totalInvested: sim.totalInvested,
+      realTotalInvested: sim.rows[sim.rows.length - 1]?.realCumulativeContributed ?? sim.totalInvested,
       totalGrowth: sim.totalGrowth,
       monthlySWR: sim.monthlySafeWithdrawal,
       realMonthlySWR: sim.realMonthlySafeWithdrawal,
@@ -806,8 +825,10 @@ export const marketScenariosAnalysis = (a: WealthAnalysis): MarketScenariosData 
     { id: 'optimistic', label: 'Optimistic (12%)', rate: 12.0 }
   ];
 
-  // Insert user's custom rate unless it matches a preset curve exactly (within 0.005%)
-  const hasMatch = baseRates.some((r) => Math.abs(r.rate - inp.annualReturn) < 0.005);
+  // Insert user's custom rate unless it matches a preset curve exactly (keep fee-free 4% HYSA separate when user has feeRate > 0)
+  const matchesPreset = (r: { id: string; rate: number }) =>
+    Math.abs(r.rate - inp.annualReturn) < 0.005 && (r.id !== 'hysa' || inp.feeRate < 0.005);
+  const hasMatch = baseRates.some(matchesPreset);
   const defs = hasMatch
     ? baseRates
     : [...baseRates, { id: 'custom', label: `Your Plan (${inp.annualReturn}%)`, rate: inp.annualReturn }].sort(
@@ -815,7 +836,7 @@ export const marketScenariosAnalysis = (a: WealthAnalysis): MarketScenariosData 
       );
 
   const curves: RateScenarioCurve[] = defs.map((d) => {
-    const isCurrent = Math.abs(d.rate - inp.annualReturn) < 0.005;
+    const isCurrent = d.id === 'custom' || matchesPreset(d);
     const sim = isCurrent
       ? a.plan
       : runSimulation(
@@ -835,7 +856,12 @@ export const marketScenariosAnalysis = (a: WealthAnalysis): MarketScenariosData 
   });
 
   // Compute authentic S&P 500 rolling historical windows (1928–2024)
-  const histYears = Math.min(a.plan.years.length, WLTH_SP500_HISTORICAL_RETURNS.length);
+  // Avoid counting a tiny trailing fractional stub (< 0.5 yr) as an extra full historical year
+  const fullOrNearFullYears =
+    a.plan.years.length >= 2 && a.plan.horizonYears - Math.floor(a.plan.horizonYears) > 0 && a.plan.horizonYears - Math.floor(a.plan.horizonYears) < 0.5
+      ? Math.floor(a.plan.horizonYears)
+      : a.plan.years.length;
+  const histYears = Math.min(fullOrNearFullYears, WLTH_SP500_HISTORICAL_RETURNS.length);
   let historical: HistoricalEnvelope | null = null;
 
   if (histYears >= 2 && histYears <= WLTH_SP500_HISTORICAL_RETURNS.length) {
@@ -1016,7 +1042,7 @@ export const solveContributionForGoal = (a: WealthAnalysis, targetWealth: number
   }
 
   const rawReq = Math.max(0, (target - b0) / slope);
-  const requiredContribution = Math.ceil(rawReq);
+  const requiredContribution = Math.ceil(Math.max(0, rawReq - 1e-9));
   const deltaContribution = requiredContribution - inp.contributionAmount;
   const feasible = requiredContribution <= 10_000_000;
 

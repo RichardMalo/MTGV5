@@ -37,6 +37,7 @@ import {
   taxGetNiceTicks,
   taxGetThemeColors,
   taxInitHiDpiCanvas,
+  taxIsPrintMode,
   taxPillFg
 } from './chart-utils.js';
 
@@ -81,7 +82,7 @@ export class MiniOverviewChart {
   private analysis: TaxAnalysis | null = null;
   private hoverIdx: number | null = null;
   private lastPointerType = 'mouse';
-  private touchArmedIdx: number | null = null;
+  private touchArmed: { idx: number; x: number } | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private onApply?: (action: TaxChartAction) => void;
 
@@ -126,7 +127,9 @@ export class MiniOverviewChart {
   }
 
   private getDims(): TaxChartDims {
-    const width = Math.max(220, Math.round(this.container.clientWidth || 320));
+    const width = taxIsPrintMode()
+      ? 680
+      : Math.max(220, Math.round(this.container.clientWidth || 320));
     const height = this.chartHeight;
     return {
       width,
@@ -317,13 +320,14 @@ export class MiniOverviewChart {
     left = Math.max(8, Math.min(cardRect.width - tw - 8, left));
     let top = clientY - cardRect.top - th - 10;
     if (top < 8) top = clientY - cardRect.top + 14;
+    top = Math.max(8, Math.min(cardRect.height - th - 8, top));
     this.tooltipEl.style.left = `${Math.round(left)}px`;
     this.tooltipEl.style.top = `${Math.round(top)}px`;
   }
 
   private hideTooltip() {
     this.hoverIdx = null;
-    this.touchArmedIdx = null;
+    this.touchArmed = null;
     this.tooltipEl.hidden = true;
     this.draw();
   }
@@ -370,16 +374,16 @@ export class MiniOverviewChart {
       if (idx === null) return;
       const pt = a.overviewSeries[idx];
       if (!pt) return;
-      // On touch devices, first tap previews tooltip; second tap near the same point applies income
-      if (this.lastPointerType === 'touch' && (this.touchArmedIdx === null || Math.abs(this.touchArmedIdx - idx) > 2)) {
-        this.touchArmedIdx = idx;
+      // On touch devices, first tap previews tooltip; second tap within 22px applies income
+      if (this.lastPointerType === 'touch' && (this.touchArmed === null || Math.abs(this.touchArmed.x - e.clientX) > 22)) {
+        this.touchArmed = { idx, x: e.clientX };
         this.hoverIdx = idx;
         this.draw();
         this.showTooltip(idx, e.clientX, e.clientY);
         return;
       }
       this.hoverIdx = null;
-      this.touchArmedIdx = null;
+      this.touchArmed = null;
       this.tooltipEl.hidden = true;
       this.onApply({
         patch: { income: pt.income },
@@ -448,7 +452,7 @@ export class TaxChartsManager {
     provinces: null
   };
   private lastPointerType = 'mouse';
-  private touchArmed: { slideId: TaxSlideId; idx: number } | null = null;
+  private touchArmed: { slideId: TaxSlideId; idx: number; x: number } | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private onApply?: (action: TaxChartAction) => void;
 
@@ -709,8 +713,10 @@ export class TaxChartsManager {
 
   private getSlideDims(slide: TaxSlideDef, pad: TaxChartPadding, baseH: number, expH: number): TaxChartDims {
     const parent = slide.canvas.parentElement;
-    const width = Math.max(240, Math.round(parent?.clientWidth || this.viewport.clientWidth || 560));
-    const height = this.isExpanded ? expH : baseH;
+    const width = taxIsPrintMode()
+      ? 680
+      : Math.max(240, Math.round(parent?.clientWidth || this.viewport.clientWidth || 560));
+    const height = this.isExpanded && !taxIsPrintMode() ? expH : baseH;
     return {
       width,
       height,
@@ -735,11 +741,29 @@ export class TaxChartsManager {
     const slices = a?.selected.combinedSlices ?? [];
     const rowCount = Math.max(1, slices.length);
     const dynamicH = Math.max(230, Math.min(410, 48 + rowCount * 36));
-    const rawW = slide.canvas.parentElement?.clientWidth || this.viewport.clientWidth || 560;
-    const compact = rawW < 360;
-    const pad: TaxChartPadding = compact
-      ? { top: 18, right: 54, bottom: 26, left: 84 }
-      : { top: 18, right: 64, bottom: 26, left: 108 };
+    const rawW = taxIsPrintMode() ? 680 : slide.canvas.parentElement?.clientWidth || this.viewport.clientWidth || 560;
+    const compact = rawW < 380;
+    const labelFontSize = compact ? 10 : 11;
+    const measureCtx = slide.canvas.getContext('2d');
+    let maxLeftW = compact ? 72 : 94;
+    let maxRightW = compact ? 44 : 54;
+    if (measureCtx && slices.length > 0) {
+      measureCtx.save();
+      measureCtx.font = taxFont(labelFontSize, 700);
+      for (const sl of slices) {
+        const rangeLbl = `${taxFormatCompactMoney(sl.min)}–${taxFormatCompactMoney(sl.max)}`;
+        const rateLbl = sl.combinedRate < 0.001 ? (compact ? '0% Free' : '0.0% Free') : taxFormatPercent(sl.combinedRate, 1);
+        maxLeftW = Math.max(maxLeftW, Math.ceil(measureCtx.measureText(rangeLbl).width));
+        maxRightW = Math.max(maxRightW, Math.ceil(measureCtx.measureText(rateLbl).width));
+      }
+      measureCtx.restore();
+    }
+    const pad: TaxChartPadding = {
+      top: 18,
+      right: Math.min(compact ? 64 : 74, maxRightW + 14),
+      bottom: 26,
+      left: Math.min(compact ? 106 : 124, maxLeftW + 14)
+    };
     const dims = this.getSlideDims(slide, pad, dynamicH, Math.max(360, dynamicH + 60));
     const ctx = taxInitHiDpiCanvas(slide.canvas, dims.width, dims.height);
     if (!ctx) return;
@@ -748,7 +772,11 @@ export class TaxChartsManager {
     ctx.clearRect(0, 0, dims.width, dims.height);
 
     if (!a || a.selected.taxableIncome <= 0 || slices.length === 0) {
-      taxDrawEmptyState(ctx, dims.width, dims.height, colors, 'Enter earned income above $0 to see your tax bracket ladder');
+      const msg =
+        a && a.selected.grossIncome > 0
+          ? '$0 taxable income after RRSP deduction — no federal or provincial tax payable'
+          : 'Enter earned income above $0 to see your tax bracket ladder';
+      taxDrawEmptyState(ctx, dims.width, dims.height, colors, msg);
       this.cachedBarRects.brackets = [];
       return;
     }
@@ -784,12 +812,12 @@ export class TaxChartsManager {
 
       // Left axis label: dollar range
       ctx.save();
-      ctx.font = taxFont(11, sl.isCurrent ? 700 : 500);
+      ctx.font = taxFont(labelFontSize, sl.isCurrent ? 700 : 500);
       ctx.fillStyle = sl.isCurrent ? colors.textColor : colors.mutedColor;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       const rangeLbl = `${taxFormatCompactMoney(sl.min)}–${taxFormatCompactMoney(sl.max)}`;
-      ctx.fillText(rangeLbl, dims.padding.left - 10, y + barH / 2);
+      ctx.fillText(rangeLbl, dims.padding.left - 8, y + barH / 2, dims.padding.left - 12);
       ctx.restore();
 
       // Track background
@@ -827,15 +855,12 @@ export class TaxChartsManager {
 
       // Right-hand combined rate badge
       ctx.save();
-      ctx.font = taxFont(11, 700);
+      ctx.font = taxFont(labelFontSize, 700);
       ctx.fillStyle = sl.combinedRate < 0.001 ? colors.keepColor : sl.isCurrent ? colors.govColor : colors.textColor;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      ctx.fillText(
-        sl.combinedRate < 0.001 ? '0.0% Free' : taxFormatPercent(sl.combinedRate, 1),
-        dims.width - 8,
-        y + barH / 2
-      );
+      const rateLbl = sl.combinedRate < 0.001 ? (compact ? '0% Free' : '0.0% Free') : taxFormatPercent(sl.combinedRate, 1);
+      ctx.fillText(rateLbl, dims.width - 6, y + barH / 2, dims.padding.right - 10);
       ctx.restore();
     });
 
@@ -877,7 +902,7 @@ export class TaxChartsManager {
     ctx.font = taxFont(11, 500);
     ctx.fillStyle = colors.mutedColor;
     ctx.textBaseline = 'top';
-    const xTicks = taxGetNiceTicks(maxVal, dims.plotWidth < 260 ? 3 : 5);
+    const xTicks = getOverviewAxisTicks(maxVal, dims.plotWidth < 260);
     for (const v of xTicks) {
       if (v > maxVal + 1) continue;
       const x = getX(v);
@@ -1041,7 +1066,7 @@ export class TaxChartsManager {
     ctx.font = taxFont(11, 500);
     ctx.fillStyle = colors.mutedColor;
     ctx.textBaseline = 'top';
-    for (const v of taxGetNiceTicks(maxInc, dims.plotWidth < 260 ? 3 : 5)) {
+    for (const v of getOverviewAxisTicks(maxInc, dims.plotWidth < 260)) {
       if (v > maxInc + 1) continue;
       const x = getX(v);
       ctx.textAlign = v === 0 ? 'left' : Math.abs(v - maxInc) < 1 ? 'right' : 'center';
@@ -1143,11 +1168,34 @@ export class TaxChartsManager {
 
   private drawTypesSlide(slide: TaxSlideDef) {
     const a = this.analysis;
-    const rawW = slide.canvas.parentElement?.clientWidth || this.viewport.clientWidth || 560;
-    const compact = rawW < 360;
-    const pad: TaxChartPadding = compact
-      ? { top: 20, right: 56, bottom: 26, left: 92 }
-      : { top: 20, right: 66, bottom: 26, left: 112 };
+    const rawW = taxIsPrintMode() ? 680 : slide.canvas.parentElement?.clientWidth || this.viewport.clientWidth || 560;
+    const compact = rawW < 380;
+    const items = this.cachedTypeBars;
+    const titleFontSize = compact ? 10.5 : 11.5;
+    const subFontSize = compact ? 9.5 : 10;
+    const rateFontSize = compact ? 10.5 : 11.5;
+    const measureCtx = slide.canvas.getContext('2d');
+    let maxLeftW = compact ? 76 : 98;
+    let maxRightW = compact ? 46 : 56;
+    if (measureCtx && items.length > 0) {
+      measureCtx.save();
+      for (const item of items) {
+        const displayLabel = compact && item.label === 'Salary / Interest' ? 'Salary' : item.label;
+        measureCtx.font = taxFont(titleFontSize, 600);
+        maxLeftW = Math.max(maxLeftW, Math.ceil(measureCtx.measureText(displayLabel).width));
+        measureCtx.font = taxFont(subFontSize, 500);
+        maxLeftW = Math.max(maxLeftW, Math.ceil(measureCtx.measureText(item.sublabel).width));
+        measureCtx.font = taxFont(rateFontSize, 700);
+        maxRightW = Math.max(maxRightW, Math.ceil(measureCtx.measureText(taxFormatPercent(item.rate)).width));
+      }
+      measureCtx.restore();
+    }
+    const pad: TaxChartPadding = {
+      top: 20,
+      right: Math.min(compact ? 64 : 74, maxRightW + 14),
+      bottom: 26,
+      left: Math.min(compact ? 102 : 122, maxLeftW + 14)
+    };
     const dims = this.getSlideDims(slide, pad, 240, 360);
     const ctx = taxInitHiDpiCanvas(slide.canvas, dims.width, dims.height);
     if (!ctx) return;
@@ -1155,13 +1203,12 @@ export class TaxChartsManager {
     const colors = taxGetThemeColors();
     ctx.clearRect(0, 0, dims.width, dims.height);
 
-    if (!a || a.selected.taxableIncome <= 0) {
+    if (!a || a.selected.grossIncome <= 0) {
       taxDrawEmptyState(ctx, dims.width, dims.height, colors, 'Enter income above $0 to compare tax by income type');
       this.cachedBarRects.types = [];
       return;
     }
 
-    const items = this.cachedTypeBars;
     const rowGap = 14;
     const barH = Math.max(24, Math.min(36, (dims.plotHeight - rowGap * (items.length - 1)) / items.length));
     const totalUsedH = items.length * barH + (items.length - 1) * rowGap;
@@ -1184,15 +1231,16 @@ export class TaxChartsManager {
       }
 
       // Left label + sublabel
+      const displayLabel = compact && item.label === 'Salary / Interest' ? 'Salary' : item.label;
       ctx.save();
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      ctx.font = taxFont(11.5, 600);
+      ctx.font = taxFont(titleFontSize, 600);
       ctx.fillStyle = colors.textColor;
-      ctx.fillText(item.label, dims.padding.left - 10, y + barH * 0.36);
-      ctx.font = taxFont(10, 500);
+      ctx.fillText(displayLabel, dims.padding.left - 8, y + barH * 0.36, dims.padding.left - 12);
+      ctx.font = taxFont(subFontSize, 500);
       ctx.fillStyle = colors.mutedColor;
-      ctx.fillText(item.sublabel, dims.padding.left - 10, y + barH * 0.74);
+      ctx.fillText(item.sublabel, dims.padding.left - 8, y + barH * 0.74, dims.padding.left - 12);
       ctx.restore();
 
       // Bar representing $10,000 split into Keep vs Tax (clamped 0..100% visually, exact rate shown)
@@ -1232,11 +1280,11 @@ export class TaxChartsManager {
 
       // Right marginal rate label
       ctx.save();
-      ctx.font = taxFont(11.5, 700);
+      ctx.font = taxFont(rateFontSize, 700);
       ctx.fillStyle = item.rate <= 0 ? colors.keepColor : colors.textColor;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      ctx.fillText(taxFormatPercent(item.rate), dims.width - 8, y + barH / 2);
+      ctx.fillText(taxFormatPercent(item.rate), dims.width - 6, y + barH / 2, dims.padding.right - 10);
       ctx.restore();
     });
 
@@ -1544,6 +1592,7 @@ export class TaxChartsManager {
     left = Math.max(10, Math.min(cardRect.width - tw - 10, left));
     let top = clientY - cardRect.top - th - 12;
     if (top < 10) top = clientY - cardRect.top + 16;
+    top = Math.max(8, Math.min(cardRect.height - th - 8, top));
     this.tooltipEl.style.left = `${Math.round(left)}px`;
     this.tooltipEl.style.top = `${Math.round(top)}px`;
   }
@@ -1698,14 +1747,15 @@ export class TaxChartsManager {
         if (idx === null) return;
         const isClickableSlide = slide.id === 'curve' || slide.id === 'rates' || slide.id === 'provinces';
         if (this.lastPointerType === 'touch') {
-          const tol = slide.id === 'provinces' ? 0 : 2;
           const alreadyArmed =
             isClickableSlide &&
             this.touchArmed !== null &&
             this.touchArmed.slideId === slide.id &&
-            Math.abs(this.touchArmed.idx - idx) <= tol;
+            (slide.id === 'provinces'
+              ? this.touchArmed.idx === idx
+              : Math.abs(this.touchArmed.x - e.clientX) <= 22);
           if (!alreadyArmed) {
-            this.touchArmed = isClickableSlide ? { slideId: slide.id, idx } : null;
+            this.touchArmed = isClickableSlide ? { slideId: slide.id, idx, x: e.clientX } : null;
             this.hoverMap[slide.id] = idx;
             this.drawSlide(slide);
             const html = this.buildTooltipHtml(slide, idx);

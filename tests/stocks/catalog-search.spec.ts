@@ -117,4 +117,31 @@ describe('North American (US S&P 500 + Canadian TSX) Catalog & Pre-Fill Search',
     expect(nvdaCount).toBe(1);
     expect(merged.some((m) => m.symbol === 'NVTS')).toBe(true);
   });
+
+  it('promotes exact remote ticker matches ahead of weak local matches and maps regional exchanges cleanly', () => {
+    const localWeak = searchLocalCatalog('CASH', new Set());
+    const remoteExact = [
+      {
+        symbol: 'CASH.TO',
+        name: 'Global X High Interest Savings ETF',
+        sector: 'ETF',
+        industry: 'Cash Management ETF',
+        country: 'CA',
+        exchange: 'TSX',
+        currency: 'CAD',
+        isSp500: false,
+        isTsx: true,
+        source: 'yahoo' as const,
+        inPortfolio: false
+      }
+    ];
+    const merged = mergeSearchSuggestions(localWeak, remoteExact, 8, 'CASH.TO');
+    expect(merged[0]!.symbol).toBe('CASH.TO');
+
+    // Expanded regional TradingView mappings
+    expect(toTradingViewName('NPN.JO').market).toBe('rsa');
+    expect(toTradingViewName('TEVA.TA').market).toBe('israel');
+    expect(toTradingViewName('PETR4.SA').market).toBe('brazil');
+    expect(toTradingViewName('ABC.CN')).toMatchObject({ market: 'canada', tvName: 'ABC' });
+  });
 });

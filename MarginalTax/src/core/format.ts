@@ -195,13 +195,13 @@ export const taxBuildCsvFilename = (a: TaxAnalysis): string => {
 
 export const taxBuildComparisonCsv = (a: TaxAnalysis): string => {
   const optTags: string[] = [];
-  if (a.inputs.includeOhp) optTags.push('Incl. ON Health Premium');
+  if (a.inputs.province === 'ON' && a.inputs.includeOhp) optTags.push('Incl. ON Health Premium');
   if (a.inputs.includeEmploymentAmount) optTags.push('Incl. Canada Employment Amount');
   const scopeNote = `${optTags.length > 0 ? ` · ${optTags.join(', ')}` : ''} · Income tax only (excl. CPP/QPP & EI)`;
-  const titleLine = `Canada ${a.inputs.year} Personal Tax Comparison — Gross Income: ${taxFormatMoney(a.inputs.income)}${a.inputs.rrspContribution > 0 ? ` (RRSP Deduction: ${taxFormatMoney(a.inputs.rrspContribution)})` : ''}${scopeNote}`;
+  const titleLine = `Canada ${a.inputs.year} Personal Tax Comparison — Gross Income: ${taxFormatMoney(a.inputs.income)}${a.selected.rrspDeduction > 0 ? ` (RRSP Deduction: ${taxFormatMoney(a.selected.rrspDeduction)})` : ''}${scopeNote}`;
   const lines = [
     `"${titleLine.replace(/"/g, '""')}"`,
-    'Province,Code,Taxable Income,Federal Tax,Provincial/Territorial Tax,Total Tax Payable,After-Tax Income,Average Tax Rate,Marginal Tax Rate,Marginal Capital Gains,Marginal Eligible Dividends,Marginal Ineligible Dividends'
+    'Province,Code,Gross Income,RRSP Deduction,Taxable Income,Federal Tax,Provincial/Territorial Tax,Total Tax Payable,After-Tax Income,Average Tax Rate,Marginal Tax Rate,Marginal Capital Gains,Marginal Eligible Dividends,Marginal Ineligible Dividends'
   ];
 
   for (const r of a.allProvinces) {
@@ -209,6 +209,8 @@ export const taxBuildComparisonCsv = (a: TaxAnalysis): string => {
       [
         `"${r.provinceName}"`,
         r.province,
+        r.grossIncome.toFixed(2),
+        r.rrspDeduction.toFixed(2),
         r.taxableIncome.toFixed(2),
         r.federalTax.toFixed(2),
         r.provincialTax.toFixed(2),

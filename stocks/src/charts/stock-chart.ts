@@ -100,6 +100,12 @@ export class StockChartInstance {
   private touchStartX = 0;
   private touchStartY = 0;
   private touchScrubActive = false;
+  private touchMovedVertically = false;
+  private pointerDownActive = false;
+
+  public isScrubbing(): boolean {
+    return this.touchScrubActive || this.pointerDownActive;
+  }
 
   public destroy(): void {
     if (this.resizeObserver) {
@@ -109,8 +115,9 @@ export class StockChartInstance {
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
-    this.canvas.removeEventListener('pointercancel', this.onPointerLeave);
+    this.canvas.removeEventListener('pointercancel', this.onPointerCancel);
     this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
+    this.canvas.removeEventListener('touchmove', this.onTouchMoveGuard);
     document.removeEventListener('pointerdown', this.onOutsidePointerDown);
   }
 
@@ -118,8 +125,9 @@ export class StockChartInstance {
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
     this.canvas.addEventListener('pointermove', this.onPointerMove);
     this.canvas.addEventListener('pointerup', this.onPointerUp);
-    this.canvas.addEventListener('pointercancel', this.onPointerLeave);
+    this.canvas.addEventListener('pointercancel', this.onPointerCancel);
     this.canvas.addEventListener('pointerleave', this.onPointerLeave);
+    this.canvas.addEventListener('touchmove', this.onTouchMoveGuard, { passive: false });
     document.addEventListener('pointerdown', this.onOutsidePointerDown);
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.render());
@@ -127,32 +135,54 @@ export class StockChartInstance {
     }
   }
 
+  private onTouchMoveGuard = (ev: TouchEvent): void => {
+    if (this.touchScrubActive && ev.cancelable) {
+      ev.preventDefault();
+    }
+  };
+
   private onOutsidePointerDown = (ev: PointerEvent): void => {
     if (this.hoverIndex !== null && ev.target instanceof Node && !this.canvas.contains(ev.target)) {
-      this.onPointerLeave();
+      this.clearHover();
     }
   };
 
   private onPointerDown = (ev: PointerEvent): void => {
     this.touchStartX = ev.clientX;
     this.touchStartY = ev.clientY;
-    this.touchScrubActive = ev.pointerType !== 'touch';
+    this.touchMovedVertically = false;
+    this.pointerDownActive = true;
     if (ev.pointerType !== 'touch') {
+      this.touchScrubActive = true;
       try {
         this.canvas.setPointerCapture(ev.pointerId);
       } catch {
         // ignore unsupported pointer capture
       }
+      this.updateHoverFromClientX(ev.clientX);
+    } else {
+      // Wait for horizontal scrub or tap-without-scroll on pointerup so vertical page scroll never flashes the crosshair
+      this.touchScrubActive = false;
     }
-    this.onPointerMove(ev);
   };
 
   private onPointerUp = (ev: PointerEvent): void => {
+    this.pointerDownActive = false;
     if (ev.pointerType === 'touch') {
+      if (!this.touchScrubActive && !this.touchMovedVertically) {
+        this.updateHoverFromClientX(ev.clientX);
+      }
       this.touchScrubActive = false;
       return;
     }
-    this.onPointerLeave();
+    this.touchScrubActive = false;
+    this.clearHover();
+  };
+
+  private onPointerCancel = (): void => {
+    this.pointerDownActive = false;
+    this.touchScrubActive = false;
+    this.touchMovedVertically = false;
   };
 
   private getPlotGeometry() {
@@ -173,24 +203,11 @@ export class StockChartInstance {
     return { padLeft, padRight, padTop, padBottom, plotW, priceTop, priceBottom, priceH, volTop, volBottom, volH };
   }
 
-  private onPointerMove = (ev: PointerEvent): void => {
-    if (ev.pointerType === 'touch' && !this.touchScrubActive) {
-      const dx = Math.abs(ev.clientX - this.touchStartX);
-      const dy = Math.abs(ev.clientY - this.touchStartY);
-      if (dy > dx && dy > 6) return;
-      if (dx > 6) {
-        this.touchScrubActive = true;
-        try {
-          this.canvas.setPointerCapture(ev.pointerId);
-        } catch {
-          // ignore
-        }
-      }
-    }
+  private updateHoverFromClientX(clientX: number): void {
     const pts = this.options.series.points;
     if (pts.length < 2) return;
     const rect = this.canvas.getBoundingClientRect();
-    const x = ev.clientX - rect.left;
+    const x = clientX - rect.left;
     const { padLeft, plotW } = this.getPlotGeometry();
     const rel = Math.max(0, Math.min(1, (x - padLeft) / plotW));
     const idx = Math.round(rel * (pts.length - 1));
@@ -213,14 +230,46 @@ export class StockChartInstance {
         });
       }
     }
+  }
+
+  private onPointerMove = (ev: PointerEvent): void => {
+    if (ev.pointerType === 'touch') {
+      if (!this.touchScrubActive) {
+        const dx = Math.abs(ev.clientX - this.touchStartX);
+        const dy = Math.abs(ev.clientY - this.touchStartY);
+        if (dy > dx && dy > 6) {
+          this.touchMovedVertically = true;
+          return;
+        }
+        if (dx > 6) {
+          this.touchScrubActive = true;
+          try {
+            this.canvas.setPointerCapture(ev.pointerId);
+          } catch {
+            // ignore
+          }
+        } else {
+          return;
+        }
+      }
+    }
+    this.updateHoverFromClientX(ev.clientX);
   };
 
-  private onPointerLeave = (): void => {
+  private clearHover(): void {
     if (this.hoverIndex !== null) {
       this.hoverIndex = null;
       this.render();
       this.options.onHover?.(null);
     }
+  }
+
+  private onPointerLeave = (ev?: PointerEvent): void => {
+    // Touch devices emit pointerleave immediately after pointerup; keep touch readout pinned until outside tap
+    if (ev?.pointerType === 'touch') return;
+    this.pointerDownActive = false;
+    this.touchScrubActive = false;
+    this.clearHover();
   };
 
   private render(): void {
@@ -281,7 +330,7 @@ export class StockChartInstance {
     }
 
     const span = Math.max(maxP - minP, maxP * 0.006, 0.01);
-    const domainMin = minP - span * 0.08;
+    const domainMin = Math.max(0, minP - span * 0.08);
     const domainMax = maxP + span * 0.08;
 
     const xAt = (i: number) => g.padLeft + (i / (pts.length - 1)) * g.plotW;
@@ -308,7 +357,7 @@ export class StockChartInstance {
       // Avoid crowding the top volume axis label
       if (y > g.volTop - 10) continue;
       const label = t >= 1000 ? t.toFixed(0) : t >= 10 ? t.toFixed(2) : t.toFixed(3);
-      ctx.fillText(label, w - 6, y);
+      ctx.fillText(label, w - 6, y, Math.max(24, g.padRight - 8));
     }
 
     // Subtle divider between price plot and volume plot

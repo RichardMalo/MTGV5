@@ -27,6 +27,7 @@ import type {
   StockDetail,
   StockQuote
 } from './types.js';
+import { currencySymbolPrefix, isSubUnitCurrency, majorCurrencyCode } from './format.js';
 
 /** Benjamin Graham formula constants */
 export const STK_GRAHAM_BASE_PE = 8.5;
@@ -179,23 +180,9 @@ function resolveGrahamEps(input: GrahamInput): ResolvedEps {
       : null;
 
   const impliedEps = price > 0 && trailingPE !== null ? price / trailingPE : null;
-  const listingCur =
-    input.currency === 'GBp' || input.currency === 'GBX'
-      ? 'GBP'
-      : input.currency === 'ZAc'
-        ? 'ZAR'
-        : input.currency === 'ILA'
-          ? 'ILS'
-          : (input.currency || quote?.currency || detail?.currency || '').toUpperCase();
+  const listingCur = majorCurrencyCode(input.currency || quote?.currency || detail?.currency || '');
   const rawFinCur = (detail?.financialCurrency || quote?.financialCurrency || '').trim();
-  const finCur =
-    rawFinCur === 'GBp' || rawFinCur === 'GBX'
-      ? 'GBP'
-      : rawFinCur === 'ZAc'
-        ? 'ZAR'
-        : rawFinCur === 'ILA'
-          ? 'ILS'
-          : rawFinCur.toUpperCase();
+  const finCur = rawFinCur ? majorCurrencyCode(rawFinCur) : '';
   const hasExplicitCurrencyMismatch = Boolean(finCur && listingCur && finCur !== listingCur);
 
   if (explicitEps !== null) {
@@ -283,23 +270,23 @@ export function resolveGrahamGrowthRate(input: GrahamInput): ResolvedGrowth {
     return clampAutoGrowth(detail.epsGrowthNextYear, 'forward-eps', 'Forward EPS Est.');
   }
 
-  // Detect foreign reporting currency mismatch where Yahoo v7 returns `epsCurrentYear` in financialCurrency
-  // (e.g. DKK for NVO, USD for SHEL.L/AZN.L) while `epsForward` / `trailingPE` / `forwardPE` are in listing currency.
-  const normCur = (raw: string | null | undefined): string => {
-    const s = (raw || '').trim();
-    if (s === 'GBp' || s === 'GBX') return 'GBP';
-    if (s === 'ZAc') return 'ZAR';
-    if (s === 'ILA') return 'ILS';
-    return s.toUpperCase();
-  };
-  const listingCur = normCur(input.currency || quote?.currency || detail?.currency);
-  const finCur = normCur(detail?.financialCurrency || quote?.financialCurrency);
+  // Detect foreign reporting currency mismatch where Yahoo v7 returns `epsCurrentYear` / `epsTTM` in financialCurrency
+  // (e.g. DKK for NVO, EUR for ASML/SAP, USD for SHEL.L/AZN.L) while `epsForward` / `trailingPE` / `forwardPE` are in listing currency.
+  const listingCur = majorCurrencyCode(input.currency || quote?.currency || detail?.currency || '');
+  const rawFinCur = (detail?.financialCurrency || quote?.financialCurrency || '').trim();
+  const finCur = rawFinCur ? majorCurrencyCode(rawFinCur) : '';
   const hasForeignFinCur = Boolean(finCur && listingCur && finCur !== listingCur);
 
   const tPe = detail?.trailingPE ?? quote?.trailingPE ?? null;
   const fPe = detail?.forwardPE ?? quote?.forwardPE ?? null;
   const peImpliedPct = tPe !== null && fPe !== null && tPe > 0 && fPe > 0 ? (tPe / fPe - 1) * 100 : null;
   const epsTtm = detail?.epsTTM ?? quote?.epsTTM ?? null;
+
+  // When financialCurrency differs from listing currency, prefer currency-invariant trailingPE / forwardPE growth
+  // over mixed-currency EPS differences (even for EUR/GBP/CAD within 0.6–1.4× FX).
+  if (hasForeignFinCur && peImpliedPct !== null) {
+    return clampAutoGrowth(peImpliedPct, 'forward-eps', 'Forward P/E Est.');
+  }
 
   // 2a-ii. Analyst Next-FY Forward EPS Growth (keep both EPS inputs from Yahoo v7 quote source, guarded for foreign FX)
   const quoteEpsFwd = quote?.epsForward ?? null;
@@ -314,6 +301,10 @@ export function resolveGrahamGrowthRate(input: GrahamInput): ResolvedGrowth {
       return true;
     }
     if (peImpliedPct !== null && peImpliedPct >= 0 && curImpliedPct < -5) {
+      return true;
+    }
+    // Without currency-invariant P/E confirmation, guard against moderate FX distortion when currencies differ
+    if (epsTtm !== null && epsTtm > 0 && (pairedEpsFwd / epsCurYr > 1.8 || pairedEpsFwd / epsCurYr < 0.5)) {
       return true;
     }
     return false;
@@ -336,8 +327,15 @@ export function resolveGrahamGrowthRate(input: GrahamInput): ResolvedGrowth {
     return clampAutoGrowth(peImpliedPct, 'forward-eps', 'Forward P/E Est.');
   }
 
-  // 2c. Direct Forward EPS vs TTM EPS (only when a true next-FY epsForward is explicitly provided)
-  if (epsFwd !== null && epsTtm !== null && Number.isFinite(epsFwd) && Number.isFinite(epsTtm) && epsTtm > 0) {
+  // 2c. Direct Forward EPS vs TTM EPS (only when a true next-FY epsForward is explicitly provided and same currency)
+  if (
+    !hasForeignFinCur &&
+    epsFwd !== null &&
+    epsTtm !== null &&
+    Number.isFinite(epsFwd) &&
+    Number.isFinite(epsTtm) &&
+    epsTtm > 0
+  ) {
     const ttmFwdPct = ((epsFwd - epsTtm) / epsTtm) * 100;
     return clampAutoGrowth(ttmFwdPct, 'forward-eps', 'Forward EPS Est.');
   }
@@ -539,40 +537,12 @@ export function evaluateGrahamValuation(input: GrahamInput): GrahamValuation {
         ...neutralColors
       };
 
-  const isSubUnitCur =
-    input.currency === 'GBp' || input.currency === 'GBX' || input.currency === 'ZAc' || input.currency === 'ILA';
+  const isSubUnitCur = isSubUnitCurrency(input.currency);
   const subUnitScale = isSubUnitCur ? 0.01 : 1;
   const displayIntrinsic = intrinsicValue * subUnitScale;
   const displayEps = eps * subUnitScale;
   const badgeLabel = upsidePct !== null ? formatCompactSignedPct(upsidePct) : '—';
-  const curCode =
-    input.currency === 'GBp' || input.currency === 'GBX'
-      ? 'GBP'
-      : input.currency === 'ZAc'
-        ? 'ZAR'
-        : input.currency === 'ILA'
-          ? 'ILS'
-          : (input.currency || 'USD').toUpperCase();
-  const curPrefix =
-    curCode === 'GBP'
-      ? '£'
-      : curCode === 'EUR'
-      ? '€'
-      : curCode === 'JPY' || curCode === 'CNY'
-      ? '¥'
-      : curCode === 'CHF'
-      ? 'CHF '
-      : curCode === 'HKD'
-      ? 'HK$'
-      : curCode === 'CAD'
-      ? 'CA$'
-      : curCode === 'AUD'
-      ? 'A$'
-      : curCode === 'ZAR'
-      ? 'R'
-      : curCode === 'ILS'
-      ? '₪'
-      : '$';
+  const curPrefix = currencySymbolPrefix(input.currency);
   const cappedNote =
     growth.growthWasCapped && growth.rawGrowthRate !== null
       ? ` (${growth.rawGrowthRate < growth.growthRate ? 'floored' : 'capped'} from ${growth.rawGrowthRate < 0 ? '−' : ''}${Math.abs(growth.rawGrowthRate).toFixed(1)}%)`

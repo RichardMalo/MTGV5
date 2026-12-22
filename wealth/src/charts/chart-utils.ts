@@ -110,6 +110,9 @@ export const wlthSetPrintLightMode = (active: boolean) => {
   wlthForcePrintLightMode = active;
 };
 
+export const wlthIsPrintMode = (): boolean =>
+  wlthForcePrintLightMode || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('print')?.matches));
+
 const WLTH_THEME_PALETTES: Record<WlthThemeLevel, WlthChartThemeColors> = {
   // Scale 1 · Alabaster (Original Crisp Porcelain Light)
   1: {
@@ -458,22 +461,40 @@ export const drawHorizonAxis = (
   const maxLabels = Math.max(3, Math.floor(dims.plotWidth / (dims.width < 460 ? 54 : 68)));
   const rawStep = maxYears / maxLabels;
   const step =
-    rawStep <= 1 ? 1 : rawStep <= 2 ? 2 : rawStep <= 5 ? 5 : rawStep <= 10 ? 10 : rawStep <= 15 ? 15 : 20;
+    maxYears < 2
+      ? maxYears / Math.min(4, Math.max(2, maxLabels))
+      : rawStep <= 1
+        ? 1
+        : rawStep <= 2
+          ? 2
+          : rawStep <= 5
+            ? 5
+            : rawStep <= 10
+              ? 10
+              : rawStep <= 15
+                ? 15
+                : 20;
 
   ctx.save();
   ctx.fillStyle = colors.mutedColor;
   ctx.font = wlthFont(11, 500);
   ctx.textAlign = 'center';
 
-  const startYear = a.plan.startDate.getFullYear();
+  const startDate = a.plan.startDate;
+  const startYear = startDate.getFullYear();
   const isAge = a.inputs.mode === 'age';
   const baseAge = a.inputs.startAge;
+  const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   const formatTick = (t: number): string => {
     if (isAge) {
       const ageVal = Math.round((baseAge + t) * 10) / 10;
       const ageStr = ageVal % 1 === 0 ? ageVal.toFixed(0) : ageVal.toFixed(1);
       return t === 0 || dims.width >= 480 ? `Age ${ageStr}` : ageStr;
+    }
+    if (maxYears < 2) {
+      const d = new Date(startDate.getFullYear(), startDate.getMonth() + Math.round(t * 12), 1);
+      return `${shortMonths[d.getMonth()]} '${String(d.getFullYear()).slice(-2)}`;
     }
     const calYr = Math.round(startYear + t);
     return dims.width < 420 && t > 0 ? `'${String(calYr).slice(-2)}` : String(calYr);

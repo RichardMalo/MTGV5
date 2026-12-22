@@ -270,7 +270,7 @@ export const wlthBuildCsvFilename = (a: WealthAnalysis, view: 'yearly' | 'period
 export const wlthBuildScheduleCsv = (a: WealthAnalysis, view: 'yearly' | 'period' = 'yearly'): string => {
   if (view === 'period') {
     const lines = [
-      'Period #,Year,Date,Age,Contribution,Growth,Balance (Nominal),Balance (Todays Dollars),Cumulative Invested,Cumulative Growth'
+      'Period #,Year,Date,Age,Contribution,Growth,Fee Drag,Balance (Nominal),Balance (Todays Dollars),Cumulative Invested,Cumulative Growth'
     ];
     for (const r of a.plan.rows) {
       lines.push(
@@ -281,6 +281,7 @@ export const wlthBuildScheduleCsv = (a: WealthAnalysis, view: 'yearly' | 'period
           r.age.toFixed(1),
           r.contribution.toFixed(2),
           r.growth.toFixed(2),
+          r.feeDrag.toFixed(2),
           r.balance.toFixed(2),
           r.realBalance.toFixed(2),
           r.cumulativeContributed.toFixed(2),
@@ -363,7 +364,9 @@ export const wlthBuildExecutiveSummary = (a: WealthAnalysis, pinned?: WealthAnal
     `Today's Purchasing Power: ${money(a.plan.realEndingBalance)} (after ${inp.inflationRate}%/yr inflation)`
   );
   lines.push(
-    `Composition: ${money(a.plan.totalInvested)} invested ${wlthFormatSignedMoney(a.plan.totalGrowth, cur)} compound growth (${Math.max(0, a.plan.growthSharePct).toFixed(1)}%)`
+    a.plan.totalGrowth < 0
+      ? `Composition: ${money(a.plan.totalInvested)} invested ${wlthFormatSignedMoney(a.plan.totalGrowth, cur)} net market loss`
+      : `Composition: ${money(a.plan.totalInvested)} invested ${wlthFormatSignedMoney(a.plan.totalGrowth, cur)} compound growth (${Math.max(0, a.plan.growthSharePct).toFixed(1)}%)`
   );
   lines.push(
     `Sustainable Income (${inp.safeWithdrawalRate}% SWR): ${money(a.plan.monthlySafeWithdrawal)}/mo nominal (${money(a.plan.realMonthlySafeWithdrawal)}/mo in today's dollars)`

@@ -204,15 +204,16 @@ export const wlthWaitingChart: WlthInsightChart = {
       ctx.roundRect(x, yBal, g.barW, Math.max(2, floor - yBal), lost > 0 ? 0 : [5, 5, 0, 0]);
       ctx.fill();
 
-      // Top callout label
+      // Top callout label (scaled & width-clamped so narrow 320px–375px viewports never collide)
       ctx.textAlign = 'center';
-      ctx.font = wlthFont(11, 600);
+      ctx.font = wlthFont(dims.width < 400 ? 9.5 : 11, 600);
+      const maxCalloutW = Math.max(24, g.slotW - 4);
       if (i === 0) {
         ctx.fillStyle = colors.growthColor;
-        ctx.fillText(wlthCompact(a, bal), cx, yNow - 7);
+        ctx.fillText(wlthCompact(a, bal), cx, yNow - 7, maxCalloutW);
       } else if (lost > 0) {
         ctx.fillStyle = colors.lossColor;
-        ctx.fillText(`−${wlthCompact(a, lost)}`, cx, yNow - 7);
+        ctx.fillText(`−${wlthCompact(a, lost)}`, cx, yNow - 7, maxCalloutW);
       }
 
       // X-axis label
@@ -488,7 +489,7 @@ export const wlthTippingChart: WlthInsightChart = {
     const real = a.inputs.showRealDollars;
     const gOf = (y: (typeof years)[number]) => (real ? y.realGrowth : y.growth);
     const cOf = (y: (typeof years)[number]) => (real ? y.realContributed : y.contributed);
-    const maxYears = Math.max(a.plan.horizonYears, 1);
+    const maxYears = Math.max(a.plan.horizonYears, 0.08);
     const maxPos = Math.max(1, ...years.map((y) => Math.max(gOf(y), cOf(y), 0)));
     const minNeg = Math.min(0, ...years.map((y) => Math.min(gOf(y), 0)));
     const hasNeg = minNeg < -0.5;
@@ -602,7 +603,7 @@ export const wlthTippingChart: WlthInsightChart = {
     const r = wlthRelX(x, dims);
     if (r === null) return null;
     const ratio = r / dims.plotWidth;
-    const targetElapsed = ratio * Math.max(a.plan.horizonYears, 1);
+    const targetElapsed = ratio * Math.max(a.plan.horizonYears, 0.08);
     let best = 0;
     let bestDist = Infinity;
     for (let i = 0; i < years.length; i++) {
@@ -644,8 +645,13 @@ export const wlthTippingChart: WlthInsightChart = {
 
   caption(a, d) {
     const cross = d.tipping.crossoverYear;
-    const lastYr = d.tipping.years[d.tipping.years.length - 1];
-    if (!lastYr) return '';
+    const years = d.tipping.years;
+    if (years.length === 0) return '';
+    // Avoid quoting a tiny fractional trailing stub (< 0.5 yr) as a full year when prior full years exist
+    const rawLast = years[years.length - 1]!;
+    const prevYr = years.length >= 2 ? years[years.length - 2]! : null;
+    const isTinyStub = prevYr !== null && rawLast.elapsedYears - prevYr.elapsedYears < 0.5;
+    const lastYr = isTinyStub ? prevYr : rawLast;
     const cur = a.inputs.currency;
     const real = a.inputs.showRealDollars;
     const lastG = real ? lastYr.realGrowth : lastYr.growth;
@@ -729,13 +735,14 @@ export const wlthContributionChart: WlthInsightChart = {
     // Bottom X-axis labels
     const freq = WLTH_FREQUENCIES[a.inputs.frequency];
     ctx.save();
-    ctx.font = wlthFont(10.5, 500);
+    ctx.font = wlthFont(dims.plotWidth < 220 ? 9.5 : 10.5, 500);
     ctx.fillStyle = colors.mutedColor;
     ctx.textAlign = 'center';
-    const xTicks = wlthGetNiceTicks(maxAmt, dims.width < 460 ? 4 : 6);
+    const xTicks = wlthGetNiceTicks(maxAmt, dims.plotWidth < 220 ? 3 : dims.width < 460 ? 4 : 6);
+    const maxTickW = Math.max(32, dims.plotWidth / Math.max(2, xTicks.length));
     xTicks.forEach((v) => {
       if (v > maxAmt * 1.001) return;
-      ctx.fillText(`${wlthCompact(a, v)}${freq.shortLabel}`, getX(v), dims.padding.top + dims.plotHeight + 22);
+      ctx.fillText(`${wlthCompact(a, v)}${freq.shortLabel}`, getX(v), dims.padding.top + dims.plotHeight + 22, maxTickW);
     });
     ctx.restore();
 
@@ -845,7 +852,7 @@ export const wlthContributionChart: WlthInsightChart = {
       <div class="tip-header">${fmtM(a, p.amount)} ${freq.noun} <span class="tip-sub">(${fmtM(a, p.annualAmount)}/yr)</span></div>
       <div class="tip-row good"><span>Ending portfolio${real ? " (today's $)" : ''}:</span> <strong>${fmtM(a, bal)}</strong></div>
       <div class="tip-row plan"><span>${a.inputs.safeWithdrawalRate}% monthly income:</span> <strong>${fmtM(a, inc)}/mo</strong></div>
-      <div class="tip-row muted"><span>Total deposited:</span> <strong>${fmtM(a, p.totalInvested)}</strong></div>
+      <div class="tip-row muted"><span>Total deposited${real ? " (today's $)" : ''}:</span> <strong>${fmtM(a, real ? p.realTotalInvested : p.totalInvested)}</strong></div>
       ${
         !p.isCurrent && Math.abs(diff) >= 10
           ? `<div class="tip-divider"></div><div class="tip-row ${diff > 0 ? 'good' : 'interest'}"><span>vs. Current plan:</span> <strong>${formatSignedCompactMoney(

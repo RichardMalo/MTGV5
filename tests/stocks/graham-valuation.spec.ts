@@ -351,4 +351,66 @@ describe("Benjamin Graham's Revised Valuation Formula (V = EPS × (8.5 + 2g) × 
     expect(aznLse.growthRate).toBe(20);
     expect(aznLse.intrinsicValue!).toBeGreaterThan(180);
   });
+
+  it('prefers currency-invariant P/E implied growth under foreign financialCurrency, guards step 2c epsTTM mismatch, and scales ZAC/ILa sub-units', () => {
+    // 1. Both epsCurrentYear & epsForward present under foreign financialCurrency, but P/E ratio is currency-invariant
+    const foreignMixed = evaluateGrahamValuation({
+      price: 100,
+      currency: 'GBP',
+      sector: 'Health Care',
+      quote: makeBaseQuote({
+        currency: 'GBP',
+        financialCurrency: 'USD',
+        price: 100,
+        trailingPE: 20, // implied GBP EPS = 5.0
+        forwardPE: 17.857, // implied growth = +12.0%
+        epsTTM: 5.0,
+        epsCurrentYear: 6.5, // USD
+        epsForward: 6.6 // distorted YoY (+1.5%) vs true +12%
+      }),
+      aaaBondYield: 4.4
+    });
+    expect(foreignMixed.growthSource).toBe('forward-eps');
+    expect(foreignMixed.growthRate).toBeCloseTo(12.0, 1);
+
+    // 2. Step 2c guard: when forwardPE & epsCurrentYear are absent, do NOT divide foreign epsForward by listing-normalized epsTTM
+    const foreignStep2c = evaluateGrahamValuation({
+      price: 100,
+      currency: 'USD',
+      assetType: 'ADR',
+      sector: 'Utilities',
+      quote: makeBaseQuote({
+        currency: 'USD',
+        financialCurrency: 'JPY',
+        price: 100,
+        trailingPE: 20, // implied USD EPS = 5.0
+        forwardPE: null,
+        epsTTM: 750, // JPY
+        epsCurrentYear: null,
+        epsForward: 800 // JPY — must NOT compare 800 vs USD 5.0 (+15,900%!)
+      }),
+      aaaBondYield: 4.4
+    });
+    expect(foreignStep2c.growthSource).toBe('sector-baseline');
+    expect(foreignStep2c.growthRate).toBe(getSectorGrowthBaseline('Utilities'));
+
+    // 3. ZAC uppercase sub-unit currency normalizes price (10000 ZAC = 100 ZAR) cleanly
+    const jseStock = evaluateGrahamValuation({
+      price: 10_000,
+      currency: 'ZAC',
+      sector: 'Materials',
+      quote: makeBaseQuote({
+        currency: 'ZAC',
+        price: 10_000,
+        epsTTM: 10, // major ZAR
+        trailingPE: 10
+      }),
+      customGrowthRate: 10,
+      aaaBondYield: 4.4
+    });
+    expect(jseStock.intrinsicValue).toBeCloseTo(28_500, 2);
+    expect(jseStock.upsidePct).toBeCloseTo(185, 1);
+    expect(jseStock.tooltip).toContain('R285.00 = R10.00');
+    expect(jseStock.tier).toBe('undervalued');
+  });
 });

@@ -12,6 +12,7 @@ import {
   computeOntarioHealthPremium,
   computeOverviewMaxIncome,
   taxParseUrlInputs,
+  taxSanitizeInputs,
   taxSerializeUrlInputs
 } from '../../MarginalTax/src/core/tax-engine.js';
 import {
@@ -303,5 +304,35 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
     // 6. fr-CA decimal comma parses without breaking English Backspace
     expect(taxParseCurrencyInput('75 000,50 $')).toBe(75_000.5);
     expect(taxParseCurrencyInput('75,00')).toBe(7_500);
+  });
+
+  it('preserves RRSP input on transient $0 income, scopes OHP to Ontario across allProvinces/CSV, branches ON surtax tiers, and adds RRSP columns to CSV', () => {
+    // 1. taxSanitizeInputs preserves rrspContribution when income is transiently 0, while engine caps deduction at grossIncome
+    const sanitized = taxSanitizeInputs({ province: 'ON', year: 2026, income: 0, rrspContribution: 12_000 });
+    expect(sanitized.rrspContribution).toBe(12_000);
+    const excessAnalysis = analyzeTax({ province: 'ON', year: 2026, income: 8_000, rrspContribution: 12_000 });
+    expect(excessAnalysis.selected.rrspDeduction).toBe(8_000);
+    expect(excessAnalysis.selected.taxableIncome).toBe(0);
+    expect(excessAnalysis.notes.some((n) => n.text.includes('capped at your $8,000 earned income'))).toBe(true);
+
+    // 2. Non-Ontario province with stale includeOhp: true does not leak OHP into Ontario comparison row or CSV title
+    const bcWithStaleOhp = analyzeTax({ province: 'BC', year: 2026, income: 75_000, includeOhp: true, rrspContribution: 5_000 });
+    const onRowInBc = bcWithStaleOhp.allProvinces.find((p) => p.province === 'ON')!;
+    expect(onRowInBc.ontarioHealthPremium).toBe(0);
+    const csv = taxBuildComparisonCsv(bcWithStaleOhp);
+    expect(csv.split('\n')[0]).not.toContain('Incl. ON Health Premium');
+    expect(csv.split('\n')[1]).toContain('Gross Income,RRSP Deduction,Taxable Income');
+    // Next bracket note qualifies "taxable income" when RRSP deduction is active
+    expect(bcWithStaleOhp.notes.some((n) => n.text.includes('taxable income'))).toBe(true);
+
+    // 3. Ontario Surtax note accurately distinguishes Tier 1 (20%) vs Tier 2 (20% + 36% / 56% combined)
+    const onTier1 = analyzeTax({ province: 'ON', year: 2026, income: 100_000 });
+    const tier1Note = onTier1.notes.find((n) => n.text.includes('Ontario Surtax active'))!;
+    expect(tier1Note.text).toContain('20% Tier 1');
+    expect(tier1Note.text).not.toContain('36%');
+
+    const onTier2 = analyzeTax({ province: 'ON', year: 2026, income: 200_000 });
+    const tier2Note = onTier2.notes.find((n) => n.text.includes('Ontario Surtax active'))!;
+    expect(tier2Note.text).toContain('20% + 36% tiers / 56% combined');
   });
 });

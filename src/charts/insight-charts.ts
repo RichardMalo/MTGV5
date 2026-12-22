@@ -1727,15 +1727,16 @@ export const mtgWaitingChart: MtgInsightChart = {
       ctx.roundRect(x, ySaved, g.barW, floor - ySaved, p.lostSavings > 0 && ySaved > yNow ? 0 : [4, 4, 0, 0]);
       ctx.fill();
 
-      // Labels
+      // Labels (scaled & width-capped so narrow 320px–375px viewports never collide)
       ctx.textAlign = 'center';
-      ctx.font = mtgFont(11, 600);
+      ctx.font = mtgFont(dims.width < 400 ? 9.5 : 11, 600);
+      const maxLabelW = Math.max(24, g.slotW - 4);
       if (i === 0) {
         ctx.fillStyle = colors.extraColor;
-        ctx.fillText(mtgCompact(a, p.interestSaved), cx, yNow - 6);
+        ctx.fillText(mtgCompact(a, p.interestSaved), cx, yNow - 6, maxLabelW);
       } else if (p.lostSavings > 0) {
         ctx.fillStyle = colors.interestColor;
-        ctx.fillText(`−${mtgCompact(a, p.lostSavings)}`, cx, yNow - 6);
+        ctx.fillText(`−${mtgCompact(a, p.lostSavings)}`, cx, yNow - 6, maxLabelW);
       }
       ctx.font = i === 0 ? mtgFont(11, 700) : mtgFont(11);
       ctx.fillStyle = i === 0 ? colors.textColor : colors.mutedColor;

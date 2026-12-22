@@ -1229,5 +1229,33 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     });
     const ren = computeRenewalStressTest(tinyRem, 5)!;
     expect(ren.remainingAmortYears).toBe(0.08);
+
+    // Year-1 mid-year crossover keeps visualCrossYears > 0 (aligned with crossYears), whereas Payment #1 crossover uses 0
+    const midYr1 = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 400_000,
+      annualRate: 7,
+      amortizationYears: 20,
+      frequency: 'monthly',
+      annualLumpSum: 25_000,
+      startDate: '2026-01-01'
+    });
+    const midYr1Tip = tippingPoint(midYr1.plan, midYr1.inputs.startDate);
+    expect(midYr1Tip.crossYear).toBe(1);
+    expect(midYr1Tip.crossRowIndex).toBeGreaterThan(1);
+    expect(midYr1Tip.visualCrossYears).toBeCloseTo(midYr1Tip.crossYears!, 6);
+    expect(midYr1Tip.visualCrossYears!).toBeGreaterThan(0);
+
+    // Fractional amortization rounding to <= termYears * 12 (5.04y -> 60 months with 5y term) suppresses renewal stress test
+    const roundsToTerm = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 300_000,
+      annualRate: 5,
+      amortizationYears: 5.04,
+      termYears: 5
+    });
+    expect(computeRenewalStressTest(roundsToTerm, 6)).toBeNull();
   });
 });

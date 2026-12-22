@@ -125,28 +125,58 @@ export function searchLocalCatalog(
 }
 
 /**
- * Merges instant local matches with asynchronous Yahoo Finance search hits without duplicates.
+ * Merges instant local matches with asynchronous remote search hits without duplicates.
+ * When `query` is provided, exact ticker matches from remote feeds are promoted ahead of weaker
+ * local substring/sector matches so pressing Enter/Tab selects the exact requested ticker.
  */
 export function mergeSearchSuggestions(
   local: readonly SearchSuggestion[],
   remote: readonly SearchSuggestion[],
-  limit = 16
+  limit = 16,
+  query?: string
 ): SearchSuggestion[] {
   const seen = new Set<string>();
-  const merged: SearchSuggestion[] = [];
+  const exactRemote: SearchSuggestion[] = [];
+  const otherRemote: SearchSuggestion[] = [];
+  const normQ = (query || '').trim().toUpperCase();
+  const normBaseQ = normQ.replace(/\.(TO|V|NE|CN|L|AX|DE|PA|AS|SW|T|HK|KS|SI|NZ|CO|ST|OL|MI|MC|NS|BO|TW|SA|JO|TA)$/i, '');
 
-  for (const item of local) {
-    if (!seen.has(item.symbol)) {
-      seen.add(item.symbol);
-      merged.push(item);
+  const localExactSymbols = new Set<string>();
+  if (normQ) {
+    for (const item of local) {
+      const sym = item.symbol.toUpperCase();
+      if (sym === normQ || sym.replace(/\.(TO|V|NE|CN)$/i, '') === normBaseQ) {
+        localExactSymbols.add(sym);
+      }
     }
   }
+
   for (const item of remote) {
-    if (!seen.has(item.symbol)) {
-      seen.add(item.symbol);
-      merged.push(item);
+    const sym = item.symbol.toUpperCase();
+    const symBase = sym.replace(/\.(TO|V|NE|CN)$/i, '');
+    if (normQ && (sym === normQ || (normBaseQ.length >= 1 && symBase === normBaseQ && !localExactSymbols.has(sym)))) {
+      exactRemote.push(item);
+    } else {
+      otherRemote.push(item);
     }
   }
+
+  const merged: SearchSuggestion[] = [];
+  const pushUnique = (item: SearchSuggestion) => {
+    const sym = item.symbol.toUpperCase();
+    if (!seen.has(sym)) {
+      seen.add(sym);
+      merged.push(item);
+    }
+  };
+
+  // Preserve exact local ticker matches at the very top, then exact remote ticker matches, then remaining local, then remote
+  for (const item of local) {
+    if (localExactSymbols.has(item.symbol.toUpperCase())) pushUnique(item);
+  }
+  for (const item of exactRemote) pushUnique(item);
+  for (const item of local) pushUnique(item);
+  for (const item of otherRemote) pushUnique(item);
 
   return merged.slice(0, limit);
 }

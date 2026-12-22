@@ -39,6 +39,7 @@ import {
   wlthGetNiceTicks,
   wlthGetThemeColors,
   wlthInitHiDpiCanvas,
+  wlthIsPrintMode,
   wlthPrefersReducedMotion,
   strokePolyline
 } from './chart-utils.js';
@@ -110,6 +111,7 @@ export class WealthChartsManager {
   private darkSchemeMql: MediaQueryList | null = null;
   private onColorSchemeChange: (() => void) | null = null;
   private onWindowScroll: (() => void) | null = null;
+  private onOutsidePointerDown: ((e: PointerEvent) => void) | null = null;
   private readonly options: WlthChartsManagerOptions;
 
   // Hover states
@@ -209,7 +211,8 @@ export class WealthChartsManager {
     this.hideTooltip(false);
 
     if (this.pinnedLegend) {
-      this.pinnedLegend.hidden = !this.pinnedAnalysis;
+      const sameCurPinned = Boolean(this.pinnedAnalysis && this.pinnedAnalysis.inputs.currency === analysis.inputs.currency);
+      this.pinnedLegend.hidden = !sameCurPinned;
     }
     if (this.secondaryLensLegend) {
       this.secondaryLensLegend.hidden = analysis.inputs.inflationRate <= 0;
@@ -280,8 +283,9 @@ export class WealthChartsManager {
   ) {
     const rect = canvas.parentElement?.getBoundingClientRect();
     const fallbackWidth = this.viewport.clientWidth || 320;
-    const width = Math.max(260, rect && rect.width > 0 ? rect.width : fallbackWidth);
-    const height = this.isExpanded ? expandedHeight : defaultHeight;
+    const rawWidth = Math.max(260, rect && rect.width > 0 ? rect.width : fallbackWidth);
+    const width = wlthIsPrintMode() ? Math.max(660, rawWidth) : rawWidth;
+    const height = this.isExpanded && !wlthIsPrintMode() ? expandedHeight : defaultHeight;
     const plotWidth = Math.max(10, width - padding.left - padding.right);
     const plotHeight = Math.max(10, height - padding.top - padding.bottom);
     return { width, height, padding, plotWidth, plotHeight };
@@ -306,6 +310,13 @@ export class WealthChartsManager {
         a.inputs.mode === 'age'
           ? `age ${Math.round(a.inputs.endAge)}`
           : wlthFormatMonthYear(a.plan.endDate, cur);
+      if (growthDisplay < 0) {
+        return `Your ${b(wlthFormatMoney(investedDisplay, cur))} invested finishes at ${b(
+          wlthFormatMoney(endBal, cur)
+        )}${lens} by ${b(targetStr)} (${b(wlthFormatSignedMoney(growthDisplay, cur))} net loss, ${b(
+          formatMultiplier(multDisplay)
+        )}).`;
+      }
       return `Your ${b(wlthFormatMoney(investedDisplay, cur))} invested grows to ${b(
         wlthFormatMoney(endBal, cur)
       )}${lens} by ${b(targetStr)} — ${b(`${growthShareDisplay}%`)} pure compounding (${b(
@@ -313,14 +324,30 @@ export class WealthChartsManager {
       )}).`;
     }
     if (id === 'annual') {
-      const last = a.plan.years[a.plan.years.length - 1];
-      if (!last) return '';
-      const first = a.plan.years[0]!;
-      return `In Year 1 your portfolio earns ${b(
-        wlthFormatSignedMoney(first.growth, cur)
-      )}; by Year ${last.year} (${last.calendarYear}) annual compounding generates ${b(
-        wlthFormatSignedMoney(last.growth, cur)
-      )} in a single year.`;
+      const years = a.plan.years;
+      if (years.length === 0) return '';
+      const gOf = (y: (typeof years)[number]) => (real ? y.realGrowth : y.growth);
+      const lens = real ? " (today's $)" : '';
+      const first = years[0]!;
+      const firstG = gOf(first);
+      const firstVerb = firstG < 0 ? 'loses' : 'earns';
+      if (years.length === 1) {
+        return `In Year 1 (${first.calendarYear}), your portfolio ${firstVerb} ${b(
+          wlthFormatSignedMoney(firstG, cur)
+        )}${lens}.`;
+      }
+      // Avoid misreporting a tiny trailing stub (< 0.5 yr) as a full final year
+      const rawLast = years[years.length - 1]!;
+      const prevYr = years[years.length - 2]!;
+      const isTinyStub = rawLast.elapsedYears - prevYr.elapsedYears < 0.5;
+      const last = isTinyStub ? prevYr : rawLast;
+      const lastG = gOf(last);
+      const lastVerb = lastG < 0 ? 'erodes' : 'generates';
+      return `In Year 1 your portfolio ${firstVerb} ${b(
+        wlthFormatSignedMoney(firstG, cur)
+      )}${lens}; by Year ${last.year} (${last.calendarYear}) annual compounding ${lastVerb} ${b(
+        wlthFormatSignedMoney(lastG, cur)
+      )}${lens} in a single year.`;
     }
     const nom = wlthFormatMoney(a.plan.endingBalance, cur);
     const realStr = wlthFormatMoney(a.plan.realEndingBalance, cur);
@@ -357,7 +384,9 @@ export class WealthChartsManager {
   // =========================================================================
   private getGrowthMaxYears(a: WealthAnalysis): number {
     const pinned = this.pinnedAnalysis;
-    return Math.max(a.plan.horizonYears, pinned ? pinned.plan.horizonYears : 0, 1);
+    const pinnedYears =
+      pinned && pinned.inputs.currency === a.inputs.currency ? pinned.plan.horizonYears : 0;
+    return Math.max(a.plan.horizonYears, pinnedYears, 0.08);
   }
 
   private drawGrowthChart() {
@@ -411,7 +440,11 @@ export class WealthChartsManager {
       ...series.map((s) => Math.max(s.total, s.invested, showSecondary ? s.secondary : 0))
     );
     if (pinSameCur) {
-      const pinPeak = activeBalance(pinned.plan, real);
+      const pinPeak = Math.max(
+        pinned.plan.startingSum,
+        activeBalance(pinned.plan, real),
+        ...pinned.plan.years.map((y) => (real ? y.realEndBalance : y.endBalance))
+      );
       peakVal = Math.max(peakVal, pinPeak);
     }
 
@@ -1087,9 +1120,10 @@ export class WealthChartsManager {
 
   private showTooltip(clientX: number, clientY: number, html: string) {
     const cardRect = this.card.getBoundingClientRect();
-    // Reset position before measuring so prior right-edge anchors don't shrink-wrap width
-    this.tooltipEl.style.left = `${Math.round(cardRect.width / 2)}px`;
+    // Measure from left: 0px with transform: none so mobile shrink-to-fit never collapses to half card width
+    this.tooltipEl.style.left = '0px';
     this.tooltipEl.style.top = '0px';
+    this.tooltipEl.style.transform = 'none';
     this.tooltipEl.innerHTML = html;
     this.tooltipEl.hidden = false;
 
@@ -1113,6 +1147,7 @@ export class WealthChartsManager {
     }
     top = Math.max(minTop, Math.min(maxTop, top));
 
+    this.tooltipEl.style.transform = '';
     this.tooltipEl.style.left = `${left}px`;
     this.tooltipEl.style.top = `${top}px`;
   }
@@ -1314,23 +1349,25 @@ export class WealthChartsManager {
     this.slides.forEach((s) => s.insight && this.bindInsightInteractivity(s));
 
     this.lastViewportWidth = this.viewport.clientWidth;
-    this.resizeObserver = new ResizeObserver(() => {
-      const width = this.viewport.clientWidth;
-      if (width === this.lastViewportWidth) return;
-      this.lastViewportWidth = width;
-      const isPrint = Boolean(window.matchMedia?.('print')?.matches);
-      const activeSlide = this.slides[this.activeIndex];
-      this.slides.forEach((s) => {
-        if (s === activeSlide || (isPrint && s.el.classList.contains('print-featured'))) {
-          this.drawSlide(s);
-          this.dirtySlides.delete(s.id);
-        } else {
-          this.dirtySlides.add(s.id);
-        }
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        const width = this.viewport.clientWidth;
+        if (width === this.lastViewportWidth) return;
+        this.lastViewportWidth = width;
+        const isPrint = Boolean(window.matchMedia?.('print')?.matches);
+        const activeSlide = this.slides[this.activeIndex];
+        this.slides.forEach((s) => {
+          if (s === activeSlide || (isPrint && s.el.classList.contains('print-featured'))) {
+            this.drawSlide(s);
+            this.dirtySlides.delete(s.id);
+          } else {
+            this.dirtySlides.add(s.id);
+          }
+        });
+        if (!isPrint) this.snapViewportInstant(this.activeIndex * width);
       });
-      if (!isPrint) this.snapViewportInstant(this.activeIndex * width);
-    });
-    this.resizeObserver.observe(this.viewport);
+      this.resizeObserver.observe(this.viewport);
+    }
 
     this.darkSchemeMql = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
     this.onColorSchemeChange = () => {
@@ -1355,6 +1392,13 @@ export class WealthChartsManager {
       this.hideTooltip(true);
     };
     window.addEventListener('scroll', this.onWindowScroll, { passive: true });
+
+    this.onOutsidePointerDown = (e: PointerEvent) => {
+      if (!this.tooltipEl.hidden && e.target instanceof Node && !this.card.contains(e.target)) {
+        this.hideTooltip(true);
+      }
+    };
+    document.addEventListener('pointerdown', this.onOutsidePointerDown);
   }
 
   // =========================================================================
@@ -1395,17 +1439,21 @@ export class WealthChartsManager {
     canvas.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
     canvas.addEventListener('mouseleave', clear);
     let touchMoved = false;
+    let lastTouchTime = 0;
     let lastTouchTapIdx: number | null = null;
     canvas.addEventListener('click', (e) => {
       if (!chart.apply || !this.currentAnalysis || !this.insightData) return;
       const idx = locate(e.clientX, e.clientY);
       if (idx === null) return;
-      // On touch devices, first tap previews the bar/point tooltip; tapping the same item again applies it
+      // On touch interactions (including iPads with trackpads & Windows touchscreens),
+      // first tap previews the bar/point tooltip; tapping the same item again applies it
       if (touchMoved) {
         touchMoved = false;
         return;
       }
-      if (window.matchMedia?.('(pointer: coarse)')?.matches && lastTouchTapIdx !== idx) {
+      const isTouchClick =
+        Date.now() - lastTouchTime < 750 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+      if (isTouchClick && lastTouchTapIdx !== idx) {
         lastTouchTapIdx = idx;
         handleMove(e.clientX, e.clientY);
         return;
@@ -1422,8 +1470,10 @@ export class WealthChartsManager {
       'touchstart',
       (e) => {
         touchMoved = false;
+        lastTouchTime = Date.now();
         clearTimeout(this.touchHideTimer);
         if (!chart.apply && e.touches[0]) {
+          this.isTouchScrubbing = true;
           handleMove(e.touches[0].clientX, e.touches[0].clientY);
         }
       },
@@ -1433,6 +1483,7 @@ export class WealthChartsManager {
       'touchmove',
       (e) => {
         touchMoved = true;
+        lastTouchTime = Date.now();
         lastTouchTapIdx = null;
         clearTimeout(this.touchHideTimer);
         this.isTouchScrubbing = true;
@@ -1442,7 +1493,7 @@ export class WealthChartsManager {
     );
     canvas.addEventListener('touchend', () => {
       clearTimeout(this.touchHideTimer);
-      if (this.isTouchScrubbing) {
+      if (this.isTouchScrubbing || (!chart.apply && !this.tooltipEl.hidden)) {
         this.isTouchScrubbing = false;
         this.touchHideTimer = setTimeout(clear, 1600);
       }
@@ -1637,6 +1688,7 @@ export class WealthChartsManager {
       'touchstart',
       (e) => {
         clearTimeout(this.touchHideTimer);
+        this.isTouchScrubbing = true;
         if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
       },
       { passive: true }
@@ -1652,15 +1704,13 @@ export class WealthChartsManager {
     );
     this.canvasGrowth.addEventListener('touchend', () => {
       clearTimeout(this.touchHideTimer);
-      if (this.isTouchScrubbing) {
-        this.isTouchScrubbing = false;
-        this.touchHideTimer = setTimeout(() => {
-          this.hoverGrowthYearIdx = null;
-          this.hoverGrowthMilestone = null;
-          this.hideTooltip();
-          this.drawGrowthChart();
-        }, 1500);
-      }
+      this.isTouchScrubbing = false;
+      this.touchHideTimer = setTimeout(() => {
+        this.hoverGrowthYearIdx = null;
+        this.hoverGrowthMilestone = null;
+        this.hideTooltip();
+        this.drawGrowthChart();
+      }, 1500);
     });
     this.canvasGrowth.addEventListener(
       'touchcancel',
@@ -1757,12 +1807,23 @@ export class WealthChartsManager {
     );
     this.canvasAnnual.addEventListener('touchend', () => {
       clearTimeout(this.touchHideTimer);
+      this.isTouchScrubbing = false;
       this.touchHideTimer = setTimeout(() => {
         this.hoverAnnualYearIdx = null;
         this.hideTooltip();
         this.drawAnnualChart();
       }, 1500);
     });
+    this.canvasAnnual.addEventListener(
+      'touchcancel',
+      () => {
+        this.isTouchScrubbing = false;
+        this.hoverAnnualYearIdx = null;
+        this.hideTooltip();
+        this.drawAnnualChart();
+      },
+      { passive: true }
+    );
 
     const legend = document.getElementById('chart-legend-annual');
     legend?.querySelectorAll<HTMLElement>('.legend-item').forEach((item) => {
@@ -1878,12 +1939,23 @@ export class WealthChartsManager {
     );
     this.canvasBreakdown.addEventListener('touchend', () => {
       clearTimeout(this.touchHideTimer);
+      this.isTouchScrubbing = false;
       this.touchHideTimer = setTimeout(() => {
         this.hoverBreakdownCol = null;
         this.hideTooltip();
         this.drawBreakdownChart();
       }, 1500);
     });
+    this.canvasBreakdown.addEventListener(
+      'touchcancel',
+      () => {
+        this.isTouchScrubbing = false;
+        this.hoverBreakdownCol = null;
+        this.hideTooltip();
+        this.drawBreakdownChart();
+      },
+      { passive: true }
+    );
 
     const legend = document.getElementById('chart-legend-breakdown');
     legend?.querySelectorAll<HTMLElement>('.legend-item').forEach((item) => {
@@ -1907,6 +1979,10 @@ export class WealthChartsManager {
     if (this.onWindowScroll) {
       window.removeEventListener('scroll', this.onWindowScroll);
       this.onWindowScroll = null;
+    }
+    if (this.onOutsidePointerDown) {
+      document.removeEventListener('pointerdown', this.onOutsidePointerDown);
+      this.onOutsidePointerDown = null;
     }
     if (this.darkSchemeMql && this.onColorSchemeChange) {
       if (typeof this.darkSchemeMql.removeEventListener === 'function') {
