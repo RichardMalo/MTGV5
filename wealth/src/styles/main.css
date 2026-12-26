@@ -4553,9 +4553,11 @@ select:focus-visible {
     margin-top: 1px;
   }
   .brand-name {
-    font-size: 0.76rem;
-    letter-spacing: 0.04em;
+    font-size: 0.72rem;
+    letter-spacing: 0.035em;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .brand-name-row {
     gap: 4px;
@@ -4673,7 +4675,7 @@ select:focus-visible {
   }
 }
 
-@media screen and (max-width: 390px) {
+@media screen and (max-width: 360px) {
   .app-header {
     padding-left: 8px;
     padding-right: 8px;

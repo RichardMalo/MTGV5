@@ -365,7 +365,7 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     expect(inlineSwitchBox.y).toBeGreaterThanOrEqual(horizonsBox.y + horizonsBox.height - 2);
     expect(inlineSwitchBox.y + inlineSwitchBox.height).toBeLessThanOrEqual(tableBox.y + 2);
 
-    const headerYearly = page.locator('.schedule-summary .schedule-switch-btn[data-schedule-view="yearly"]');
+    const headerYearly = page.locator('.schedule-header-switch .schedule-switch-btn[data-schedule-view="yearly"]');
     const headerPeriod = page.locator('#schedule-btn-period');
     const inlineYearly = page.locator('#schedule-inline-btn-yearly');
     const inlinePeriod = page.locator('#schedule-inline-btn-period');
@@ -518,10 +518,11 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     const singleInterest = parseMoney((await page.locator('#out-interest').textContent()) || '0');
     await expect(page.locator('#out-hero-sub')).toContainText('$50,000 one-time');
 
-    // Click "+" -> wording switches to "Lump sum" / "Date", remove button appears, 2nd row appears & focuses
+    // Click "+" -> wording switches to numbered "Lump sum 1" / "Date", remove button appears, 2nd row appears & focuses
     await page.click('#btn-lump-add');
-    await expect(page.locator('#label-onetime-lump')).toHaveText('Lump sum');
+    await expect(page.locator('#label-onetime-lump')).toHaveText('Lump sum 1');
     await expect(page.locator('#label-onetime-date')).toHaveText('Date');
+    await expect(page.locator('label[for="in-onetime-lump-2"]')).toHaveText('Lump sum 2');
     await expect(page.locator('#btn-lump-remove-0')).toBeVisible();
     await expect(page.locator('#in-onetime-lump-2')).toBeFocused();
 
@@ -544,9 +545,9 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     expect(threeLumpsInterest).toBeLessThan(twoLumpsInterest);
     await expect(page.locator('#lump-sums-summary')).toContainText('$85,000 total');
 
-    // Remove 3rd row (0-based index 2) -> still 2 rows, wording remains "Lump sum"
+    // Remove 3rd row (0-based index 2) -> still 2 rows, wording remains "Lump sum 1"
     await page.click('[data-lump-remove="2"]');
-    await expect(page.locator('#label-onetime-lump')).toHaveText('Lump sum');
+    await expect(page.locator('#label-onetime-lump')).toHaveText('Lump sum 1');
     await expect(page.locator('#in-onetime-lump-3')).toHaveCount(0);
     expect(parseMoney((await page.locator('#out-interest').textContent()) || '0')).toBe(twoLumpsInterest);
 
@@ -558,9 +559,9 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await expect(page.locator('#lump-sums-summary')).toBeHidden();
     expect(parseMoney((await page.locator('#out-interest').textContent()) || '0')).toBe(singleInterest);
 
-    // Undo toast restores 2nd row & "Lump sum" wording cleanly
+    // Undo toast restores 2nd row & "Lump sum 1" wording cleanly
     await page.click('.toast-action');
-    await expect(page.locator('#label-onetime-lump')).toHaveText('Lump sum');
+    await expect(page.locator('#label-onetime-lump')).toHaveText('Lump sum 1');
     await expect(page.locator('#in-onetime-lump-2')).toHaveValue('25,000');
     expect(parseMoney((await page.locator('#out-interest').textContent()) || '0')).toBe(twoLumpsInterest);
 
@@ -570,9 +571,9 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await expect(page.locator('#in-onetime-lump')).toHaveValue('25,000');
     await expect(page.locator('#in-onetime-date')).toHaveValue('2028-07-01');
 
-    // URL hydration with multiple lump sums opens directly in activated "Lump sum" state
+    // URL hydration with multiple lump sums opens directly in activated "Lump sum 1" state
     await page.goto('/?country=CA&mode=purchase&price=770000&down=154000&rate=5&years=25&once=50000&onceDate=2027-07-01&lumps=25000_2028-07-01~15000_2029-07-01');
-    await expect(page.locator('#label-onetime-lump')).toHaveText('Lump sum');
+    await expect(page.locator('#label-onetime-lump')).toHaveText('Lump sum 1');
     await expect(page.locator('#in-onetime-lump')).toHaveValue('50,000');
     await expect(page.locator('#in-onetime-lump-2')).toHaveValue('25,000');
     await expect(page.locator('#in-onetime-date-2')).toHaveValue('2028-07-01');
@@ -885,15 +886,14 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await expect(page.locator('#btn-idea-undo-biweekly')).toBeVisible();
     await expect(page.locator('#btn-idea-undo-lump')).toBeVisible();
 
-    // Even if accelerated-bi-weekly was already saved without an undo stack (e.g. returning visitor), Active card still offers Undo -> monthly
+    // When accelerated-bi-weekly is present without an experiment undo stack, Active card does not show a false Undo button
     await page.evaluate(() => localStorage.removeItem('truemortgage:idea-undo:v1'));
     await page.reload();
     await page.click('#starter-guide summary');
     await expect(page.locator('#btn-idea-biweekly')).toHaveText('✓ Active');
-    await expect(page.locator('#btn-idea-undo-biweekly')).toBeVisible();
-    await page.click('#btn-idea-undo-biweekly');
-    await expect(page.locator('#in-frequency')).toHaveValue('monthly');
     await expect(page.locator('#btn-idea-undo-biweekly')).toBeHidden();
+    await page.selectOption('#in-frequency', 'monthly');
+    await expect(page.locator('#in-frequency')).toHaveValue('monthly');
 
     // Re-activate two boxes so mobile overflow check also verifies inline Undo layout
     await page.click('#btn-idea-biweekly');

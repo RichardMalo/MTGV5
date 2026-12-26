@@ -2785,7 +2785,7 @@ const boot = () => {
   wlthRender(true);
 };
 
-if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.getElementById('in-starting')) {
+if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.getElementById('wealth-form')) {
   window.addEventListener('pagehide', wlthFlushPendingSave);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') wlthFlushPendingSave();
