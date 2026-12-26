@@ -196,6 +196,9 @@ function resolveGrahamEps(input: GrahamInput): ResolvedEps {
       if (hasExplicitCurrencyMismatch || ratio > 1.35 || ratio < 0.74) {
         return { eps: impliedEps, reason: 'ok' };
       }
+    } else if (hasExplicitCurrencyMismatch) {
+      // Never feed foreign-currency EPS directly into a listing-currency price valuation
+      return { eps: null, reason: 'no-eps' };
     }
     return { eps: explicitEps, reason: 'ok' };
   }
@@ -288,35 +291,19 @@ export function resolveGrahamGrowthRate(input: GrahamInput): ResolvedGrowth {
     return clampAutoGrowth(peImpliedPct, 'forward-eps', 'Forward P/E Est.');
   }
 
-  // 2a-ii. Analyst Next-FY Forward EPS Growth (keep both EPS inputs from Yahoo v7 quote source, guarded for foreign FX)
+  // 2a-ii. Analyst Next-FY Forward EPS Growth (same reporting & listing currency only — avoids mixed-currency EPS math when forwardPE is null)
   const quoteEpsFwd = quote?.epsForward ?? null;
   const epsCurYr = quote?.epsCurrentYear ?? null;
   const epsFwd = detail?.epsForward ?? quote?.epsForward ?? null;
   const pairedEpsFwd = quoteEpsFwd ?? epsFwd;
 
-  const isEpsCurYrForeignDistorted = (): boolean => {
-    if (!hasForeignFinCur || epsCurYr === null || pairedEpsFwd === null) return false;
-    const curImpliedPct = ((pairedEpsFwd - epsCurYr) / epsCurYr) * 100;
-    if (epsTtm !== null && epsTtm > 0 && (epsCurYr / epsTtm > 1.4 || epsCurYr / epsTtm < 0.6)) {
-      return true;
-    }
-    if (peImpliedPct !== null && peImpliedPct >= 0 && curImpliedPct < -5) {
-      return true;
-    }
-    // Without currency-invariant P/E confirmation, guard against moderate FX distortion when currencies differ
-    if (epsTtm !== null && epsTtm > 0 && (pairedEpsFwd / epsCurYr > 1.8 || pairedEpsFwd / epsCurYr < 0.5)) {
-      return true;
-    }
-    return false;
-  };
-
   if (
+    !hasForeignFinCur &&
     pairedEpsFwd !== null &&
     epsCurYr !== null &&
     Number.isFinite(pairedEpsFwd) &&
     Number.isFinite(epsCurYr) &&
-    epsCurYr > 0 &&
-    !isEpsCurYrForeignDistorted()
+    epsCurYr > 0
   ) {
     const fwdPct = ((pairedEpsFwd - epsCurYr) / epsCurYr) * 100;
     return clampAutoGrowth(fwdPct, 'forward-eps', 'Forward EPS Est.');

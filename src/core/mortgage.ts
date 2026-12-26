@@ -138,7 +138,9 @@ export const mtgSanitizeInputs = (raw: Partial<MortgageInputs>): MortgageInputs 
   const amortizationYears = mtgClamp(rawAmort, 0.5, 40);
   const defaultTerm = MTG_REGIONS[country].defaultTermYears;
   const rawTerm = raw.termYears === undefined ? defaultTerm : num(raw.termYears, defaultTerm);
-  const termYears = mtgClamp(Math.round(rawTerm), 0, 40);
+  const roundedTerm = mtgClamp(Math.round(rawTerm), 0, 40);
+  // A fixed term longer than the amortization period is impossible; collapse to Full (0)
+  const termYears = roundedTerm > amortizationYears + 1e-6 ? 0 : roundedTerm;
 
   return {
     country,
@@ -151,7 +153,7 @@ export const mtgSanitizeInputs = (raw: Partial<MortgageInputs>): MortgageInputs 
     termYears,
     frequency,
     startDate: isValidIsoDate(raw.startDate) ? raw.startDate : mtgDefaultStartDate(),
-    extraMonthly: mtgClamp(num(raw.extraMonthly, 0), 0, 1e7),
+    extraMonthly: mtgClamp(num(raw.extraMonthly, 0), 0, 1e9),
     extraMonthlyTiming: raw.extraMonthlyTiming === 'start' ? 'start' : 'end',
     annualLumpSum: mtgClamp(num(raw.annualLumpSum, 0), 0, 1e9),
     lumpSumTiming: raw.lumpSumTiming === 'start' ? 'start' : 'end',
@@ -160,7 +162,7 @@ export const mtgSanitizeInputs = (raw: Partial<MortgageInputs>): MortgageInputs 
     additionalLumpSums: sanitizeAdditionalLumpSums(raw.additionalLumpSums),
     offsetBalance: mtgClamp(num(raw.offsetBalance, 0), 0, 1e9),
     paymentIncreaseEnabled: Boolean(raw.paymentIncreaseEnabled),
-    customPayment: mtgClamp(num(raw.customPayment, 0), 0, 1e7),
+    customPayment: mtgClamp(num(raw.customPayment, 0), 0, 1e9),
     propertyTaxYearly: mtgClamp(num(raw.propertyTaxYearly, 0), 0, 1e7),
     homeInsuranceYearly: mtgClamp(num(raw.homeInsuranceYearly, 0), 0, 1e7),
     feesMonthly: mtgClamp(num(raw.feesMonthly, 0), 0, 1e7),
@@ -378,9 +380,20 @@ export const annuityPayment = (principal: number, r: number, n: number): number 
 
 /** Parses YYYY-MM-DD as a local date (avoids the UTC off-by-one of `new Date('YYYY-MM-DD')`). */
 export const mtgParseDate = (s: string): Date => {
-  const [y, m, d] = s.split('-').map(Number);
-  if (!Number.isFinite(y)) return new Date(2026, 0, 1);
-  return new Date(y!, (m || 1) - 1, d || 1);
+  const mMatch = /^\s*(\d{1,4})-(\d{1,2})-(\d{1,2})\s*$/.exec(s);
+  if (!mMatch) return new Date(2026, 0, 1);
+  const y = Number(mMatch[1]);
+  const m = Number(mMatch[2]);
+  const d = Number(mMatch[3]);
+  if (!Number.isFinite(y) || y < 1 || !Number.isFinite(m) || m < 1 || m > 12 || !Number.isFinite(d) || d < 1 || d > 31) {
+    return new Date(2026, 0, 1);
+  }
+  const dt = new Date(2000, m - 1, d);
+  dt.setFullYear(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
+    return new Date(2026, 0, 1);
+  }
+  return dt;
 };
 
 export const mtgAddMonthsClamped = (start: Date, months: number): Date => {
@@ -488,15 +501,17 @@ export const evaluateScheduledLumpSums = (
   peakYearAmount: number;
   peakYear: number | null;
   peakYearCount: number;
+  applied: LumpSumEntry[];
   unapplied: LumpSumEntry[];
 } => {
   if (entries.length === 0) {
-    return { anyApplied: false, peakYearAmount: 0, peakYear: null, peakYearCount: 0, unapplied: [] };
+    return { anyApplied: false, peakYearAmount: 0, peakYear: null, peakYearCount: 0, applied: [], unapplied: [] };
   }
   const perYear = MTG_FREQUENCIES[frequency].perYear;
   const maxPeriods = Math.max(1, Math.round(amortizationYears * perYear));
   const start = mtgParseDate(startDate);
   const byLoanYear = new Map<number, { amount: number; count: number }>();
+  const applied: LumpSumEntry[] = [];
   const unapplied: LumpSumEntry[] = [];
   let anyApplied = false;
 
@@ -505,6 +520,7 @@ export const evaluateScheduledLumpSums = (
     const period = numPayments > 0 ? findPeriodForDate(start, e.date, frequency, maxPeriods) : null;
     if (period !== null && period <= numPayments) {
       anyApplied = true;
+      applied.push(e);
       const loanYear = Math.ceil(period / perYear);
       const prev = byLoanYear.get(loanYear);
       byLoanYear.set(loanYear, {
@@ -527,8 +543,18 @@ export const evaluateScheduledLumpSums = (
     }
   }
 
-  return { anyApplied, peakYearAmount, peakYear, peakYearCount, unapplied };
+  return { anyApplied, peakYearAmount, peakYear, peakYearCount, applied, unapplied };
 };
+
+/** Returns only scheduled one-time lump sums that actually land on or before the loan's payoff date. */
+export const getAppliedLumpSums = (a: Analysis): LumpSumEntry[] =>
+  evaluateScheduledLumpSums(
+    a.inputs.startDate,
+    collectOneTimeLumpSums(a.inputs),
+    a.inputs.frequency,
+    a.inputs.amortizationYears,
+    a.plan.numPayments
+  ).applied;
 
 export interface ScheduleParams {
   principal: number;
@@ -988,6 +1014,10 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     }
   } else {
     loanAmount = mtgRound2(inputs.currentBalance);
+  }
+
+  if (raw.annualRate !== undefined && num(raw.annualRate, 0) > 30) {
+    notes.push({ level: 'warn', text: 'Interest rate above 30% is capped at 30% for calculation.' });
   }
 
   const activeOffset = region.supportsOffset ? inputs.offsetBalance : 0;

@@ -154,6 +154,7 @@ export class MortgageChartsManager {
   private onDprChange: (() => void) | null = null;
   private onWindowScroll: (() => void) | null = null;
   private onDocumentOutsideTap: ((e: Event) => void) | null = null;
+  private domListenerCleanups: Array<() => void> = [];
   private readonly options: MtgChartsManagerOptions;
 
   // Hover states
@@ -234,6 +235,17 @@ export class MortgageChartsManager {
     this.card.appendChild(this.tooltipEl);
 
     this.bindEvents();
+  }
+
+  private listen(
+    target: EventTarget | null | undefined,
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions
+  ) {
+    if (!target) return;
+    target.addEventListener(type, listener, options);
+    this.domListenerCleanups.push(() => target.removeEventListener(type, listener, options));
   }
 
   private get slideCount(): number {
@@ -371,7 +383,7 @@ export class MortgageChartsManager {
     }
 
     if (balanceCapEl) {
-      balanceCapEl.innerHTML = this.builtInCaption('balance', a);
+      balanceCapEl.innerHTML = this.builtInCaption('balance', a, true);
     }
     if (tippingCapEl && this.insightData) {
       tippingCapEl.innerHTML = MTG_INSIGHT_CHARTS.tipping.caption(a, this.insightData);
@@ -475,36 +487,42 @@ export class MortgageChartsManager {
       this.drawInsight(slide);
     };
 
-    canvas.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
-    canvas.addEventListener('mouseleave', clear);
-    canvas.addEventListener(
+    this.listen(canvas, 'mousemove', (e) => {
+      const me = e as MouseEvent;
+      handleMove(me.clientX, me.clientY);
+    });
+    this.listen(canvas, 'mouseleave', clear);
+    this.listen(
+      canvas,
       'touchmove',
       (e) => {
+        const te = e as TouchEvent;
         if (this.isVerticalTouchScroll) return;
         clearTimeout(this.touchHideTimer);
         this.isTouchScrubbing = true;
-        if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
+        if (te.touches[0]) handleMove(te.touches[0].clientX, te.touches[0].clientY);
       },
       { passive: true }
     );
-    canvas.addEventListener('touchend', () => {
+    this.listen(canvas, 'touchend', () => {
       clearTimeout(this.touchHideTimer);
       if (this.isTouchScrubbing) {
         this.touchHideTimer = setTimeout(clear, 1500);
       }
     });
-    canvas.addEventListener('touchcancel', clear, { passive: true });
+    this.listen(canvas, 'touchcancel', clear, { passive: true });
 
-    canvas.addEventListener('click', (e) => {
+    this.listen(canvas, 'click', (e) => {
+      const me = e as MouseEvent;
       if (!this.currentAnalysis || !this.insightData) return;
       if (!chart.apply || !chart.isClickable(this.currentAnalysis, this.insightData)) {
         // Support tap-to-inspect on non-apply insight charts (e.g., Cost of Waiting, Money Kept, Tipping Point)
         if (Date.now() - this.lastTouchAt < 700) {
-          handleMove(e.clientX, e.clientY);
+          handleMove(me.clientX, me.clientY);
         }
         return;
       }
-      const idx = locate(e.clientX, e.clientY);
+      const idx = locate(me.clientX, me.clientY);
       if (idx === null) return;
       const action = chart.apply(idx, this.currentAnalysis, this.insightData);
       if (action) {
@@ -536,7 +554,7 @@ export class MortgageChartsManager {
     this.captionEl.hidden = !html;
   }
 
-  private builtInCaption(id: MtgBuiltInChartId, a: Analysis): string {
+  private builtInCaption(id: MtgBuiltInChartId, a: Analysis, forPrint = false): string {
     const c = a.inputs.country;
     const strong = (s: string) => `<strong>${s}</strong>`;
     if (id === 'balance') {
@@ -545,6 +563,11 @@ export class MortgageChartsManager {
         return `You'll be mortgage-free in ${strong(when)} — ${strong(
           mtgFormatDuration(a.monthsSaved)
         )} sooner than paying monthly with no extras.`;
+      }
+      if (forPrint) {
+        return `On this plan you'll be mortgage-free in ${strong(when)} (${mtgFormatDuration(
+          (a.plan.numPayments * 12) / a.plan.periodsPerYear
+        )}, ${strong(mtgFormatMoney(a.plan.totalInterest, c))} total interest).`;
       }
       return `On this plan you'll be mortgage-free in ${strong(when)}. Explore the ${strong('Extra Impact')} and ${strong('Strategies')} tabs above to find a faster path.`;
     }
@@ -880,7 +903,7 @@ export class MortgageChartsManager {
           ctx.arc(hX, getY(baseBal), 3.8, 0, Math.PI * 2);
           ctx.fill();
         }
-        if (pinned && pinned.plan.rows.length > 0) {
+        if (sameCurPinned && pinned && pinned.plan.rows.length > 0) {
           const pinBal = scheduleBalanceAtYears(pinned.plan, pinned.loanAmount, planYr);
           ctx.globalAlpha = 0.9 * env;
           ctx.fillStyle = colors.pinnedColor;
@@ -973,7 +996,7 @@ export class MortgageChartsManager {
       }
 
       // Pinned Plan A dot if pinned
-      if (pinned && pinned.plan.rows.length > 0) {
+      if (sameCurPinned && pinned && pinned.plan.rows.length > 0) {
         const pinBal = scheduleBalanceAtYears(pinned.plan, pinned.loanAmount, planYr);
         const hYPin = getY(pinBal);
         ctx.fillStyle = colors.pinnedColor;
@@ -1551,20 +1574,21 @@ export class MortgageChartsManager {
   private bindEvents() {
     // 1. Tab buttons + WAI-ARIA tablist keyboard navigation
     this.tabs.forEach((tab) => {
-      tab.addEventListener('click', () => {
+      this.listen(tab, 'click', () => {
         const idx = parseInt(tab.dataset.tab || '0', 10);
         this.setActiveIndex(idx, true);
       });
     });
 
-    this.tabsEl?.addEventListener('keydown', (e) => {
+    this.listen(this.tabsEl, 'keydown', (e) => {
+      const ke = e as KeyboardEvent;
       let nextIdx: number | null = null;
-      if (e.key === 'ArrowRight') nextIdx = (this.activeIndex + 1) % this.slideCount;
-      else if (e.key === 'ArrowLeft') nextIdx = (this.activeIndex - 1 + this.slideCount) % this.slideCount;
-      else if (e.key === 'Home') nextIdx = 0;
-      else if (e.key === 'End') nextIdx = this.slideCount - 1;
+      if (ke.key === 'ArrowRight') nextIdx = (this.activeIndex + 1) % this.slideCount;
+      else if (ke.key === 'ArrowLeft') nextIdx = (this.activeIndex - 1 + this.slideCount) % this.slideCount;
+      else if (ke.key === 'Home') nextIdx = 0;
+      else if (ke.key === 'End') nextIdx = this.slideCount - 1;
       if (nextIdx !== null) {
-        e.preventDefault();
+        ke.preventDefault();
         this.setActiveIndex(nextIdx, true);
         this.tabs[nextIdx]?.focus();
       }
@@ -1572,32 +1596,48 @@ export class MortgageChartsManager {
 
     // 2. Pagination dots
     this.dots.forEach((dot) => {
-      dot.addEventListener('click', () => {
+      this.listen(dot, 'click', () => {
         const idx = parseInt(dot.dataset.dot || '0', 10);
         this.setActiveIndex(idx, true);
       });
     });
 
     // 3. Prev / Next buttons
-    this.prevBtn?.addEventListener('click', () => {
+    this.listen(this.prevBtn, 'click', () => {
       const prev = this.activeIndex === 0 ? this.slideCount - 1 : this.activeIndex - 1;
       this.setActiveIndex(prev, true);
     });
 
-    this.nextBtn?.addEventListener('click', () => {
+    this.listen(this.nextBtn, 'click', () => {
       const next = this.activeIndex === this.slideCount - 1 ? 0 : this.activeIndex + 1;
       this.setActiveIndex(next, true);
     });
 
-    // 4. Expand / Shrink (+) button
-    this.expandBtn.addEventListener('click', (e) => {
+    // 4. Expand / Shrink (+) button & Escape dismissal when enlarged
+    this.listen(this.expandBtn, 'click', (e) => {
       e.preventDefault();
       e.stopPropagation();
       this.toggleExpand();
     });
 
+    this.listen(document, 'keydown', (e) => {
+      const ke = e as KeyboardEvent;
+      if (ke.key !== 'Escape' || ke.defaultPrevented || !this.isExpanded) return;
+      // Let open popovers/modals close first; if a chart tooltip is open, dismiss it before shrinking
+      if (!this.tooltipEl.hidden) {
+        this.clearBalanceHighlight(true);
+        this.hideTooltip(true);
+        return;
+      }
+      ke.preventDefault();
+      const focusInsideCard = document.activeElement instanceof Node && this.card.contains(document.activeElement);
+      this.toggleExpand();
+      if (focusInsideCard) this.expandBtn?.focus();
+    });
+
     // 5. Native Scroll / Snap Listener on Viewport
-    this.viewport.addEventListener(
+    this.listen(
+      this.viewport,
       'scroll',
       () => {
         if (this.viewport.scrollTop !== 0) {
@@ -1640,9 +1680,11 @@ export class MortgageChartsManager {
     let touchDir = 0;
     let touchReversed = false;
 
-    this.viewport.addEventListener(
+    this.listen(
+      this.viewport,
       'touchstart',
       (e) => {
+        const te = e as TouchEvent;
         this.lastTouchAt = Date.now();
         this.flushDirtySlides();
         this.isTouchScrubbing = false;
@@ -1650,9 +1692,9 @@ export class MortgageChartsManager {
         touchFirstMoveTime = 0;
         touchDir = 0;
         touchReversed = false;
-        if (e.touches[0]) {
-          touchStartX = e.touches[0].clientX;
-          touchStartY = e.touches[0].clientY;
+        if (te.touches[0]) {
+          touchStartX = te.touches[0].clientX;
+          touchStartY = te.touches[0].clientY;
           touchLastX = touchStartX;
           touchStartTime = Date.now();
         }
@@ -1661,10 +1703,12 @@ export class MortgageChartsManager {
     );
 
     // Capture phase ensures vertical page-scroll classification runs BEFORE child canvas bubbling touchmove handlers
-    this.viewport.addEventListener(
+    this.listen(
+      this.viewport,
       'touchmove',
       (e) => {
-        const t = e.touches[0];
+        const te = e as TouchEvent;
+        const t = te.touches[0];
         if (!t) return;
         const dx = t.clientX - touchStartX;
         const dy = t.clientY - touchStartY;
@@ -1685,15 +1729,17 @@ export class MortgageChartsManager {
       { passive: true, capture: true }
     );
 
-    this.viewport.addEventListener(
+    this.listen(
+      this.viewport,
       'touchend',
       (e) => {
+        const te = e as TouchEvent;
         const wasScrubbing = this.isTouchScrubbing;
         this.isTouchScrubbing = false;
         this.isVerticalTouchScroll = false;
-        if (!e.changedTouches[0]) return;
-        const deltaX = e.changedTouches[0].clientX - touchStartX;
-        const deltaY = e.changedTouches[0].clientY - touchStartY;
+        if (!te.changedTouches[0]) return;
+        const deltaX = te.changedTouches[0].clientX - touchStartX;
+        const deltaY = te.changedTouches[0].clientY - touchStartY;
         const elapsed = Date.now() - touchStartTime;
         const firstMoveDelay = touchFirstMoveTime > 0 ? touchFirstMoveTime - touchStartTime : 0;
 
@@ -1728,7 +1774,8 @@ export class MortgageChartsManager {
       { passive: true }
     );
 
-    this.viewport.addEventListener(
+    this.listen(
+      this.viewport,
       'touchcancel',
       () => {
         this.isTouchScrubbing = false;
@@ -1739,23 +1786,24 @@ export class MortgageChartsManager {
     );
 
     // 7. Keyboard Navigation (Left / Right Arrow for slides; Up / Down / Enter / Escape for chart points)
-    this.viewport.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowLeft' && this.activeIndex > 0) {
-        e.preventDefault();
+    this.listen(this.viewport, 'keydown', (e) => {
+      const ke = e as KeyboardEvent;
+      if (ke.key === 'ArrowLeft' && this.activeIndex > 0) {
+        ke.preventDefault();
         this.setActiveIndex(this.activeIndex - 1, true);
-      } else if (e.key === 'ArrowRight' && this.activeIndex < this.slideCount - 1) {
-        e.preventDefault();
+      } else if (ke.key === 'ArrowRight' && this.activeIndex < this.slideCount - 1) {
+        ke.preventDefault();
         this.setActiveIndex(this.activeIndex + 1, true);
-      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        this.stepKeyboardPoint(e.key === 'ArrowDown' ? 1 : -1);
-      } else if (e.key === 'Enter' || e.key === ' ') {
+      } else if (ke.key === 'ArrowDown' || ke.key === 'ArrowUp') {
+        ke.preventDefault();
+        this.stepKeyboardPoint(ke.key === 'ArrowDown' ? 1 : -1);
+      } else if (ke.key === 'Enter' || ke.key === ' ') {
         const slide = this.slides[this.activeIndex];
         const chart = slide?.insight;
         if (chart?.apply && this.currentAnalysis && this.insightData) {
           const idx = this.insightHover[chart.id];
           if (idx !== null && idx !== undefined && chart.isClickable(this.currentAnalysis, this.insightData)) {
-            e.preventDefault();
+            ke.preventDefault();
             const action = chart.apply(idx, this.currentAnalysis, this.insightData);
             if (action) {
               this.hideTooltip();
@@ -1763,9 +1811,12 @@ export class MortgageChartsManager {
             }
           }
         }
-      } else if (e.key === 'Escape') {
-        this.clearBalanceHighlight(true);
-        this.hideTooltip(true);
+      } else if (ke.key === 'Escape') {
+        if (!this.tooltipEl.hidden || this.balanceHighlight) {
+          ke.preventDefault();
+          this.clearBalanceHighlight(true);
+          this.hideTooltip(true);
+        }
       }
     });
 
@@ -2022,39 +2073,45 @@ export class MortgageChartsManager {
       }
     };
 
-    this.canvasBalance.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
-    this.canvasBalance.addEventListener('mouseleave', clearBalanceHover);
+    this.listen(this.canvasBalance, 'mousemove', (e) => {
+      const me = e as MouseEvent;
+      handleMove(me.clientX, me.clientY);
+    });
+    this.listen(this.canvasBalance, 'mouseleave', clearBalanceHover);
 
-    this.canvasBalance.addEventListener('click', (e) => {
+    this.listen(this.canvasBalance, 'click', (e) => {
+      const me = e as MouseEvent;
       if (!this.hasLoan || !this.currentAnalysis) return;
       const rect = this.canvasBalance.getBoundingClientRect();
-      const jewelHit = this.findClosestMilestoneJewel(e.clientX - rect.left, e.clientY - rect.top, 18);
+      const jewelHit = this.findClosestMilestoneJewel(me.clientX - rect.left, me.clientY - rect.top, 18);
       if (jewelHit) {
         this.clearBalanceHighlight(false);
         this.hideTooltip(true);
         this.options.onMilestoneClick?.(jewelHit.milestone);
       } else if (Date.now() - this.lastTouchAt < 700) {
-        handleMove(e.clientX, e.clientY);
+        handleMove(me.clientX, me.clientY);
       }
     });
 
-    this.canvasBalance.addEventListener(
+    this.listen(
+      this.canvasBalance,
       'touchmove',
       (e) => {
+        const te = e as TouchEvent;
         if (this.isVerticalTouchScroll) return;
         clearTimeout(this.touchHideTimer);
         this.isTouchScrubbing = true;
-        if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
+        if (te.touches[0]) handleMove(te.touches[0].clientX, te.touches[0].clientY);
       },
       { passive: true }
     );
-    this.canvasBalance.addEventListener('touchend', () => {
+    this.listen(this.canvasBalance, 'touchend', () => {
       clearTimeout(this.touchHideTimer);
       if (this.isTouchScrubbing) {
         this.touchHideTimer = setTimeout(clearBalanceHover, 1500);
       }
     });
-    this.canvasBalance.addEventListener('touchcancel', clearBalanceHover, { passive: true });
+    this.listen(this.canvasBalance, 'touchcancel', clearBalanceHover, { passive: true });
   }
 
   // =========================================================================
@@ -2179,39 +2236,47 @@ export class MortgageChartsManager {
       }
     };
 
-    this.canvasLifetime.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
-    this.canvasLifetime.addEventListener('click', (e) => handleMove(e.clientX, e.clientY));
-    this.canvasLifetime.addEventListener('mouseleave', clearLifetimeHover);
+    this.listen(this.canvasLifetime, 'mousemove', (e) => {
+      const me = e as MouseEvent;
+      handleMove(me.clientX, me.clientY);
+    });
+    this.listen(this.canvasLifetime, 'click', (e) => {
+      const me = e as MouseEvent;
+      handleMove(me.clientX, me.clientY);
+    });
+    this.listen(this.canvasLifetime, 'mouseleave', clearLifetimeHover);
 
-    this.canvasLifetime.addEventListener(
+    this.listen(
+      this.canvasLifetime,
       'touchmove',
       (e) => {
+        const te = e as TouchEvent;
         if (this.isVerticalTouchScroll) return;
         clearTimeout(this.touchHideTimer);
         this.isTouchScrubbing = true;
-        if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
+        if (te.touches[0]) handleMove(te.touches[0].clientX, te.touches[0].clientY);
       },
       { passive: true }
     );
-    this.canvasLifetime.addEventListener('touchend', () => {
+    this.listen(this.canvasLifetime, 'touchend', () => {
       clearTimeout(this.touchHideTimer);
       if (this.isTouchScrubbing) {
         this.touchHideTimer = setTimeout(clearLifetimeHover, 1500);
       }
     });
-    this.canvasLifetime.addEventListener('touchcancel', clearLifetimeHover, { passive: true });
+    this.listen(this.canvasLifetime, 'touchcancel', clearLifetimeHover, { passive: true });
 
     // Legend hover triggers
     const legendEl = document.getElementById('chart-legend-lifetime');
     legendEl?.querySelectorAll<HTMLElement>('.legend-item').forEach((item) => {
-      item.addEventListener('mouseenter', () => {
+      this.listen(item, 'mouseenter', () => {
         const cat = item.dataset.cat as 'extra' | 'principal' | 'interest';
         if (cat && this.hoverLifetimeSegment !== cat) {
           this.hoverLifetimeSegment = cat;
           this.drawLifetimeChart();
         }
       });
-      item.addEventListener('mouseleave', () => {
+      this.listen(item, 'mouseleave', () => {
         if (this.hoverLifetimeSegment !== null) {
           this.hoverLifetimeSegment = null;
           this.drawLifetimeChart();
@@ -2291,39 +2356,47 @@ export class MortgageChartsManager {
       }
     };
 
-    this.canvasCashFlow.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
-    this.canvasCashFlow.addEventListener('click', (e) => handleMove(e.clientX, e.clientY));
-    this.canvasCashFlow.addEventListener('mouseleave', clearCashFlowHover);
+    this.listen(this.canvasCashFlow, 'mousemove', (e) => {
+      const me = e as MouseEvent;
+      handleMove(me.clientX, me.clientY);
+    });
+    this.listen(this.canvasCashFlow, 'click', (e) => {
+      const me = e as MouseEvent;
+      handleMove(me.clientX, me.clientY);
+    });
+    this.listen(this.canvasCashFlow, 'mouseleave', clearCashFlowHover);
 
-    this.canvasCashFlow.addEventListener(
+    this.listen(
+      this.canvasCashFlow,
       'touchmove',
       (e) => {
+        const te = e as TouchEvent;
         if (this.isVerticalTouchScroll) return;
         clearTimeout(this.touchHideTimer);
         this.isTouchScrubbing = true;
-        if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
+        if (te.touches[0]) handleMove(te.touches[0].clientX, te.touches[0].clientY);
       },
       { passive: true }
     );
-    this.canvasCashFlow.addEventListener('touchend', () => {
+    this.listen(this.canvasCashFlow, 'touchend', () => {
       clearTimeout(this.touchHideTimer);
       if (this.isTouchScrubbing) {
         this.touchHideTimer = setTimeout(clearCashFlowHover, 1500);
       }
     });
-    this.canvasCashFlow.addEventListener('touchcancel', clearCashFlowHover, { passive: true });
+    this.listen(this.canvasCashFlow, 'touchcancel', clearCashFlowHover, { passive: true });
 
     // Cash Flow Legend hover triggers
     const legendEl = document.getElementById('chart-legend-cashflow');
     legendEl?.querySelectorAll<HTMLElement>('.legend-item').forEach((item) => {
-      item.addEventListener('mouseenter', () => {
+      this.listen(item, 'mouseenter', () => {
         const cat = item.dataset.cat as 'extra' | 'principal' | 'interest';
         if (cat) {
           this.hoverCashFlowCategory = cat;
           this.drawCashFlowChart();
         }
       });
-      item.addEventListener('mouseleave', () => {
+      this.listen(item, 'mouseleave', () => {
         this.hoverCashFlowCategory = null;
         this.drawCashFlowChart();
       });
@@ -2338,6 +2411,10 @@ export class MortgageChartsManager {
     }
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    for (const cleanup of this.domListenerCleanups) {
+      cleanup();
+    }
+    this.domListenerCleanups.length = 0;
     if (this.onWindowScroll) {
       window.removeEventListener('scroll', this.onWindowScroll);
       this.onWindowScroll = null;

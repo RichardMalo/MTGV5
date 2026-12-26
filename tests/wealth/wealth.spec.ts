@@ -484,4 +484,108 @@ describe('TrueWealth Core Financial Engine', () => {
     expect(bearBrief).toContain('net market loss');
     expect(bearBrief).not.toContain('compound growth');
   });
+
+  it('keeps effective 90-year horizon cap consistent across CSV filename, CSV rows, and Executive Summary', () => {
+    const capped = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'age',
+      startAge: 0,
+      endAge: 100
+    });
+    expect(capped.plan.horizonYears).toBe(90);
+
+    const filename = wlthBuildCsvFilename(capped, 'yearly');
+    expect(filename).toContain('age0-90');
+    expect(filename).not.toContain('age0-100');
+
+    const summary = wlthBuildExecutiveSummary(capped);
+    expect(summary).toContain('Horizon: Age 0 → Age 90 (90 yrs');
+    expect(summary).not.toContain('Age 100');
+
+    const csvLines = wlthBuildScheduleCsv(capped, 'yearly').split('\n');
+    const lastRowCols = csvLines[csvLines.length - 1]!.split(',');
+    expect(Number(lastRowCols[2])).toBeCloseTo(90, 1);
+  });
+
+  it('rounds compact money boundaries cleanly without emitting $1000k/$1000M/$1000B or $10.0M/$100.0M (P2-12)', () => {
+    expect(wlthFormatCompactMoney(999_499, 'USD')).toBe('$999k');
+    expect(wlthFormatCompactMoney(999_500, 'USD')).toBe('$1M');
+    expect(wlthFormatCompactMoney(999_499_999, 'USD')).toBe('$999M');
+    expect(wlthFormatCompactMoney(999_500_000, 'USD')).toBe('$1B');
+    expect(wlthFormatCompactMoney(999_499_999_999, 'USD')).toBe('$999B');
+    expect(wlthFormatCompactMoney(999_500_000_000, 'USD')).toBe('$1T');
+    expect(wlthFormatCompactMoney(999_499_999_999_999, 'USD')).toBe('$999T');
+    expect(wlthFormatCompactMoney(10_040_000, 'USD')).toBe('$10M');
+    expect(wlthFormatCompactMoney(99_960_000, 'USD')).toBe('$100M');
+    expect(wlthFormatCompactMoney(9_996_000, 'USD')).toBe('$10M');
+    expect(wlthFormatCompactMoney(99_950, 'USD')).toBe('$100k');
+    expect(wlthFormatCompactMoney(-999_499, 'USD')).toBe('−$999k');
+    expect(wlthFormatCompactMoney(-999_500, 'USD')).toBe('−$1M');
+  });
+
+  it('falls back cleanly on invalid endDate and validates oneTimeBoostDate consistently across simulation and exports (P2-15 & P2-10)', () => {
+    // Invalid calendar endDate (Feb 30) and year > 2200 fall back to fallbackEnd instead of collapsing horizon to 0
+    const badFebEnd = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2030-02-30'
+    });
+    expect(badFebEnd.plan.horizonYears).toBe(47);
+    expect(badFebEnd.inputs.endDate).toBe('2073-01-01');
+
+    const overYearEnd = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2300-01-01'
+    });
+    expect(overYearEnd.plan.horizonYears).toBe(47);
+    expect(overYearEnd.inputs.endDate).toBe('2073-01-01');
+
+    // Out-of-range boostDate (year > 2200 or impossible calendar date) is stripped to '' so simulation & summary match
+    const badBoost = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startingSum: 0,
+      contributionAmount: 0,
+      oneTimeBoost: 10_000,
+      oneTimeBoostDate: '2300-01-01'
+    });
+    expect(badBoost.inputs.oneTimeBoostDate).toBe('');
+    expect(badBoost.plan.totalInvested).toBeCloseTo(10_000, 2);
+    expect(wlthBuildExecutiveSummary(badBoost)).toContain('+$10,000 boost');
+
+    expect(
+      wlthSanitizeInputs({ ...WLTH_DEFAULT_INPUTS, oneTimeBoost: 10_000, oneTimeBoostDate: '2030-02-30' }).oneTimeBoostDate
+    ).toBe('');
+
+    // Valid post-horizon boostDate (within 1900–2200) is preserved, excluded from total, warned, and omitted from summary
+    const postHorizonBoost = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2050-01-01',
+      startingSum: 1_000,
+      contributionAmount: 0,
+      oneTimeBoost: 10_000,
+      oneTimeBoostDate: '2060-01-01'
+    });
+    expect(postHorizonBoost.inputs.oneTimeBoostDate).toBe('2060-01-01');
+    expect(postHorizonBoost.plan.totalInvested).toBeCloseTo(1_000, 2);
+    expect(postHorizonBoost.notes.some((n) => n.text.includes('falls after your target horizon'))).toBe(true);
+    expect(wlthBuildExecutiveSummary(postHorizonBoost)).not.toContain('+$10,000 boost');
+
+    // Today's Dollars lens parity in Smart Notes & CSV headers (P2-10)
+    const realFee = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      feeRate: 1.0,
+      inflationRate: 2.5,
+      showRealDollars: true
+    });
+    const feeNote = realFee.notes.find((n) => n.action?.patch.feeRate === 0.03);
+    expect(feeNote?.text).toContain("in today's dollars");
+    expect(feeNote?.text).toContain('nominal');
+    expect(wlthBuildScheduleCsv(realFee, 'yearly').split('\n')[0]).toContain('Contributed (Nominal)');
+    expect(wlthBuildScheduleCsv(realFee, 'period').split('\n')[0]).toContain('Contribution (Nominal)');
+  });
 });

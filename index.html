@@ -342,7 +342,6 @@
             type="button"
             title="Appearance &amp; luminance (1–5)"
             aria-label="Appearance and luminance menu"
-            aria-haspopup="true"
             aria-expanded="false"
             aria-controls="theme-popover"
           >
@@ -430,8 +429,8 @@
         </div>
 
         <div class="segmented" role="radiogroup" aria-label="Calculator mode">
-          <button type="button" class="seg-btn active" data-mode="purchase" role="radio" aria-checked="true">Buying a home</button>
-          <button type="button" class="seg-btn" data-mode="existing" role="radio" aria-checked="false">I have a mortgage</button>
+          <button type="button" class="seg-btn active" data-mode="purchase" role="radio" aria-checked="true" tabindex="0">Buying a home</button>
+          <button type="button" class="seg-btn" data-mode="existing" role="radio" aria-checked="false" tabindex="-1">I have a mortgage</button>
         </div>
 
         <div data-show="purchase">
@@ -589,10 +588,10 @@
           </div>
 
           <div class="field extra-timing-field">
-            <label id="extra-timing-label">Apply extra each month</label>
+            <span class="field-label" id="extra-timing-label">Apply extra each month</span>
             <div class="segmented segmented-compact" id="extra-timing-switch" role="radiogroup" aria-labelledby="extra-timing-label">
-              <button type="button" class="seg-btn" data-extra-timing="start" role="radio" aria-checked="false">Beginning of month</button>
-              <button type="button" class="seg-btn active" data-extra-timing="end" role="radio" aria-checked="true">End of month</button>
+              <button type="button" class="seg-btn" data-extra-timing="start" role="radio" aria-checked="false" tabindex="-1">Beginning of month</button>
+              <button type="button" class="seg-btn active" data-extra-timing="end" role="radio" aria-checked="true" tabindex="0">End of month</button>
             </div>
           </div>
 
@@ -605,10 +604,10 @@
           </div>
 
           <div class="field lump-timing-field">
-            <label id="lump-timing-label">Apply yearly lump sum</label>
+            <span class="field-label" id="lump-timing-label">Apply yearly lump sum</span>
             <div class="segmented segmented-compact" id="lump-timing-switch" role="radiogroup" aria-labelledby="lump-timing-label">
-              <button type="button" class="seg-btn" data-lump-timing="start" role="radio" aria-checked="false">Beginning of year</button>
-              <button type="button" class="seg-btn active" data-lump-timing="end" role="radio" aria-checked="true">End of year</button>
+              <button type="button" class="seg-btn" data-lump-timing="start" role="radio" aria-checked="false" tabindex="-1">Beginning of year</button>
+              <button type="button" class="seg-btn active" data-lump-timing="end" role="radio" aria-checked="true" tabindex="0">End of year</button>
             </div>
           </div>
 
@@ -749,7 +748,8 @@
       </form>
 
       <!-- ================= RESULTS ================= -->
-      <section class="results">
+      <section class="results" aria-labelledby="results-heading">
+        <h2 class="sr-only" id="results-heading">Mortgage Results &amp; Projections</h2>
         <!-- Dedicated concise live region so screen readers get calm summaries instead of table chatter -->
         <div id="sr-summary" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
@@ -955,7 +955,7 @@
               <div class="field goal-field-sm">
                 <label for="in-goal-years">In years</label>
                 <div class="input-wrap goal-input-wrap">
-                  <input id="in-goal-years" type="number" inputmode="decimal" min="1" max="40" step="any" value="15" />
+                  <input id="in-goal-years" type="number" inputmode="decimal" min="0.5" max="40" step="any" value="15" />
                   <span class="suffix">yrs</span>
                 </div>
               </div>
@@ -1216,24 +1216,25 @@
           </div>
         </div>
 
-        <details class="card schedule" id="schedule-details" open>
-          <summary class="card-title schedule-summary">
-            <span class="schedule-summary-content">
-              <span class="schedule-summary-title">
-                <span class="schedule-chevron-pill" aria-hidden="true">
-                  <svg class="expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="6 9 12 15 18 9" />
-                  </svg>
-                  <span class="schedule-expand-cue">Expand</span>
+        <div class="card schedule-shell">
+          <span class="schedule-switch schedule-header-switch" role="radiogroup" aria-label="Schedule interval">
+            <button type="button" class="schedule-switch-btn active" data-schedule-view="yearly" role="radio" aria-checked="true" tabindex="0">Yearly</button>
+            <button type="button" class="schedule-switch-btn" id="schedule-btn-period" data-schedule-view="monthly" role="radio" aria-checked="false" tabindex="-1">Monthly</button>
+          </span>
+          <details class="schedule" id="schedule-details" open>
+            <summary class="card-title schedule-summary">
+              <span class="schedule-summary-content">
+                <span class="schedule-summary-title">
+                  <span class="schedule-chevron-pill" aria-hidden="true">
+                    <svg class="expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                    <span class="schedule-expand-cue">Expand</span>
+                  </span>
+                  <span id="schedule-title">Yearly schedule</span>
                 </span>
-                <span id="schedule-title">Yearly schedule</span>
               </span>
-              <span class="schedule-switch" role="radiogroup" aria-label="Schedule interval">
-                <button type="button" class="schedule-switch-btn active" data-schedule-view="yearly" role="radio" aria-checked="true">Yearly</button>
-                <button type="button" class="schedule-switch-btn" id="schedule-btn-period" data-schedule-view="monthly" role="radio" aria-checked="false">Monthly</button>
-              </span>
-            </span>
-          </summary>
+            </summary>
           <!-- Prada Milestone Horizons Showcase -->
           <div class="milestones-showcase-wrap" id="milestones-showcase-wrap">
             <div class="milestones-showcase-header">
@@ -1254,8 +1255,8 @@
                 <span class="schedule-hint-arrow" aria-hidden="true">↑</span>
               </div>
               <span class="schedule-switch schedule-switch-inline" id="schedule-switch-inline" role="radiogroup" aria-label="Amortization table interval">
-                <button type="button" class="schedule-switch-btn active" id="schedule-inline-btn-yearly" data-schedule-view="yearly" role="radio" aria-checked="true">Yearly</button>
-                <button type="button" class="schedule-switch-btn" id="schedule-inline-btn-period" data-schedule-view="monthly" role="radio" aria-checked="false">Monthly</button>
+                <button type="button" class="schedule-switch-btn active" id="schedule-inline-btn-yearly" data-schedule-view="yearly" role="radio" aria-checked="true" tabindex="0">Yearly</button>
+                <button type="button" class="schedule-switch-btn" id="schedule-inline-btn-period" data-schedule-view="monthly" role="radio" aria-checked="false" tabindex="-1">Monthly</button>
               </span>
             </div>
           </div>
@@ -1298,7 +1299,8 @@
               <span>Print Statement</span>
             </button>
           </div>
-        </details>
+          </details>
+        </div>
       </section>
     </main>
 

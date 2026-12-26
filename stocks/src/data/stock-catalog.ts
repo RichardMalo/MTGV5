@@ -25,7 +25,7 @@ const STK_RAW_CATALOG: readonly CompactRow[] = [
   ["ABBV", "AbbVie", "Health Care", "Biotechnology", "US", "", "USD", 1, 0, ""],
   ["ABNB", "Airbnb", "Consumer Discretionary", "Hotels, Resorts & Cruise Lines", "US", "", "USD", 1, 0, ""],
   ["ABT", "Abbott Laboratories", "Health Care", "Health Care Equipment", "US", "", "USD", 1, 0, ""],
-  ["ABX.TO", "Barrick Gold Corp.", "Materials", "Gold", "CA", "TSX", "CAD", 0, 1, "GOLD"],
+  ["ABX.TO", "Barrick Gold Corp.", "Materials", "Gold", "CA", "TSX", "CAD", 0, 1, "B"],
   ["AC.TO", "Air Canada", "Industrials", "Passenger Airlines", "CA", "TSX", "CAD", 0, 1, ""],
   ["ACGL", "Arch Capital Group", "Financials", "Property & Casualty Insurance", "US", "", "USD", 1, 0, ""],
   ["ACN", "Accenture", "Information Technology", "IT Consulting & Other Services", "US", "", "USD", 1, 0, ""],
@@ -87,6 +87,7 @@ const STK_RAW_CATALOG: readonly CompactRow[] = [
   ["AXP", "American Express", "Financials", "Consumer Finance", "US", "", "USD", 1, 0, ""],
   ["AZN", "AstraZeneca PLC ADR", "Health Care", "Pharmaceuticals", "GB", "NASDAQ", "USD", 0, 0, ""],
   ["AZO", "AutoZone", "Consumer Discretionary", "Automotive Retail", "US", "", "USD", 1, 0, ""],
+  ["B", "Barrick Gold Corp.", "Materials", "Gold", "CA", "NYSE", "USD", 0, 0, "ABX.TO"],
   ["BA", "Boeing", "Industrials", "Aerospace & Defense", "US", "", "USD", 1, 0, ""],
   ["BABA", "Alibaba Group Holding ADR", "Consumer Discretionary", "Broadline Retail", "CN", "NYSE", "USD", 0, 0, ""],
   ["BAC", "Bank of America", "Financials", "Diversified Banks", "US", "", "USD", 1, 0, ""],
@@ -339,7 +340,6 @@ const STK_RAW_CATALOG: readonly CompactRow[] = [
   ["GLW", "Corning Inc.", "Information Technology", "Electronic Components", "US", "", "USD", 1, 0, ""],
   ["GM", "General Motors", "Consumer Discretionary", "Automobile Manufacturers", "US", "", "USD", 1, 0, ""],
   ["GNRC", "Generac", "Industrials", "Heavy Electrical Equipment", "US", "", "USD", 1, 0, ""],
-  ["GOLD", "Barrick Gold Corp.", "Materials", "Gold", "CA", "NYSE", "USD", 0, 0, "ABX.TO"],
   ["GOOG", "Alphabet Inc. (Class C)", "Communication Services", "Interactive Media & Services", "US", "", "USD", 1, 0, ""],
   ["GOOGL", "Alphabet Inc. (Class A)", "Communication Services", "Interactive Media & Services", "US", "", "USD", 1, 0, ""],
   ["GOOS", "Canada Goose Holdings Inc.", "Consumer Discretionary", "Apparel, Accessories & Luxury Goods", "CA", "NYSE", "USD", 0, 0, "GOOS.TO"],
@@ -628,7 +628,7 @@ const STK_RAW_CATALOG: readonly CompactRow[] = [
   ["SCHW", "Charles Schwab Corporation", "Financials", "Investment Banking & Brokerage", "US", "", "USD", 1, 0, ""],
   ["SE", "Sea Ltd. ADR", "Communication Services", "Interactive Home Entertainment", "SG", "NYSE", "USD", 0, 0, ""],
   ["SHEL", "Shell PLC ADR", "Energy", "Integrated Oil & Gas", "GB", "NYSE", "USD", 0, 0, ""],
-  ["SHOP", "Shopify Inc.", "Information Technology", "Internet Services & Infrastructure", "CA", "NYSE", "USD", 0, 0, "SHOP.TO"],
+  ["SHOP", "Shopify Inc.", "Information Technology", "Internet Services & Infrastructure", "CA", "NASDAQ", "USD", 0, 0, "SHOP.TO"],
   ["SHOP.TO", "Shopify Inc.", "Information Technology", "Internet Services & Infrastructure", "CA", "TSX", "CAD", 0, 1, "SHOP"],
   ["SHW", "Sherwin-Williams", "Materials", "Specialty Chemicals", "US", "", "USD", 1, 0, ""],
   ["SIA.TO", "Sienna Senior Living Inc.", "Health Care", "Health Care Facilities", "CA", "TSX", "CAD", 0, 1, ""],
@@ -856,3 +856,5 @@ export const STK_CATALOG_BY_SYMBOL: ReadonlyMap<string, StockCatalogEntry> = new
 export const STK_SP500_COUNT = 503;
 export const STK_CANADIAN_COUNT = 236;
 export const STK_TSX_COUNT = 167;
+export const STK_US_LISTED_COUNT = STK_STOCK_CATALOG.filter((item) => item.country !== 'CA').length;
+export const STK_TOTAL_CATALOG_COUNT = STK_STOCK_CATALOG.length;

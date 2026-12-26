@@ -29,13 +29,23 @@ export const STK_SECTOR_PE_BENCHMARKS: Readonly<Record<string, number>> = {
 
 /** More granular Sub-Industry / Yahoo Industry keyword benchmarks (ordered from most specific to general) */
 const STK_INDUSTRY_KEYWORDS: ReadonlyArray<readonly [pattern: RegExp, benchmark: number, label: string]> = [
-  // ETFs first so sector words inside ETF labels (e.g. "Canadian Banks ETF", "Semiconductor ETF") classify cleanly
+  // ETFs first so sector words inside ETF labels classify cleanly against their true sector benchmarks
   [/canadian banks.*etf/i, 13, 'Canadian Banks ETF'],
   [/fixed income.*etf|bond.*etf|treasury.*etf|cash.*etf|money market.*etf/i, 20, 'Fixed Income / Cash ETF'],
   [/balanced.*etf|all-in-one.*etf|asset allocation.*etf/i, 21, 'Balanced ETF'],
   [/canadian.*etf/i, 17, 'Canadian Index ETF'],
   [/semiconductor.*etf|tech.*etf|growth.*etf|innovation.*etf|ai.*etf|robotics.*etf/i, 30, 'Growth / Tech ETF'],
   [/dividend.*etf|value.*etf|income.*etf/i, 17, 'Dividend / Value ETF'],
+  [/energy.*etf|oil.*etf|gas.*etf/i, 13, 'Energy Sector ETF'],
+  [/financial.*etf|bank.*etf|insurance.*etf/i, 15, 'Financials Sector ETF'],
+  [/real estate.*etf|reit.*etf/i, 28, 'Real Estate ETF'],
+  [/utilit.*etf/i, 19, 'Utilities Sector ETF'],
+  [/health\s*care.*etf|biotech.*etf|pharma.*etf/i, 23, 'Health Care Sector ETF'],
+  [/industrial.*etf|aerospace.*etf|defense.*etf/i, 24, 'Industrials Sector ETF'],
+  [/material.*etf|mining.*etf|gold.*etf|metals.*etf/i, 18, 'Materials Sector ETF'],
+  [/consumer staples.*etf/i, 22, 'Consumer Staples ETF'],
+  [/consumer discretionary.*etf|retail.*etf/i, 25, 'Consumer Discretionary ETF'],
+  [/communication.*etf|telecom.*etf|media.*etf/i, 22, 'Communication Services ETF'],
   [/etf|market index|index fund/i, 23, 'Market Index'],
 
   // REITs & Real Estate BEFORE telecom / hotel / retail so Telecom Tower REITs & Hotel REITs stay REITs (28x)

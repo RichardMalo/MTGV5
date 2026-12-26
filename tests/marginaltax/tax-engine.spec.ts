@@ -24,6 +24,8 @@ import {
   taxFormatPercent,
   taxParseCurrencyInput
 } from '../../MarginalTax/src/core/format.js';
+import { computeNext1kTaxImpact, computeNextDollarCents } from '../../MarginalTax/src/main.js';
+import { TaxChartsManager, buildRateCurveApplyAction } from '../../MarginalTax/src/charts/tax-charts.js';
 import type { ProvinceCode } from '../../MarginalTax/src/core/types.js';
 
 describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () => {
@@ -289,7 +291,7 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
     }
     expect(nu.combinedSlices.reduce((s, sl) => s + sl.taxInSlice, 0)).toBeCloseTo(nu.totalTax, 2);
 
-    // 5. &ohp=1 only serialized for Ontario
+    // 5. &ohp=1 is preserved consistently in serialized URLs even when viewing another province
     const bcUrl = taxSerializeUrlInputs({
       province: 'BC',
       year: 2026,
@@ -299,7 +301,7 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
       includeEmploymentAmount: false,
       payMode: 'annual'
     });
-    expect(bcUrl).not.toContain('ohp=');
+    expect(bcUrl).toContain('ohp=1');
 
     // 6. fr-CA decimal comma parses without breaking English Backspace
     expect(taxParseCurrencyInput('75 000,50 $')).toBe(75_000.5);
@@ -315,15 +317,16 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
     expect(excessAnalysis.selected.taxableIncome).toBe(0);
     expect(excessAnalysis.notes.some((n) => n.text.includes('capped at your $8,000 earned income'))).toBe(true);
 
-    // 2. Non-Ontario province with stale includeOhp: true does not leak OHP into Ontario comparison row or CSV title
-    const bcWithStaleOhp = analyzeTax({ province: 'BC', year: 2026, income: 75_000, includeOhp: true, rrspContribution: 5_000 });
-    const onRowInBc = bcWithStaleOhp.allProvinces.find((p) => p.province === 'ON')!;
-    expect(onRowInBc.ontarioHealthPremium).toBe(0);
-    const csv = taxBuildComparisonCsv(bcWithStaleOhp);
+    // 2. Ontario row in allProvinces stays consistent with includeOhp: true when viewing another province, while non-ON rows stay $0 OHP
+    const bcWithOhp = analyzeTax({ province: 'BC', year: 2026, income: 75_000, includeOhp: true, rrspContribution: 5_000 });
+    const onRowInBc = bcWithOhp.allProvinces.find((p) => p.province === 'ON')!;
+    expect(onRowInBc.ontarioHealthPremium).toBe(600);
+    expect(bcWithOhp.selected.ontarioHealthPremium).toBe(0);
+    const csv = taxBuildComparisonCsv(bcWithOhp);
     expect(csv.split('\n')[0]).not.toContain('Incl. ON Health Premium');
     expect(csv.split('\n')[1]).toContain('Gross Income,RRSP Deduction,Taxable Income');
     // Next bracket note qualifies "taxable income" when RRSP deduction is active
-    expect(bcWithStaleOhp.notes.some((n) => n.text.includes('taxable income'))).toBe(true);
+    expect(bcWithOhp.notes.some((n) => n.text.includes('taxable income'))).toBe(true);
 
     // 3. Ontario Surtax note accurately distinguishes Tier 1 (20%) vs Tier 2 (20% + 36% / 56% combined)
     const onTier1 = analyzeTax({ province: 'ON', year: 2026, income: 100_000 });
@@ -334,5 +337,103 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
     const onTier2 = analyzeTax({ province: 'ON', year: 2026, income: 200_000 });
     const tier2Note = onTier2.notes.find((n) => n.text.includes('Ontario Surtax active'))!;
     expect(tier2Note.text).toContain('20% + 36% tiers / 56% combined');
+  });
+
+  it('computes accurate next-$1,000 tax at $9,999,500 and $10,000,000 without TAX_MAX_INCOME clamping', () => {
+    const opts = { rrspContribution: 0, includeOhp: false, includeEmploymentAmount: false };
+
+    const at9999500 = calculateProvinceTax('ON', 2026, 9_999_500, opts);
+    const nextAt9999500 = computeNext1kTaxImpact(at9999500, opts);
+    expect(nextAt9999500.effRate1k * 100).toBeCloseTo(53.53, 2);
+    expect(nextAt9999500.tax1k).toBeCloseTo(535.3, 1);
+    expect(nextAt9999500.keep1k).toBeCloseTo(464.7, 1);
+
+    const at10m = calculateProvinceTax('ON', 2026, 10_000_000, opts);
+    const nextAt10m = computeNext1kTaxImpact(at10m, opts);
+    expect(nextAt10m.effRate1k * 100).toBeCloseTo(53.53, 2);
+    expect(nextAt10m.tax1k).toBeCloseTo(535.3, 1);
+    expect(nextAt10m.keep1k).toBeCloseTo(464.7, 1);
+
+    // Below TAX_MAX_INCOME still captures Ontario Health Premium ramp faithfully
+    const onOhpOpts = { rrspContribution: 0, includeOhp: true, includeEmploymentAmount: false };
+    const at200k = calculateProvinceTax('ON', 2026, 200_000, onOhpOpts);
+    const nextAt200k = computeNext1kTaxImpact(at200k, onOhpOpts);
+    expect(nextAt200k.tax1k).toBeGreaterThan(600); // includes +$150 OHP jump from $750 -> $900
+  });
+
+  it('rounds hero keep/tax next-dollar cents complementarily to always sum to 100.0¢ across edge brackets', () => {
+    const edgeRates = [0.2965, 0.1905, 0.2675, 0.2895, 0.3325];
+    for (const rate of edgeRates) {
+      const { keepCents, taxCents } = computeNextDollarCents(rate);
+      expect(Number(keepCents) + Number(taxCents), `rate ${(rate * 100).toFixed(2)}%`).toBeCloseTo(100.0, 5);
+    }
+
+    // Verify exact live default Ontario 2026 @ $75,000 (29.65%) and ON $40,000 (19.05%)
+    const on75 = calculateProvinceTax('ON', 2026, 75_000);
+    expect(computeNextDollarCents(on75.marginal.ordinary)).toEqual({ keepCents: '70.3', taxCents: '29.7' });
+    const on40 = calculateProvinceTax('ON', 2026, 40_000);
+    expect(computeNextDollarCents(on40.marginal.ordinary)).toEqual({ keepCents: '80.9', taxCents: '19.1' });
+  });
+
+  it('rounds fractional Rate Curve click incomes to exact integers in both helper and TaxChartsManager.applyAt', () => {
+    expect(buildRateCurveApplyAction(94901.39158469946)).toEqual({
+      patch: { income: 94_901 },
+      message: 'Income set to $94,901'
+    });
+    expect(buildRateCurveApplyAction(53890.5)).toEqual({
+      patch: { income: 53_891 },
+      message: 'Income set to $53,891'
+    });
+
+    // Verify TaxChartsManager.prototype.applyAt routes Rate Curve clicks through rounded integers
+    const applied: Array<{ patch: { income?: number }; message: string }> = [];
+    const fakeManager = {
+      onApply: (action: { patch: { income?: number }; message: string }) => applied.push(action),
+      cachedRatePts: [{ income: 94901.39158469946 }, { income: 53890.5 }]
+    };
+    const applyAt = (
+      TaxChartsManager.prototype as unknown as {
+        applyAt: (this: typeof fakeManager, slide: { id: 'rates' }, idx: number) => void;
+      }
+    ).applyAt;
+    applyAt.call(fakeManager, { id: 'rates' }, 0);
+    applyAt.call(fakeManager, { id: 'rates' }, 1);
+    expect(applied).toEqual([
+      { patch: { income: 94_901 }, message: 'Income set to $94,901' },
+      { patch: { income: 53_891 }, message: 'Income set to $53,891' }
+    ]);
+  });
+
+  it('keeps Ontario Health Premium consistent across allProvinces and serialized URLs when another province is active', () => {
+    const onPinned = analyzeTax({ province: 'ON', year: 2026, income: 75_000, includeOhp: true });
+    const abActive = analyzeTax({ province: 'AB', year: 2026, income: 75_000, includeOhp: true });
+
+    const onRowWhileAbActive = abActive.allProvinces.find((p) => p.province === 'ON')!;
+    expect(onRowWhileAbActive.ontarioHealthPremium).toBe(750);
+    expect(onRowWhileAbActive.totalTax).toBeCloseTo(onPinned.selected.totalTax, 6);
+    expect(onRowWhileAbActive.afterTaxIncome).toBeCloseTo(onPinned.selected.afterTaxIncome, 6);
+    expect(abActive.selected.ontarioHealthPremium).toBe(0);
+
+    const abShareUrl = taxSerializeUrlInputs(abActive.inputs);
+    expect(abShareUrl).toContain('prov=AB');
+    expect(abShareUrl).toContain('ohp=1');
+    expect(taxParseUrlInputs(abShareUrl)?.includeOhp).toBe(true);
+  });
+
+  it('skips degenerate <$2 Nunavut bracket slivers in nextBracketThreshold (2026 & 2027) while keeping valid ON surtax boundaries', () => {
+    const nu2026 = calculateProvinceTax('NU', 2026, 150_000);
+    expect(nu2026.nextBracketThreshold).toBe(181_440);
+    expect(nu2026.roomToNextBracket).toBe(31_440);
+    expect(nu2026.nextBracketRate! * 100).toBeCloseTo(40.79, 1);
+
+    const nu2027 = calculateProvinceTax('NU', 2027, 150_000);
+    expect(nu2027.nextBracketThreshold).toBe(186_157);
+    expect(nu2027.roomToNextBracket).toBe(36_157);
+    expect(nu2027.nextBracketRate! * 100).toBeCloseTo(40.79, 1);
+
+    // Still catches real non-sliver surtax boundaries within $1 of taxableIncome
+    const on94901 = calculateProvinceTax('ON', 2026, 94_901);
+    expect(on94901.nextBracketThreshold!).toBeCloseTo(94_901.37, 1);
+    expect(on94901.nextBracketRate! * 100).toBeCloseTo(31.48, 2);
   });
 });

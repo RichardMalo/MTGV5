@@ -304,7 +304,6 @@
               type="button"
               title="Appearance &amp; luminance (1–5)"
               aria-label="Appearance and luminance menu"
-              aria-haspopup="true"
               aria-expanded="false"
               aria-controls="theme-popover"
             >
@@ -602,7 +601,7 @@
           </div>
 
           <div class="hero-sub" id="out-hero-sub"></div>
-          <div class="hero-scope-cue">Income tax only — excludes CPP/QPP &amp; EI payroll deductions</div>
+          <div class="hero-scope-cue" id="out-hero-scope-cue">Income tax only — excludes CPP/QPP &amp; EI payroll deductions</div>
         </div>
 
         <!-- 3 Stat Cards -->
@@ -722,6 +721,7 @@
               <div class="legend">
                 <span><i class="swatch plan"></i>Selected province</span>
                 <span><i class="swatch keep"></i>Other provinces / territories</span>
+                <span id="legend-provinces-pinned" hidden><i class="swatch pinned"></i>Pinned Plan A province</span>
                 <span class="legend-note">Click any bar to switch province</span>
               </div>
             </div>
@@ -784,33 +784,35 @@
         </div>
 
         <!-- All 13 Provinces Comparison Table & Detailed Federal/Provincial Brackets -->
-        <details class="card schedule" id="table-details" open>
-          <summary class="card-title schedule-summary">
-            <span class="schedule-summary-content">
-              <span class="schedule-summary-title">
-                <span class="schedule-chevron-pill" aria-hidden="true">
-                  <svg class="expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="6 9 12 15 18 9" />
-                  </svg>
-                  <span class="schedule-expand-cue">Expand</span>
+        <div class="card schedule-shell">
+          <span class="schedule-switch schedule-header-switch" id="table-view-switch" role="radiogroup" aria-label="Tax table view">
+            <button type="button" class="schedule-switch-btn active" id="tab-view-provinces" data-table-view="provinces" role="radio" aria-checked="true" tabindex="0">All Provinces</button>
+            <button type="button" class="schedule-switch-btn" id="tab-view-brackets" data-table-view="brackets" role="radio" aria-checked="false" tabindex="-1">Your Brackets</button>
+          </span>
+          <details class="schedule" id="table-details" open>
+            <summary class="card-title schedule-summary">
+              <span class="schedule-summary-content">
+                <span class="schedule-summary-title">
+                  <span class="schedule-chevron-pill" aria-hidden="true">
+                    <svg class="expand-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                    <span class="schedule-expand-cue">Expand</span>
+                  </span>
+                  <span id="table-card-title">All provinces &amp; territories</span>
                 </span>
-                <span id="table-card-title">All provinces &amp; territories</span>
               </span>
-              <span class="schedule-switch" id="table-view-switch" role="radiogroup" aria-label="Tax table view">
-                <button type="button" class="schedule-switch-btn active" id="tab-view-provinces" data-table-view="provinces" role="radio" aria-checked="true" tabindex="0">All Provinces</button>
-                <button type="button" class="schedule-switch-btn" id="tab-view-brackets" data-table-view="brackets" role="radio" aria-checked="false" tabindex="-1">Your Brackets</button>
-              </span>
-            </span>
-          </summary>
+            </summary>
 
-          <!-- View 1: All 13 Provinces & Territories Table (like EY / Canadian Tax Comparison) -->
-          <div id="view-provinces-panel">
-            <div class="table-subbar">
-              <span id="provinces-table-caption">Click any province or territory row to switch your calculator instantly.</span>
-            </div>
-            <div class="table-wrap">
-              <table id="provinces-table" class="provinces-table">
-                <thead>
+            <!-- View 1: All 13 Provinces & Territories Table (like EY / Canadian Tax Comparison) -->
+            <div id="view-provinces-panel">
+              <div class="table-subbar">
+                <span id="provinces-table-caption">Click any province or territory row to switch your calculator instantly.</span>
+              </div>
+              <div class="table-wrap">
+                <table id="provinces-table" class="provinces-table" aria-describedby="provinces-table-caption">
+                  <caption class="sr-only">All 13 Canadian provinces and territories personal income tax comparison</caption>
+                  <thead>
                   <tr>
                     <th class="col-prov">Province</th>
                     <th class="col-num">Tax<br/>Payable</th>
@@ -902,11 +904,13 @@
             </button>
           </div>
         </details>
+        </div>
       </section>
     </main>
 
     <!-- ================= HOW CANADIAN MARGINAL TAX WORKS & FAQ ================= -->
     <section class="math-faq-section" id="math-faq-section" aria-labelledby="math-faq-heading">
+      <h2 class="sr-only" id="math-faq-heading">How Canadian Marginal Tax Works &amp; FAQ</h2>
       <details class="card math-faq-card" id="math-faq-details">
         <summary class="math-faq-summary">
           <span class="math-faq-lead">
@@ -917,7 +921,7 @@
               </svg>
             </span>
             <span class="math-faq-headline">
-              <h2 class="math-faq-title" id="math-faq-heading">How Canadian Marginal Tax Works &amp; FAQ</h2>
+              <span class="math-faq-title">How Canadian Marginal Tax Works &amp; FAQ</span>
               <span class="math-faq-sub">Progressive brackets, 2026 vs. 2027 indexation, surtaxes, Quebec abatement &amp; investment rates</span>
             </span>
           </span>
@@ -950,7 +954,7 @@
               <ul class="math-topic-list">
                 <li><strong>Ontario Surtax:</strong> Adds 20% on basic Ontario tax above $5,818 (2026) / $5,940 (2027) and an extra 36% above $7,446 / $7,603 — lifting Ontario’s effective top provincial rate from 13.16% to 20.53%.</li>
                 <li><strong>Quebec Abatement:</strong> Quebec residents receive a 16.5% reduction of basic federal tax to offset Quebec’s separate Revenu Québec administration.</li>
-                <li><strong>BPA Phase-Outs:</strong> Federal &amp; Yukon enhanced BPAs phase down across the 4th bracket (+0.29% fed / +0.13% YT marginal); Manitoba phases its $15,780 BPA to $0 between $200k and $400k (+0.85%).</li>
+                <li><strong>BPA Phase-Outs:</strong> Federal &amp; Yukon enhanced BPAs phase down across the federal 4th bracket ($181,440–$258,482 in 2026 / $186,157–$265,203 in 2027, adding +0.29% fed / +0.13% YT marginal); Manitoba phases its $15,780 BPA to $0 between $200k and $400k (+0.85%).</li>
               </ul>
             </article>
 

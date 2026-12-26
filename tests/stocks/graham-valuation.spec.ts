@@ -413,4 +413,69 @@ describe("Benjamin Graham's Revised Valuation Formula (V = EPS × (8.5 + 2g) × 
     expect(jseStock.tooltip).toContain('R285.00 = R10.00');
     expect(jseStock.tier).toBe('undervalued');
   });
+
+  it('rejects foreign-currency EPS when trailingPE is null instead of mixing currencies into intrinsic value', () => {
+    const jpyAdrNoPe = evaluateGrahamValuation({
+      price: 180,
+      currency: 'USD',
+      assetType: 'ADR',
+      sector: 'Consumer Discretionary',
+      quote: makeBaseQuote({
+        currency: 'USD',
+        financialCurrency: 'JPY',
+        price: 180,
+        epsTTM: 2500,
+        trailingPE: null
+      }),
+      customGrowthRate: 10,
+      aaaBondYield: 5.99
+    });
+    expect(jpyAdrNoPe.eps).toBeNull();
+    expect(jpyAdrNoPe.intrinsicValue).toBeNull();
+    expect(jpyAdrNoPe.reason).toBe('no-eps');
+    expect(jpyAdrNoPe.tier).toBe('na');
+    expect(jpyAdrNoPe.tierText).toBe('N/A');
+    expect(jpyAdrNoPe.badgeLabel).toBe('—');
+
+    // Negative foreign-currency EPS still reports negative-eps cleanly
+    const jpyAdrNegEps = evaluateGrahamValuation({
+      price: 180,
+      currency: 'USD',
+      assetType: 'ADR',
+      quote: makeBaseQuote({
+        currency: 'USD',
+        financialCurrency: 'JPY',
+        price: 180,
+        epsTTM: -500,
+        trailingPE: null
+      }),
+      aaaBondYield: 5.99
+    });
+    expect(jpyAdrNegEps.intrinsicValue).toBeNull();
+    expect(jpyAdrNegEps.reason).toBe('negative-eps');
+  });
+
+  it('does not mix foreign-currency epsCurrentYear with listing-currency epsForward when forwardPE is absent (P2-22)', () => {
+    // EUR issuer trading in USD at ~1.08x FX: ratio 5.4/5.0 = 1.08 falls inside [0.6, 1.4],
+    // yet currencies differ and forwardPE is null -> must skip step 2a-ii and fall back to currency-invariant growth
+    const eurUsdNoFwdPe = evaluateGrahamValuation({
+      price: 108,
+      currency: 'USD',
+      assetType: 'ADR',
+      sector: 'Utilities',
+      quote: makeBaseQuote({
+        currency: 'USD',
+        financialCurrency: 'EUR',
+        price: 108,
+        trailingPE: 20,
+        forwardPE: null,
+        epsTTM: 5.0,
+        epsCurrentYear: 5.0, // EUR
+        epsForward: 5.4 // USD — would falsely imply +8% growth if subtracted across currencies
+      }),
+      aaaBondYield: 4.4
+    });
+    expect(eurUsdNoFwdPe.growthSource).toBe('sector-baseline');
+    expect(eurUsdNoFwdPe.growthRate).toBe(getSectorGrowthBaseline('Utilities'));
+  });
 });

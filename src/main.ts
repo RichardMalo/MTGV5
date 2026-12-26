@@ -12,6 +12,7 @@ import {
   collectOneTimeLumpSums,
   computeBasePayment,
   equivalentPreTaxRange,
+  getAppliedLumpSums,
   mtgParseDate,
   mtgParseUrlInputs,
   mtgRound2,
@@ -645,6 +646,7 @@ const mtgBindSuiteSwitcher = () => {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !popover.hidden) {
+      e.preventDefault();
       mtgSetSuitePopoverOpen(false, { returnFocus: true });
     }
   });
@@ -750,6 +752,7 @@ const mtgBindThemePopover = () => {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !popover.hidden) {
+      e.preventDefault();
       mtgSetThemePopoverOpen(false, { returnFocus: true });
     }
   });
@@ -877,7 +880,10 @@ const syncAmortPills = () => {
 const syncTermPills = () => {
   for (const pill of getTermPills()) {
     const tVal = parseInt(pill.dataset.term || '0', 10);
-    const active = mtgState.termYears === tVal;
+    const exceedsAmort = tVal > 0 && tVal > mtgState.amortizationYears + 1e-6;
+    pill.disabled = exceedsAmort;
+    pill.setAttribute('aria-disabled', String(exceedsAmort));
+    const active = !exceedsAmort && mtgState.termYears === tVal;
     pill.classList.toggle('active', active);
     pill.setAttribute('aria-pressed', String(active));
   }
@@ -892,7 +898,7 @@ const createAdditionalLumpRow = (extraIdx: number, symbol: string): HTMLDivEleme
   row.dataset.lumpIndex = String(extraIdx + 1);
   row.innerHTML = `<div class="field grow lump-entry-amount">
     <div class="field-header">
-      <label for="${amtId}">Lump sum</label>
+      <label for="${amtId}">Lump sum ${displayNum}</label>
     </div>
     <div class="input-wrap">
       <span class="prefix" data-currency>${mtgEscapeHtml(symbol)}</span>
@@ -925,7 +931,7 @@ const syncLumpSumUI = (force = false) => {
 
   const primaryAmtLabel = mtgEl('label-onetime-lump');
   if (primaryAmtLabel) {
-    const nextLabel = isMulti ? 'Lump sum' : 'One-time lump sum';
+    const nextLabel = isMulti ? 'Lump sum 1' : 'One-time lump sum';
     if (primaryAmtLabel.textContent !== nextLabel) primaryAmtLabel.textContent = nextLabel;
   }
 
@@ -966,6 +972,9 @@ const syncLumpSumUI = (force = false) => {
     const row = listEl.children[i] as HTMLElement | undefined;
     if (!row) continue;
     const entry = extras[i]!;
+    const amtLabel = row.querySelector<HTMLLabelElement>('.lump-entry-amount label');
+    const expectedLabel = `Lump sum ${i + 2}`;
+    if (amtLabel && amtLabel.textContent !== expectedLabel) amtLabel.textContent = expectedLabel;
     const symEl = row.querySelector<HTMLElement>('[data-currency]');
     if (symEl && symEl.textContent !== symbol) symEl.textContent = symbol;
     const amtEl = row.querySelector<HTMLInputElement>('[data-lump-extra-amount]');
@@ -998,11 +1007,13 @@ const syncPrepaymentTimingUI = () => {
     const active = b.dataset.extraTiming === extraTiming;
     b.classList.toggle('active', active);
     b.setAttribute('aria-checked', String(active));
+    b.tabIndex = active ? 0 : -1;
   }
   for (const b of getLumpTimingButtons()) {
     const active = b.dataset.lumpTiming === lumpTiming;
     b.classList.toggle('active', active);
     b.setAttribute('aria-checked', String(active));
+    b.tabIndex = active ? 0 : -1;
   }
   const lumpHintEl = mtgEl('lump-sum-hint');
   if (lumpHintEl) {
@@ -1063,6 +1074,7 @@ const syncVisibility = () => {
     const active = b.dataset.mode === mtgState.mode;
     b.classList.toggle('active', active);
     b.setAttribute('aria-checked', String(active));
+    b.tabIndex = active ? 0 : -1;
   }
   syncPrepaymentTimingUI();
   for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-country-preset]')) {
@@ -1659,7 +1671,13 @@ const mtgRenderGoalSeeker = (a: Analysis, hasLoan: boolean) => {
     ? `<span class="goal-warn">⚠ Exceeds typical regional penalty-free annual prepayment limit — verify with your lender.</span>`
     : '';
 
-  if (res.alreadyOnTrack && Math.abs(res.requiredExtraMonthly - a.inputs.extraMonthly) < 1) {
+  if (!res.targetReachable) {
+    textEl.innerHTML = `Target exceeds the maximum monthly extra limit — even <strong>+${money(
+      res.requiredExtraMonthly
+    )}/mo</strong> finishes in <strong>${targetStr}</strong>.${capWarn}`;
+    applyBtn.disabled = true;
+    applyBtn.textContent = 'Target unreachable';
+  } else if (res.alreadyOnTrack && Math.abs(res.requiredExtraMonthly - a.inputs.extraMonthly) < 1) {
     textEl.innerHTML = `You're already on track to be mortgage-free by <strong>${mtgFormatMonthYear(
       a.plan.payoffDate,
       c
@@ -2079,7 +2097,7 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
       btnBiweekly.textContent = '✓ Active';
       btnBiweekly.disabled = true;
       btnBiweekly.classList.add('is-active');
-      syncStarterCardUndoState(guide, 'biweekly', Math.max(1, mtgIdeaUndo.biweekly.length), true);
+      syncStarterCardUndoState(guide, 'biweekly', mtgIdeaUndo.biweekly.length, true);
     } else {
       const sim = simulateScheduleSummary({
         ...baseSim,
@@ -2291,7 +2309,7 @@ const mtgRender = (forceInputs = false) => {
       `plus ${money(inp.annualLumpSum)}/yr lump sum (${inp.lumpSumTiming === 'start' ? 'start' : 'end'} of year)`
     );
   }
-  const activeLumps = collectOneTimeLumpSums(inp);
+  const activeLumps = getAppliedLumpSums(a);
   if (hasLoan && activeLumps.length === 1) {
     const lumpSuffix = inp.additionalLumpSums.length > 0 ? 'lump sum' : 'one-time';
     sub.push(`plus ${money(activeLumps[0]!.amount)} ${lumpSuffix}`);
@@ -2328,7 +2346,7 @@ const mtgRender = (forceInputs = false) => {
     metaParts.push(
       `Rate: ${inp.annualRate}% (${region.compounding})`,
       `${region.amortizationLabel}: ${inp.amortizationYears} yrs`,
-      ...(inp.termYears > 0 ? [`${region.termLabel}: ${inp.termYears} yrs`] : []),
+      ...(inp.termYears > 0 && inp.termYears <= inp.amortizationYears ? [`${region.termLabel}: ${inp.termYears} yrs`] : []),
       `Frequency: ${MTG_FREQUENCIES[inp.frequency].label}`,
       `Start: ${inp.startDate}`
     );
@@ -2520,10 +2538,12 @@ const mtgRender = (forceInputs = false) => {
 
   // Elevated "Where Your Money Goes" Breakdown Card
   const totalExtra = a.years.reduce((sum, y) => sum + y.extra, 0);
-  const regularPrincipal = Math.max(0, a.loanAmount - totalExtra);
-  const totalCost = regularPrincipal + totalExtra + plan.totalInterest;
-  const pPct = totalCost > 0 ? (regularPrincipal / totalCost) * 100 : 0;
-  const ePct = totalCost > 0 ? (totalExtra / totalCost) * 100 : 0;
+  const hasVisibleExtra = totalExtra >= 1;
+  const displayedExtra = hasVisibleExtra ? totalExtra : 0;
+  const displayedPrincipal = hasVisibleExtra ? Math.max(0, a.loanAmount - totalExtra) : a.loanAmount;
+  const totalCost = displayedPrincipal + displayedExtra + plan.totalInterest;
+  const pPct = totalCost > 0 ? (displayedPrincipal / totalCost) * 100 : 0;
+  const ePct = totalCost > 0 ? (displayedExtra / totalCost) * 100 : 0;
   const iPct = totalCost > 0 ? Math.max(0, 100 - pPct - ePct) : 0;
 
   mtgEl('bar-principal').style.width = `${pPct}%`;
@@ -2531,11 +2551,11 @@ const mtgRender = (forceInputs = false) => {
   if (barExtra) barExtra.style.width = `${ePct}%`;
   mtgEl('bar-interest').style.width = `${iPct}%`;
 
-  mtgEl('out-total-principal').textContent = money(totalExtra > 0 ? regularPrincipal : a.loanAmount);
+  mtgEl('out-total-principal').textContent = money(displayedPrincipal);
   const legendExtra = mtgEl('legend-bar-extra');
   if (legendExtra) {
-    legendExtra.hidden = totalExtra < 1;
-    mtgEl('out-total-extra').textContent = money(totalExtra);
+    legendExtra.hidden = !hasVisibleExtra;
+    mtgEl('out-total-extra').textContent = money(displayedExtra);
   }
   mtgEl('out-total-interest').textContent = money(plan.totalInterest);
 
@@ -2645,6 +2665,7 @@ const mtgRender = (forceInputs = false) => {
       const active = btn.dataset.scheduleView === mtgScheduleView;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-checked', String(active));
+      btn.tabIndex = active ? 0 : -1;
     }
   }
 
@@ -2694,7 +2715,7 @@ const mtgRender = (forceInputs = false) => {
     const hasPayoffExtras =
       inp.extraMonthly > 0 ||
       inp.annualLumpSum > 0 ||
-      collectOneTimeLumpSums(inp).length > 0 ||
+      getAppliedLumpSums(a).length > 0 ||
       ((inp.country === 'AU' || inp.country === 'NZ') && inp.offsetBalance > 0);
     payoffPill.hidden = !hasPayoffExtras;
   }
@@ -2876,6 +2897,11 @@ const applySanitizedOnBlur = () => {
       );
     }
   }
+  const clampedDown =
+    mtgState.mode === 'purchase' &&
+    mtgState.downPayment > sanitized.homePrice &&
+    sanitized.downPayment === sanitized.homePrice;
+  const clampedRate = mtgState.annualRate > 30 && sanitized.annualRate === 30;
   const changed = (Object.keys(sanitized) as Array<keyof MortgageInputs>).some((k) =>
     k === 'additionalLumpSums'
       ? !sameLumpSumEntries(sanitized.additionalLumpSums, mtgState.additionalLumpSums)
@@ -2886,6 +2912,11 @@ const applySanitizedOnBlur = () => {
   if (changed) {
     mtgSave();
     mtgRender();
+  }
+  if (clampedDown) {
+    mtgShowToast(`Down payment capped at home price (${mtgFormatMoney(sanitized.homePrice, sanitized.country)})`);
+  } else if (clampedRate) {
+    mtgShowToast('Interest rate capped at 30%');
   }
   resetMobileViewportOffset();
 };
@@ -3390,7 +3421,12 @@ const bind = () => {
 
   // Reverse Goal-Seeker controls
   const toggleGoalSeeker = (forceOpen?: boolean, scrollToCard = false, returnFocus = false) => {
+    const hasLoan = Boolean(mtgLastAnalysis && mtgLastAnalysis.loanAmount > 0 && mtgLastAnalysis.plan.numPayments > 0);
     const nextOpen = forceOpen !== undefined ? forceOpen : !mtgGoalSeekerOpen;
+    if (nextOpen && !hasLoan) {
+      mtgGoalSeekerOpen = false;
+      return;
+    }
     if (nextOpen && !mtgGoalSeekerOpen && mtgLastAnalysis) {
       // Pick a sensible default target shorter than current payoff
       const curMonths = Math.round(scheduleMonths(mtgLastAnalysis.plan));
@@ -3453,8 +3489,8 @@ const bind = () => {
           : 'Reverted extra monthly experiment';
     } else if (idea === 'biweekly') {
       const entry = mtgIdeaUndo.biweekly.pop();
-      const prevFreq: Frequency = entry?.prevFrequency ?? 'monthly';
-      if (!entry && mtgState.frequency !== 'accelerated-bi-weekly') return;
+      if (!entry) return;
+      const prevFreq: Frequency = entry.prevFrequency;
       patch = { frequency: prevFreq };
       toastMsg = `Restored ${MTG_FREQUENCIES[prevFreq].label.toLowerCase()} payments`;
     } else if (idea === 'lump') {
@@ -3488,8 +3524,8 @@ const bind = () => {
     }
 
     if (!patch) return;
-    saveIdeaUndoStacks();
     mtgUpdate(patch, false, undefined, true);
+    saveIdeaUndoStacks();
     syncForm(true);
     mtgTriggerKineticPulse();
     if (restoreFocus && mtgIdeaUndo[idea].length === 0) {
@@ -3555,8 +3591,8 @@ const bind = () => {
     }
 
     if (!patch) return;
-    saveIdeaUndoStacks();
     mtgUpdate(patch, false, undefined, true);
+    saveIdeaUndoStacks();
     syncForm(true);
     mtgTriggerKineticPulse();
     mtgShowToast(toastMsg, {

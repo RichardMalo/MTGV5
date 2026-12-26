@@ -89,9 +89,13 @@ describe('Industry-Relative P/E Valuation & Bubble Colors', () => {
     // Agricultural & Farm Machinery (DE) -> Industrials (24x), NOT Food & Grocery
     expect(getIndustryPeBenchmark('Industrials', 'Agricultural & Farm Machinery')).toEqual({ pe: 24, label: 'Industrials' });
 
-    // ETF sub-types
+    // ETF sub-types & sector ETFs (must not be shadowed by generic 23x ETF catch-all)
     expect(getIndustryPeBenchmark('ETF', 'Canadian Banks ETF').pe).toBe(13);
     expect(getIndustryPeBenchmark('ETF', 'Fixed Income ETF').label).toBe('Fixed Income / Cash ETF');
     expect(getIndustryPeBenchmark('ETF', 'Balanced Growth ETF').label).toBe('Balanced ETF');
+    expect(getIndustryPeBenchmark('ETF', 'Energy Sector ETF').pe).toBe(13);
+    expect(getIndustryPeBenchmark('ETF', 'Financials Sector ETF').pe).toBe(15);
+    expect(getIndustryPeBenchmark('ETF', 'Real Estate ETF').pe).toBe(28);
+    expect(getIndustryPeBenchmark('ETF', 'Utilities Sector ETF').pe).toBe(19);
   });
 });

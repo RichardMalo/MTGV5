@@ -48,6 +48,14 @@ export interface TaxChartAction {
   message: string;
 }
 
+export const buildRateCurveApplyAction = (rawIncome: number): TaxChartAction => {
+  const roundedIncome = Math.round(rawIncome);
+  return {
+    patch: { income: roundedIncome },
+    message: `Income set to ${taxFormatMoney(roundedIncome)}`
+  };
+};
+
 const stripHtml = (html: string): string => html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 const bold = (s: string): string => `<strong>${s}</strong>`;
 
@@ -97,8 +105,9 @@ export class MiniOverviewChart {
 
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'chart-canvas';
+    this.canvas.tabIndex = 0;
     this.canvas.setAttribute('role', 'img');
-    this.canvas.setAttribute('aria-label', 'General overview chart: what you keep vs what the government takes across your income range');
+    this.canvas.setAttribute('aria-label', 'General overview chart: what you keep vs what the government takes across your income range. Use Left or Right arrow keys to inspect income levels and Enter to apply.');
     this.canvas.style.display = 'block';
     this.canvas.style.width = '100%';
     this.canvas.style.height = `${this.chartHeight}px`;
@@ -289,7 +298,7 @@ export class MiniOverviewChart {
     const s = a.selected;
     this.canvas.setAttribute(
       'aria-label',
-      `Income overview scaled from $0 to ${taxFormatMoney(maxVal)} in ${s.provinceName} (${s.year}). At ${taxFormatMoney(s.grossIncome)} earned income, you keep ${taxFormatMoney(s.afterTaxIncome)} (${taxFormatPercent(s.keepRate, 1)}) and government takes ${taxFormatMoney(s.totalTax)} (${taxFormatPercent(s.averageRate, 1)}).`
+      `Income overview scaled from $0 to ${taxFormatMoney(maxVal)} in ${s.provinceName} (${s.year}). At ${taxFormatMoney(s.grossIncome)} earned income, you keep ${taxFormatMoney(s.afterTaxIncome)} (${taxFormatPercent(s.keepRate, 1)}) and government takes ${taxFormatMoney(s.totalTax)} (${taxFormatPercent(s.averageRate, 1)}). Use Left or Right arrow keys to inspect income levels and Enter to apply.`
     );
   }
 
@@ -298,9 +307,11 @@ export class MiniOverviewChart {
     if (!a || !a.overviewSeries[idx]) return;
     const pt = a.overviewSeries[idx]!;
     const ctaText =
-      this.lastPointerType === 'touch'
-        ? `Tap again to explore ${taxFormatCompactMoney(pt.income)}`
-        : `Click to explore ${taxFormatCompactMoney(pt.income)}`;
+      this.lastPointerType === 'keyboard'
+        ? `Press Enter to explore ${taxFormatCompactMoney(pt.income)}`
+        : this.lastPointerType === 'touch'
+          ? `Tap again to explore ${taxFormatCompactMoney(pt.income)}`
+          : `Click to explore ${taxFormatCompactMoney(pt.income)}`;
     this.tooltipEl.innerHTML = `
       <div class="tip-header">${taxFormatMoney(pt.income)} <span class="tip-sub">· ${a.selected.shortName} ${a.inputs.year}</span></div>
       <div class="tip-row good"><span>You keep:</span> <strong>${taxFormatMoney(pt.afterTax)} (${taxFormatPercent(pt.keepPct, 1)})</strong></div>
@@ -385,10 +396,72 @@ export class MiniOverviewChart {
       this.hoverIdx = null;
       this.touchArmed = null;
       this.tooltipEl.hidden = true;
+      const roundedIncome = Math.round(pt.income);
       this.onApply({
-        patch: { income: pt.income },
-        message: `Income set to ${taxFormatMoney(pt.income)}`
+        patch: { income: roundedIncome },
+        message: `Income set to ${taxFormatMoney(roundedIncome)}`
       });
+    });
+
+    this.canvas.addEventListener('keydown', (e) => {
+      const a = this.analysis;
+      if (!a || a.overviewSeries.length < 2) return;
+      const pts = a.overviewSeries;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        this.lastPointerType = 'keyboard';
+        let next: number;
+        if (e.key === 'Home') {
+          next = 0;
+        } else if (e.key === 'End') {
+          next = pts.length - 1;
+        } else {
+          const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+          let baseIdx = this.hoverIdx;
+          if (baseIdx === null) {
+            baseIdx = pts.reduce((best, p, i) =>
+              Math.abs(p.income - a.inputs.income) < Math.abs(pts[best]!.income - a.inputs.income) ? i : best,
+              0
+            );
+          }
+          next = Math.max(0, Math.min(pts.length - 1, baseIdx + delta));
+        }
+        this.hoverIdx = next;
+        this.draw();
+        const pt = pts[next]!;
+        const rect = this.canvas.getBoundingClientRect();
+        const dims = this.getDims();
+        const frac = a.overviewMaxIncome > 0 ? Math.min(pt.income, a.overviewMaxIncome) / a.overviewMaxIncome : 0;
+        const anchorX = rect.left + dims.padding.left + frac * dims.plotWidth;
+        const anchorY = rect.top + dims.padding.top + dims.plotHeight * 0.45;
+        this.showTooltip(next, anchorX, anchorY);
+        const sr = document.getElementById('sr-summary');
+        if (sr) {
+          sr.textContent = `${taxFormatMoney(pt.income)} in ${a.selected.shortName} (${a.inputs.year}): you keep ${taxFormatMoney(pt.afterTax)} (${taxFormatPercent(pt.keepPct, 1)}), government takes ${taxFormatMoney(pt.totalTax)} (${taxFormatPercent(pt.taxPct, 1)}), marginal rate ${taxFormatPercent(pt.marginalRate)}. Press Enter to explore this income.`;
+        }
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        if (this.hoverIdx !== null && this.onApply) {
+          const pt = pts[this.hoverIdx];
+          if (pt) {
+            e.preventDefault();
+            this.hideTooltip();
+            const roundedIncome = Math.round(pt.income);
+            this.onApply({
+              patch: { income: roundedIncome },
+              message: `Income set to ${taxFormatMoney(roundedIncome)}`
+            });
+          }
+        }
+      } else if (e.key === 'Escape') {
+        if (this.hoverIdx !== null) {
+          e.preventDefault();
+          this.hideTooltip();
+        }
+      }
+    });
+
+    this.canvas.addEventListener('blur', () => {
+      if (this.hoverIdx !== null) this.hideTooltip();
     });
 
     document.addEventListener('pointerdown', (e) => {
@@ -585,9 +658,26 @@ export class TaxChartsManager {
       (x, y) => y.afterTaxIncome - x.afterTaxIncome
     );
 
-    // Update pinned legend visibility on Curve slide
+    // Update pinned legend visibility on Curve slide (only when ghost curve or dot is actually plotted) & Provinces slide
     const pinnedLegend = document.getElementById('legend-curve-pinned');
-    if (pinnedLegend) pinnedLegend.hidden = !this.pinned;
+    if (pinnedLegend) {
+      let showPinnedCurve = false;
+      if (this.pinned) {
+        const pi = this.pinned.inputs;
+        const curveDiffers =
+          pi.province !== analysis.inputs.province ||
+          pi.year !== analysis.inputs.year ||
+          Math.abs(pi.rrspContribution - analysis.inputs.rrspContribution) >= 1 ||
+          (pi.province === 'ON' && pi.includeOhp) !== (analysis.inputs.province === 'ON' && analysis.inputs.includeOhp) ||
+          pi.includeEmploymentAmount !== analysis.inputs.includeEmploymentAmount;
+        showPinnedCurve = curveDiffers || (pi.income > 0 && pi.income <= this.cachedCurveMax);
+      }
+      pinnedLegend.hidden = !showPinnedCurve;
+    }
+    const pinnedProvLegend = document.getElementById('legend-provinces-pinned');
+    if (pinnedProvLegend) {
+      pinnedProvLegend.hidden = !(this.pinned && this.pinned.inputs.province !== analysis.inputs.province);
+    }
 
     // Lazily draw active slide on screen updates (print & theme hooks call drawAll())
     const active = this.slides[this.activeIndex];
@@ -843,13 +933,14 @@ export class TaxChartsManager {
         ctx.fill();
       }
 
-      // Inside bar amount label if space permits
-      if (keepW > 56) {
-        ctx.font = taxFont(10.5, 600);
+      // Inside bar amount label if measured text fits cleanly inside the green segment
+      ctx.font = taxFont(10.5, 600);
+      const keepLabel = `Keep ${taxFormatCompactMoney(sl.keptInSlice)}`;
+      if (keepW >= ctx.measureText(keepLabel).width + 14) {
         ctx.fillStyle = taxPillFg(colors);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`Keep ${taxFormatCompactMoney(sl.keptInSlice)}`, dims.padding.left + 7, y + barH / 2 + 0.5);
+        ctx.fillText(keepLabel, dims.padding.left + 7, y + barH / 2 + 0.5);
       }
       ctx.restore();
 
@@ -1263,18 +1354,20 @@ export class TaxChartsManager {
         ctx.fill();
       }
 
-      // Text inside bar
+      // Text inside bar (measured to prevent segment bleed across narrow viewports)
       ctx.font = taxFont(10.5, 600);
       ctx.textBaseline = 'middle';
-      if (keepW > 74) {
+      const keepBarLbl = `Keep ${taxFormatMoney(item.keepOn10k)}`;
+      if (keepW >= ctx.measureText(keepBarLbl).width + 16) {
         ctx.fillStyle = taxPillFg(colors);
         ctx.textAlign = 'left';
-        ctx.fillText(`Keep ${taxFormatMoney(item.keepOn10k)}`, dims.padding.left + 8, y + barH / 2 + 0.5);
+        ctx.fillText(keepBarLbl, dims.padding.left + 8, y + barH / 2 + 0.5);
       }
-      if (taxW > 64) {
+      const taxBarLbl = `−${taxFormatMoney(item.taxOn10k)}`;
+      if (taxW >= ctx.measureText(taxBarLbl).width + 16) {
         ctx.fillStyle = taxPillFg(colors);
         ctx.textAlign = 'right';
-        ctx.fillText(`−${taxFormatMoney(item.taxOn10k)}`, dims.padding.left + dims.plotWidth - 8, y + barH / 2 + 0.5);
+        ctx.fillText(taxBarLbl, dims.padding.left + dims.plotWidth - 8, y + barH / 2 + 0.5);
       }
       ctx.restore();
 
@@ -1289,9 +1382,12 @@ export class TaxChartsManager {
     });
 
     this.cachedBarRects.types = rects;
+    const typeSummary = items
+      .map((b) => `${b.label} ${taxFormatPercent(b.rate)} (keep ${taxFormatMoney(b.keepOn10k)})`)
+      .join(', ');
     slide.canvas.setAttribute(
       'aria-label',
-      `Marginal tax rate comparison by income type in ${a.selected.provinceName} (${a.inputs.year}) at ${taxFormatMoney(a.selected.taxableIncome)}: Ordinary ${taxFormatPercent(a.selected.marginal.ordinary)}, Capital Gains ${taxFormatPercent(a.selected.marginal.capitalGains)}, Eligible Dividends ${taxFormatPercent(a.selected.marginal.eligibleDividends)}, Non-Eligible Dividends ${taxFormatPercent(a.selected.marginal.nonEligibleDividends)}.`
+      `Next $10,000 incremental tax rate comparison by income type in ${a.selected.provinceName} (${a.inputs.year}) above ${taxFormatMoney(a.selected.taxableIncome)}: ${typeSummary}.`
     );
   }
 
@@ -1624,10 +1720,7 @@ export class TaxChartsManager {
     } else if (slide.id === 'rates') {
       const pt = this.cachedRatePts[idx];
       if (pt) {
-        this.onApply({
-          patch: { income: pt.income },
-          message: `Income set to ${taxFormatMoney(pt.income)}`
-        });
+        this.onApply(buildRateCurveApplyAction(pt.income));
       }
     } else if (slide.id === 'provinces') {
       const p = this.cachedRankedProvinces[idx];
@@ -1674,6 +1767,18 @@ export class TaxChartsManager {
     this.nextBtn?.addEventListener('click', () => this.goToSlide(this.activeIndex + 1));
     this.expandBtn.addEventListener('click', () => this.setExpanded(!this.isExpanded));
 
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || !this.isExpanded) return;
+      if (!this.tooltipEl.hidden) {
+        this.hideTooltip(true);
+        return;
+      }
+      e.preventDefault();
+      const focusInsideCard = document.activeElement instanceof Node && this.card.contains(document.activeElement);
+      this.setExpanded(false);
+      if (focusInsideCard) this.expandBtn.focus();
+    });
+
     // Viewport keyboard navigation (Left/Right switch charts, Up/Down inspect points, Enter applies)
     this.viewport.addEventListener('keydown', (e) => {
       const slide = this.slides[this.activeIndex];
@@ -1711,8 +1816,15 @@ export class TaxChartsManager {
           this.applyAt(slide, cur);
         }
       } else if (e.key === 'Escape') {
-        this.hideTooltip(true);
+        if (!this.tooltipEl.hidden) {
+          e.preventDefault();
+          this.hideTooltip(true);
+        }
       }
+    });
+
+    this.viewport.addEventListener('blur', () => {
+      this.hideTooltip(true);
     });
 
     // Per-canvas pointer hover & click (with two-tap preview-then-apply on touch)

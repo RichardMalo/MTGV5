@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  STK_MAX_AVG_COST,
+  STK_MAX_SHARES,
+  STK_MIN_SHARES,
   computePortfolioSummary,
   createPortfolioTab,
   decodePortfolioHash,
@@ -11,20 +14,40 @@ import {
   exportPortfolioCsv,
   formatPortfolioShareText,
   getFxMultiplier,
+  mergeHoldingsForSummary,
   mutateHoldings,
   serializeHoldings,
   serializeWorkspace
 } from '../../stocks/src/core/portfolio.js';
 import {
+  addQuickShareQty,
   currencySymbolPrefix,
+  formatCompactNumber,
   formatPrice,
+  formatWithCurrencyCode,
   isSubUnitCurrency,
   majorCurrencyCode,
   parseNumericInput,
   stkFormatCompactMoney,
   stkFormatMoney
 } from '../../stocks/src/core/format.js';
-import { normalizeSubUnitPriceTarget } from '../../stocks/src/core/market-api.js';
+import {
+  matchTradingViewRowsByExchange,
+  normalizeSubUnitPriceTarget,
+  normalizeYahooDividendYield,
+  parseV7Quote,
+  sanitizeCurrencyCode,
+  toCnbcChartSymbol,
+  toTradingViewName
+} from '../../stocks/src/core/market-api.js';
+import { formatAxisDate, formatHoverDate } from '../../stocks/src/charts/stock-chart.js';
+import {
+  loadUiPrefs,
+  normalizeEnteredTicker,
+  parseStoredUiPrefs,
+  renderExistingHoldingNoteHtml,
+  validateCustomApiBaseUrl
+} from '../../stocks/src/main.js';
 import type { PortfolioHolding, PortfolioWorkspace, StockQuote } from '../../stocks/src/core/types.js';
 
 function makeQuote(
@@ -526,7 +549,7 @@ describe('Portfolio Position Math & Valuation', () => {
     expect(currencySymbolPrefix('ZAR')).toBe('R');
     expect(currencySymbolPrefix('ILS')).toBe('₪');
     expect(stkFormatMoney(12500, 'ZAC')).toContain('125.00');
-    expect(stkFormatCompactMoney(250_000, 'ZAC')).toBe('R250.0K');
+    expect(stkFormatCompactMoney(250_000, 'ZAC')).toBe('R2.5K');
     expect(parseNumericInput('R125.50')).toBe(125.5);
     expect(parseNumericInput('kr 450.25')).toBe(450.25);
     expect(parseNumericInput('zł99.50')).toBe(99.5);
@@ -552,5 +575,271 @@ describe('Portfolio Position Math & Valuation', () => {
     );
     expect(summary.costedHoldingCount).toBe(1);
     expect(summary.totalBookCost).toBeCloseTo(2000, 2);
+  });
+
+  it('safely handles null, malformed, and malicious truestock:prefs:v1 localStorage values', () => {
+    expect(parseStoredUiPrefs(null)).toEqual({});
+    expect(parseStoredUiPrefs('null')).toEqual({});
+    expect(parseStoredUiPrefs('[]')).toEqual({});
+    expect(parseStoredUiPrefs('"hello"')).toEqual({});
+    expect(parseStoredUiPrefs('{bad json')).toEqual({});
+
+    const malicious = JSON.stringify({
+      sortBy: '<script>alert(1)</script>',
+      sortDir: 'sideways',
+      expandedRange: '<img src=x onerror=alert(1)>',
+      expandedChartStyle: '<svg onload=alert(1)>',
+      costEntryMode: 'malicious',
+      displayCurrency: 'EUR',
+      customAaaYield: 999
+    });
+    expect(parseStoredUiPrefs(malicious)).toEqual({});
+
+    const valid = JSON.stringify({
+      sortBy: 'graham',
+      sortDir: 'asc',
+      expandedRange: '3y',
+      expandedChartStyle: 'candle',
+      costEntryMode: 'total',
+      displayCurrency: 'CAD',
+      customAaaYield: 5.5
+    });
+    expect(parseStoredUiPrefs(valid)).toEqual({
+      sortBy: 'graham',
+      sortDir: 'asc',
+      expandedRange: '3y',
+      expandedChartStyle: 'candle',
+      costEntryMode: 'total',
+      displayCurrency: 'CAD',
+      customAaaYield: 5.5
+    });
+
+    // Verify loadUiPrefs() against globalThis.localStorage with literal "null" and XSS payload
+    const origStorage = globalThis.localStorage;
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        }
+      }
+    });
+    try {
+      store.set('truestock:prefs:v1', 'null');
+      expect(loadUiPrefs()).toEqual({});
+      store.set('truestock:prefs:v1', malicious);
+      expect(loadUiPrefs()).toEqual({});
+      store.set('truestock:prefs:v1', valid);
+      expect(loadUiPrefs().expandedRange).toBe('3y');
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: origStorage
+      });
+    }
+  });
+
+  it('normalizes untrusted API currency strings and HTML-escapes existing holding note output', () => {
+    expect(sanitizeCurrencyCode('GBp')).toBe('GBP');
+    expect(sanitizeCurrencyCode('ZAc')).toBe('ZAR');
+    expect(sanitizeCurrencyCode('ILa')).toBe('ILS');
+    expect(sanitizeCurrencyCode('cad')).toBe('CAD');
+    expect(sanitizeCurrencyCode('<img src=x onerror=alert(1)>')).toBe('USD');
+    expect(sanitizeCurrencyCode('<b>')).toBe('USD');
+    expect(sanitizeCurrencyCode('<img src=x onerror=alert(1)>', 'CAD')).toBe('CAD');
+
+    const parsedXss = parseV7Quote(
+      {
+        symbol: 'AAPL',
+        regularMarketPrice: 200,
+        currency: '<img src=x onerror=alert(1)>'
+      },
+      Date.now()
+    );
+    expect(parsedXss?.currency).toBe('USD');
+
+    const parsedTag3 = parseV7Quote(
+      {
+        symbol: 'RY.TO',
+        regularMarketPrice: 150,
+        currency: '<b>'
+      },
+      Date.now()
+    );
+    expect(parsedTag3?.currency).toBe('CAD');
+
+    const html = renderExistingHoldingNoteHtml(10, 200, 2000, '<img src=x onerror=alert(1)>');
+    expect(html).not.toContain('<img');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+  });
+
+  it('maps international Yahoo ticker suffixes to CNBC chart symbols including .NE, .L, .DE, .T, and .HK', () => {
+    expect(toCnbcChartSymbol('AAPL')).toBe('AAPL');
+    expect(toCnbcChartSymbol('BRK-B')).toBe('BRK.B');
+    expect(toCnbcChartSymbol('RY.TO')).toBe('RY-CA');
+    expect(toCnbcChartSymbol('TECK-B.TO')).toBe('TECK.B-CA');
+    expect(toCnbcChartSymbol('ABC.V')).toBe('ABC-VN');
+    expect(toCnbcChartSymbol('NVDA.NE')).toBe('NVDA-NE');
+    expect(toCnbcChartSymbol('XYZ.CN')).toBe('XYZ-CN');
+    expect(toCnbcChartSymbol('SHEL.L')).toBe('SHEL-GB');
+    expect(toCnbcChartSymbol('SAP.DE')).toBe('SAP-DE');
+    expect(toCnbcChartSymbol('MC.PA')).toBe('MC-FR');
+    expect(toCnbcChartSymbol('7203.T')).toBe('7203-JP');
+    expect(toCnbcChartSymbol('0700.HK')).toBe('0700-HK');
+    expect(toCnbcChartSymbol('BHP.AX')).toBe('BHP-AU');
+    expect(toCnbcChartSymbol('NPN.JO')).toBe('NPN-ZA');
+    expect(toCnbcChartSymbol('TEVA.TA')).toBe('TEVA-IL');
+  });
+
+  it('guards sub-0.0001 fractional shares, prevents Infinity overflow, and preserves avgCost in Set Exact mode (P2-21)', () => {
+    const held: PortfolioHolding[] = [
+      {
+        symbol: 'AAPL',
+        name: 'Apple Inc.',
+        assetType: 'Stock',
+        currency: 'USD',
+        shares: 10,
+        avgCost: 200,
+        sector: 'Information Technology',
+        industry: 'Technology Hardware',
+        country: 'US',
+        addedAt: 1
+      }
+    ];
+
+    // Sub-0.0001 dust in Add mode is a safe no-op
+    const addDust = mutateHoldings(held, { symbol: 'AAPL', shares: 0.00004, avgCost: 210, mode: 'add' });
+    expect(addDust.action).toBe('noop');
+    expect(addDust.holdings[0].shares).toBe(10);
+
+    // Sub-0.0001 dust in Set Exact mode must NOT accidentally delete an existing position
+    const setDust = mutateHoldings(held, { symbol: 'AAPL', shares: 0.00004, avgCost: null, mode: 'set' });
+    expect(setDust.action).toBe('noop');
+    expect(setDust.holdings).toHaveLength(1);
+    expect(setDust.holdings[0].shares).toBe(10);
+
+    // Explicit 0 in Set Exact mode removes cleanly
+    const setZero = mutateHoldings(held, { symbol: 'AAPL', shares: 0, avgCost: null, mode: 'set' });
+    expect(setZero.action).toBe('removed');
+    expect(setZero.holdings).toHaveLength(0);
+
+    // Huge 1e305 values must not overflow to Infinity
+    const overflowAdd = mutateHoldings([], { symbol: 'AAPL', shares: 1e305, avgCost: 200, mode: 'add' });
+    expect(overflowAdd.action).toBe('noop');
+    expect(overflowAdd.holdings).toHaveLength(0);
+
+    const overflowCost = mutateHoldings([], {
+      symbol: 'AAPL',
+      shares: STK_MIN_SHARES,
+      avgCost: STK_MAX_AVG_COST * 10,
+      mode: 'add'
+    });
+    expect(overflowCost.action).toBe('added');
+    expect(overflowCost.holdings[0].avgCost).toBeNull();
+
+    const overflowSum = mutateHoldings(held, { symbol: 'AAPL', shares: STK_MAX_SHARES, avgCost: 200, mode: 'add' });
+    expect(overflowSum.action).toBe('noop');
+    expect(overflowSum.holdings[0].shares).toBe(10);
+
+    // Set Exact with blank avgCost (null) preserves existing $200 avgCost; clearAvgCost: true clears it explicitly
+    const setPreserve = mutateHoldings(held, { symbol: 'AAPL', shares: 75, avgCost: null, mode: 'set' });
+    expect(setPreserve.action).toBe('updated');
+    expect(setPreserve.holdings[0].shares).toBe(75);
+    expect(setPreserve.holdings[0].avgCost).toBe(200);
+
+    const setExplicitClear = mutateHoldings(held, {
+      symbol: 'AAPL',
+      shares: 75,
+      avgCost: null,
+      clearAvgCost: true,
+      mode: 'set'
+    });
+    expect(setExplicitClear.action).toBe('updated');
+    expect(setExplicitClear.holdings[0].avgCost).toBeNull();
+  });
+
+  it('fixes dividendYield scaling, blocks TradingView cross-exchange mismatches, and renders daily chart dates in UTC (P2-22)', () => {
+    // 1. Yahoo v7 dividendYield is already a percentage (0.029 -> 0.029%, NOT 2.90%), while v10 summaryDetail is decimal (0.22 -> 22%)
+    const nvdaQuote = parseV7Quote(
+      { symbol: 'NVDA', regularMarketPrice: 130, dividendYield: 0.029 },
+      Date.now()
+    );
+    expect(nvdaQuote?.dividendYield).toBeCloseTo(0.029, 6);
+    expect(normalizeYahooDividendYield(0.05, 'v7')).toBeCloseTo(0.05, 6);
+    expect(normalizeYahooDividendYield(0.22, 'v10-summary')).toBeCloseTo(22, 6);
+    expect(normalizeYahooDividendYield(0.0044, 'v10-summary')).toBeCloseTo(0.44, 6);
+
+    // 2. TradingView cross-exchange guard: T.V (TSXV) must never fall back to TSX:T (TELUS)
+    expect(toTradingViewName('T.V').preferredExchanges).toEqual(['TSXV']);
+    expect(toTradingViewName('RY.TO').preferredExchanges).toEqual(['TSX']);
+    expect(toTradingViewName('NVDA.NE').preferredExchanges).toEqual(['NEO', 'CBOE']);
+    expect(toTradingViewName('ABC.CN').preferredExchanges).toEqual(['CSE']);
+
+    const tvMap = new Map([['T', [{ sym: 'T.V', prefs: toTradingViewName('T.V').preferredExchanges }]]]);
+    const tsxOnlyRows = [{ s: 'TSX:T', d: ['T', 'TELUS Corp', 'TSX'] }];
+    expect(matchTradingViewRowsByExchange(tsxOnlyRows, tvMap).size).toBe(0);
+
+    const withTsxvRows = [
+      { s: 'TSX:T', d: ['T', 'TELUS Corp', 'TSX'] },
+      { s: 'TSXV:T', d: ['T', 'TSXV Issuer', 'TSXV'] }
+    ];
+    const matched = matchTradingViewRowsByExchange(withTsxvRows, tvMap);
+    expect(matched.get('T.V')?.s).toBe('TSXV:T');
+
+    // 3. Midnight-UTC daily/weekly/monthly chart dates format in UTC (never shifted -1 day in Americas UTC- timezones)
+    const jan15Utc = Date.UTC(2026, 0, 15, 0, 0, 0) / 1000;
+    expect(formatAxisDate(jan15Utc, '1mo')).toBe('Jan 15');
+    expect(formatAxisDate(jan15Utc, '3mo')).toBe('Jan 15');
+    expect(formatAxisDate(jan15Utc, '1y')).toBe('Jan 26');
+    expect(formatAxisDate(jan15Utc, '5y')).toBe('Jan 2026');
+    expect(formatHoverDate(jan15Utc, '1mo')).toBe('Jan 15, 2026');
+    expect(formatHoverDate(jan15Utc, '1y')).toBe('Jan 15, 2026');
+  });
+
+  it('fixes compact number boundary rounding, sub-unit compact money scaling, quick-qty float precision, FX fallback, and ticker/proxy helpers (P3-11/12/13)', () => {
+    // 1. formatCompactNumber promotes 999_999 -> "1.00M" (never "1000.0K") and handles B/T boundaries cleanly
+    expect(formatCompactNumber(999_999)).toBe('1.00M');
+    expect(formatCompactNumber(999_949)).toBe('999.9K');
+    expect(formatCompactNumber(999_999_999)).toBe('1.00B');
+    expect(formatCompactNumber(999_999_999_999)).toBe('1.00T');
+    expect(formatCompactNumber(-999_999)).toBe('−1.00M');
+
+    // 2. stkFormatCompactMoney scales sub-unit currencies (GBp, ZAc, ILA) by /100 and promotes boundary values
+    expect(stkFormatCompactMoney(150_000, 'GBp')).toBe('£1.5K');
+    expect(stkFormatCompactMoney(50_000, 'ZAc')).toBe('R500');
+    expect(stkFormatCompactMoney(250_000_000, 'ILA')).toBe('₪2.50M');
+    expect(stkFormatCompactMoney(999_999, 'USD')).toBe('$1.00M');
+
+    // 3. +1 quick-qty arithmetic eliminates IEEE-754 float drift ("1.1400000000000001")
+    expect(String(addQuickShareQty(0.14, 1))).toBe('1.14');
+    expect(String(addQuickShareQty(0.1, 0.2))).toBe('0.3');
+    expect(String(addQuickShareQty(2.3456, 1))).toBe('3.3456');
+
+    // 4. Unlisted FX never defaults 1:1, currency code suffix avoids redundant "CA$... CAD"
+    expect(getFxMultiplier('XYZ', 'USD', 1.4)).toBe(0);
+    expect(getFxMultiplier('XYZ', 'CAD', 1.4)).toBe(0);
+    expect(formatWithCurrencyCode(stkFormatMoney(1250, 'CAD'), 'CAD')).toBe('CA$1,250.00');
+    expect(formatWithCurrencyCode(stkFormatMoney(1250, 'USD'), 'USD')).toBe('$1,250.00 USD');
+
+    // 5. Dot-class Canadian tickers normalize on Enter, custom proxy validates URLs, and multi-tab share merges duplicates
+    expect(normalizeEnteredTicker('TECK.B.TO')).toBe('TECK-B.TO');
+    expect(normalizeEnteredTicker('BRK.B')).toBe('BRK-B');
+    expect(validateCustomApiBaseUrl('javascript:alert(1)').ok).toBe(false);
+    expect(validateCustomApiBaseUrl('https://proxy.example.workers.dev/').normalized).toBe(
+      'https://proxy.example.workers.dev'
+    );
+    expect(validateCustomApiBaseUrl('').ok).toBe(true);
+
+    const t1 = mutateHoldings([], { symbol: 'AAPL', shares: 10, avgCost: 200, mode: 'add' }).holdings;
+    const t2 = mutateHoldings([], { symbol: 'AAPL', shares: 5, avgCost: 230, mode: 'add' }).holdings;
+    const merged = mergeHoldingsForSummary([...t1, ...t2]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].shares).toBe(15);
+    expect(merged[0].avgCost).toBeCloseTo(210, 4);
   });
 });

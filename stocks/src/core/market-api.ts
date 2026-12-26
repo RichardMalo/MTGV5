@@ -485,32 +485,33 @@ const STK_TV_QUOTE_COLUMNS = [
 
 export function toTradingViewName(symbol: string): { market: string; tvName: string; preferredExchanges: string[] } {
   const sym = symbol.trim().toUpperCase();
+  // Strict per-exchange matching on Canada so TSX (.TO), TSXV (.V), NEO/Cboe (.NE), and CSE (.CN) never cross-match different issuers
   if (sym.endsWith('.TO')) {
     return {
       market: 'canada',
       tvName: sym.slice(0, -3).replace(/-/g, '.'),
-      preferredExchanges: ['TSX', 'NEO', 'TSXV']
+      preferredExchanges: ['TSX']
     };
   }
   if (sym.endsWith('.V')) {
     return {
       market: 'canada',
       tvName: sym.slice(0, -2).replace(/-/g, '.'),
-      preferredExchanges: ['TSXV', 'TSX', 'NEO']
+      preferredExchanges: ['TSXV']
     };
   }
   if (sym.endsWith('.NE')) {
     return {
       market: 'canada',
       tvName: sym.slice(0, -3).replace(/-/g, '.'),
-      preferredExchanges: ['NEO', 'TSX', 'TSXV']
+      preferredExchanges: ['NEO', 'CBOE']
     };
   }
   if (sym.endsWith('.CN')) {
     return {
       market: 'canada',
       tvName: sym.slice(0, -3).replace(/-/g, '.'),
-      preferredExchanges: ['CSE', 'TSXV', 'TSX']
+      preferredExchanges: ['CSE']
     };
   }
   if (sym.endsWith('.L')) {
@@ -586,16 +587,53 @@ export function toTradingViewName(symbol: string): { market: string; tvName: str
   };
 }
 
+export function sanitizeCurrencyCode(raw: string | null | undefined, fallback = 'USD'): string {
+  const trimmed = (raw || '').trim();
+  if (isSubUnitCurrency(trimmed)) return majorCurrencyCode(trimmed);
+  if (/^[A-Za-z]{3}$/.test(trimmed)) return trimmed.toUpperCase();
+  const fbTrimmed = (fallback || '').trim();
+  if (isSubUnitCurrency(fbTrimmed)) return majorCurrencyCode(fbTrimmed);
+  if (/^[A-Za-z]{3}$/.test(fbTrimmed)) return fbTrimmed.toUpperCase();
+  return 'USD';
+}
+
 export function toCnbcChartSymbol(symbol: string): string {
   const sym = symbol.trim().toUpperCase();
-  if (sym.endsWith('.TO')) {
-    return `${sym.slice(0, -3).replace(/-/g, '.')}-CA`;
-  }
-  if (sym.endsWith('.V')) {
-    return `${sym.slice(0, -2).replace(/-/g, '.')}-VN`;
-  }
-  if (sym.endsWith('.NE')) {
-    return `${sym.slice(0, -3).replace(/-/g, '.')}-CA`;
+  const suffixMap: ReadonlyArray<[string, string]> = [
+    ['.TO', '-CA'],
+    ['.V', '-VN'],
+    ['.NE', '-NE'],
+    ['.CN', '-CN'],
+    ['.L', '-GB'],
+    ['.DE', '-DE'],
+    ['.PA', '-FR'],
+    ['.AS', '-NL'],
+    ['.SW', '-CH'],
+    ['.MI', '-IT'],
+    ['.MC', '-ES'],
+    ['.ST', '-SE'],
+    ['.CO', '-DK'],
+    ['.OL', '-NO'],
+    ['.T', '-JP'],
+    ['.HK', '-HK'],
+    ['.AX', '-AU'],
+    ['.NZ', '-NZ'],
+    ['.SI', '-SG'],
+    ['.KS', '-KR'],
+    ['.KQ', '-KR'],
+    ['.TWO', '-TW'],
+    ['.TW', '-TW'],
+    ['.NS', '-IN'],
+    ['.BO', '-IN'],
+    ['.SA', '-BR'],
+    ['.MX', '-MX'],
+    ['.JO', '-ZA'],
+    ['.TA', '-IL']
+  ];
+  for (const [yahooSuffix, cnbcSuffix] of suffixMap) {
+    if (sym.endsWith(yahooSuffix)) {
+      return `${sym.slice(0, -yahooSuffix.length).replace(/-/g, '.')}${cnbcSuffix}`;
+    }
   }
   return sym.replace(/-/g, '.');
 }
@@ -680,7 +718,7 @@ function parseTvRowToQuoteAndDetail(
   const rawCurrency = String(d[38] || cat?.currency || inferCurrency(sym));
   const isSubUnit = isSubUnitCurrency(rawCurrency);
   const scale = isSubUnit ? 0.01 : 1;
-  const currency = isSubUnit ? majorCurrencyCode(rawCurrency) : rawCurrency;
+  const currency = sanitizeCurrencyCode(rawCurrency, cat?.currency || inferCurrency(sym));
   const price = rawPrice * scale;
   const name = String(cat?.name || d[1] || sym);
   const changePct = numOrNull(d[5]) ?? 0;
@@ -867,6 +905,51 @@ async function fetchDirectFxUsdCad(now: number): Promise<StockQuote | null> {
   };
 }
 
+/**
+ * Matches TradingView scanner rows strictly against each target symbol's allowed exchanges.
+ * Rows on unrelated exchanges are rejected instead of falling back across distinct issuers (e.g. T.V vs TSX:T).
+ */
+export function matchTradingViewRowsByExchange(
+  rows: readonly TvScanRow[],
+  targetMap: ReadonlyMap<string, ReadonlyArray<{ sym: string; prefs: readonly string[] }>>
+): Map<string, TvScanRow> {
+  const bestRow = new Map<string, { rank: number; row: TvScanRow }>();
+  for (const row of rows) {
+    const name = String(row.d[0] || '').toUpperCase();
+    const exch = String(row.d[2] || '').toUpperCase();
+    const targets = targetMap.get(name);
+    if (!targets) continue;
+    for (const target of targets) {
+      const rank = target.prefs.indexOf(exch);
+      if (rank < 0) continue;
+      const prev = bestRow.get(target.sym);
+      if (!prev || rank < prev.rank) {
+        bestRow.set(target.sym, { rank, row });
+      }
+    }
+  }
+  const matched = new Map<string, TvScanRow>();
+  for (const [sym, { row }] of bestRow.entries()) matched.set(sym, row);
+  return matched;
+}
+
+/**
+ * Normalizes Yahoo dividendYield fields without 100× scaling errors:
+ * - Yahoo v7 `/v7/finance/quote` `dividendYield` is already a percentage (e.g. 0.029 = 0.029%, 3.45 = 3.45%).
+ * - Yahoo v10 `summaryDetail.dividendYield.raw` is always a decimal fraction (e.g. 0.0044 = 0.44%, 0.22 = 22%).
+ */
+export function normalizeYahooDividendYield(
+  rawVal: number | null,
+  source: 'v7' | 'v10-summary'
+): number | null {
+  if (rawVal === null || !Number.isFinite(rawVal) || rawVal <= 0) return null;
+  if (source === 'v10-summary') {
+    const pct = rawVal < 1.0 ? rawVal * 100 : rawVal;
+    return pct <= 100 ? pct : null;
+  }
+  return rawVal <= 100 ? rawVal : null;
+}
+
 async function fetchDirectQuotes(symbols: string[]): Promise<QuotesFetchResult> {
   const now = Date.now();
   const wantFx = symbols.includes(STK_FX_SYMBOL_USDCAD);
@@ -904,25 +987,11 @@ async function fetchDirectQuotes(symbols: string[]): Promise<QuotesFetchResult> 
       range: [0, Math.max(50, tvNames.length * 4)]
     });
 
-    // Pick the highest-priority exchange per requested symbol without colliding across .TO/.V/.NE suffixes
-    const bestRow = new Map<string, { rank: number; row: TvScanRow }>();
-    for (const row of rows) {
-      const name = String(row.d[0] || '').toUpperCase();
-      const exch = String(row.d[2] || '').toUpperCase();
-      const targets = targetMap.get(name);
-      if (!targets) continue;
-      for (const target of targets) {
-        const idx = target.prefs.indexOf(exch);
-        const rank = idx >= 0 ? idx : 99;
-        const prev = bestRow.get(target.sym);
-        if (!prev || rank < prev.rank) {
-          bestRow.set(target.sym, { rank, row });
-        }
-      }
-    }
+    // Pick the highest-priority allowed exchange per requested symbol without cross-exchange issuer collisions
+    const bestRow = matchTradingViewRowsByExchange(rows, targetMap);
 
     const out: StockQuote[] = [];
-    for (const [origSym, { row }] of bestRow.entries()) {
+    for (const [origSym, row] of bestRow.entries()) {
       const parsed = parseTvRowToQuoteAndDetail(origSym, row, now);
       if (parsed) {
         out.push(parsed.quote);
@@ -973,6 +1042,8 @@ function mapRangeToCnbcPeriod(range: ChartRange): { period: string; cutoffDays: 
       return { period: '5Y', cutoffDays: 365.25 * 5 };
     case 'max':
       return { period: 'ALL', cutoffDays: null };
+    default:
+      return { period: '1M', cutoffDays: 32 };
   }
 }
 
@@ -1265,7 +1336,7 @@ async function searchDirectSymbols(
    Tier 1: Yahoo Finance Proxy Parsers (Local Vite / Cloudflare Worker)
    ========================================================================= */
 
-function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | null {
+export function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | null {
   const symbol = String(raw.symbol || '').toUpperCase();
   const rawPrice = numOrNull(raw.regularMarketPrice);
   if (!symbol || rawPrice === null || rawPrice <= 0) return null;
@@ -1276,7 +1347,7 @@ function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | n
   // Normalize sub-unit quotes (GBp/GBX pence, ZAc cents, ILA agorot) to major currency units for prices & charts
   const isSubUnit = isSubUnitCurrency(rawCurrency);
   const scale = isSubUnit ? 0.01 : 1;
-  const currency = isSubUnit ? majorCurrencyCode(rawCurrency) : rawCurrency;
+  const currency = sanitizeCurrencyCode(rawCurrency, catalog?.currency || 'USD');
   const price = rawPrice * scale;
 
   const prevClose = scaleNullable(numOrNull(raw.regularMarketPreviousClose), scale);
@@ -1299,10 +1370,8 @@ function parseV7Quote(raw: Record<string, unknown>, now: number): StockQuote | n
   } else if (sameFinCurrency && trailingDivRate !== null && trailingDivRate > 0 && price > 0) {
     divYieldPct = (trailingDivRate / price) * 100;
   } else if (divYieldField !== null && divYieldField > 0) {
-    // Yahoo v7 dividendYield is normally already a percentage, while decimal feeds use <= 0.10 (e.g. 0.0044, 0.034).
-    const looksDecimal = divYieldField < 0.1 && (divYieldField < 0.01 || Math.abs(divYieldField * 100 - Math.round(divYieldField * 100)) > 1e-6);
-    divYieldPct = looksDecimal ? divYieldField * 100 : divYieldField;
-  } else if (etfYieldField !== null && etfYieldField > 0 && etfYieldField < 0.35) {
+    divYieldPct = normalizeYahooDividendYield(divYieldField, 'v7');
+  } else if (etfYieldField !== null && etfYieldField > 0 && etfYieldField < 1.0) {
     divYieldPct = etfYieldField * 100;
   }
 
@@ -1514,7 +1583,7 @@ export async function fetchStockChart(
               symbol: sym,
               range,
               interval,
-              currency: majorCurrencyCode(rawMetaCurrency),
+              currency: sanitizeCurrencyCode(rawMetaCurrency, 'USD'),
               previousClose: scaleNullable(numOrNull(meta.chartPreviousClose) ?? numOrNull(meta.previousClose), chartScale),
               points,
               fetchedAt: Date.now()
@@ -1644,7 +1713,7 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
           const detailDivRate = normalizeSubUnitDivRate(numOrNull(sd.dividendRate), detailIsSubUnit, detailMajorPrice, detailTrailingDivDec);
           const rawSdDivYield = numOrNull(sd.dividendYield);
           const rawSdEtfYield = numOrNull(sd.yield);
-          const detailCurrencyMajor = detailIsSubUnit ? majorCurrencyCode(rawDetailCurrency) : rawDetailCurrency;
+          const detailCurrencyMajor = sanitizeCurrencyCode(rawDetailCurrency, catalog?.currency || 'USD');
           const detailSameFinCur = !rawFinCur || majorCurrencyCode(rawFinCur) === detailCurrencyMajor;
           let divYieldPct: number | null = null;
           if (detailTrailingDivDec !== null && detailTrailingDivDec > 0 && detailTrailingDivDec < 0.35) {
@@ -1652,8 +1721,8 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
           } else if (detailSameFinCur && detailDivRate !== null && detailDivRate > 0 && detailMajorPrice > 0) {
             divYieldPct = (detailDivRate / detailMajorPrice) * 100;
           } else if (rawSdDivYield !== null && rawSdDivYield > 0) {
-            divYieldPct = rawSdDivYield < 0.2 ? rawSdDivYield * 100 : rawSdDivYield;
-          } else if (rawSdEtfYield !== null && rawSdEtfYield > 0 && rawSdEtfYield < 0.35) {
+            divYieldPct = normalizeYahooDividendYield(rawSdDivYield, 'v10-summary');
+          } else if (rawSdEtfYield !== null && rawSdEtfYield > 0 && rawSdEtfYield < 1.0) {
             divYieldPct = rawSdEtfYield * 100;
           }
 
@@ -1686,7 +1755,7 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
             symbol: sym,
             longName: String(priceObj.longName || priceObj.shortName || catalog?.name || sym),
             exchange: String(priceObj.exchangeName || catalog?.exchange || 'US'),
-            currency: detailIsSubUnit ? majorCurrencyCode(rawDetailCurrency) : rawDetailCurrency,
+            currency: detailCurrencyMajor,
             financialCurrency: rawFinCur,
             sector: String(ap.sector || catalog?.sector || 'Other'),
             industry: String(ap.industry || catalog?.industry || 'General'),

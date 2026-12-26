@@ -24,7 +24,7 @@ export interface StockChartHoverInfo {
   changePct: number;
 }
 
-function formatAxisDate(epochSec: number, range: ChartRange): string {
+export function formatAxisDate(epochSec: number, range: ChartRange): string {
   const d = new Date(epochSec * 1000);
   if (range === '1d') {
     return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -33,15 +33,15 @@ function formatAxisDate(epochSec: number, range: ChartRange): string {
     return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   }
   if (range === '1mo' || range === '3mo' || range === '6mo' || range === 'ytd') {
-    return d.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
+    return d.toLocaleDateString('en-US', { month: 'short', day: '2-digit', timeZone: 'UTC' });
   }
   if (range === '1y') {
-    return d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+    return d.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
   }
-  return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+  return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
-function formatHoverDate(epochSec: number, range: ChartRange): string {
+export function formatHoverDate(epochSec: number, range: ChartRange): string {
   const d = new Date(epochSec * 1000);
   if (range === '1d' || range === '5d') {
     return d.toLocaleString('en-US', {
@@ -54,7 +54,8 @@ function formatHoverDate(epochSec: number, range: ChartRange): string {
   return d.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
-    year: 'numeric'
+    year: 'numeric',
+    timeZone: 'UTC'
   });
 }
 
@@ -104,7 +105,7 @@ export class StockChartInstance {
   private pointerDownActive = false;
 
   public isScrubbing(): boolean {
-    return this.touchScrubActive || this.pointerDownActive;
+    return this.touchScrubActive || this.pointerDownActive || this.hoverIndex !== null;
   }
 
   public destroy(): void {

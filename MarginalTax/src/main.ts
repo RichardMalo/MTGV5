@@ -14,6 +14,7 @@ import {
   TAX_MAX_INCOME,
   analyzeTax,
   calculateProvinceTax,
+  computeIncrementalIncomeTypeTax,
   taxParseUrlInputs,
   taxSanitizeInputs,
   taxSerializeUrlInputs
@@ -35,6 +36,7 @@ import {
 import {
   PayDisplayMode,
   ProvinceCode,
+  ProvinceTaxResult,
   TaxAnalysis,
   TaxInputs,
   TaxNoteAction,
@@ -72,7 +74,11 @@ const loadFromUrl = (): Partial<TaxInputs> | null => {
 
 const clearUrlQueryIfPresent = () => {
   if (typeof window !== 'undefined' && window.location.search) {
-    window.history.replaceState(null, '', window.location.pathname);
+    try {
+      window.history.replaceState(null, '', window.location.pathname);
+    } catch {
+      /* ignore SecurityError on opaque origins */
+    }
   }
 };
 
@@ -646,7 +652,9 @@ const renderProvincesTable = (a: TaxAnalysis) => {
     a.selected.rrspDeduction > 0
       ? `${taxFormatMoney(a.selected.grossIncome)} gross (${taxFormatMoney(a.selected.taxableIncome)} taxable after ${taxFormatMoney(a.selected.rrspDeduction)} RRSP)`
       : `${taxFormatMoney(a.selected.taxableIncome)} taxable income`;
-  el('provinces-table-caption').textContent = `Showing ${a.inputs.year} Canadian personal income tax at ${incomeSummary} — click any row to select.`;
+  el('provinces-table-caption').innerHTML =
+    `Showing ${a.inputs.year} Canadian personal income tax at ${escapeHtml(incomeSummary)}` +
+    `<span class="print-hide-inline"> — click any row to select</span>.`;
 
   const minTax = Math.min(...a.allProvinces.map((r) => r.totalTax));
   const maxTax = Math.max(...a.allProvinces.map((r) => r.totalTax));
@@ -664,13 +672,23 @@ const renderProvincesTable = (a: TaxAnalysis) => {
             ? '<span class="prov-pill prov-pill-high">Highest</span>'
             : '';
 
-      return `<tr class="prov-row${isSelected ? ' is-selected' : ''}" id="prov-row-${r.province}" data-prov-code="${r.province}" tabindex="0"${isSelected ? ' aria-current="true"' : ''}>
+      const statusSuffix = isSelected
+        ? ', selected'
+        : isLowest
+          ? ', lowest tax'
+          : isHighest
+            ? ', highest tax'
+            : '';
+
+      return `<tr class="prov-row${isSelected ? ' is-selected' : ''}" id="prov-row-${r.province}" data-prov-code="${r.province}">
         <td class="col-prov">
-          <span class="prov-name-cell">
-            <span class="prov-short">${escapeHtml(r.shortName)}</span>
-            <span class="prov-full">${escapeHtml(r.provinceName)}</span>
-            ${badge}
-          </span>
+          <button type="button" class="prov-select-btn" id="prov-btn-${r.province}" data-prov-code="${r.province}" aria-pressed="${isSelected}" aria-label="${escapeHtml(r.provinceName)} (${escapeHtml(r.shortName)})${statusSuffix}">
+            <span class="prov-name-cell">
+              <span class="prov-short">${escapeHtml(r.shortName)}</span>
+              <span class="prov-full">${escapeHtml(r.provinceName)}</span>
+              ${badge}
+            </span>
+          </button>
         </td>
         <td class="col-num col-tax">${taxFormatMoney(r.totalTax)}</td>
         <td class="col-num col-keep">${taxFormatMoney(r.afterTaxIncome)}</td>
@@ -820,8 +838,7 @@ const render = (forceInputs = false) => {
   if (s.grossIncome <= 0) {
     el('out-hero-sub').innerHTML = `Enter your annual earned income in <strong>${escapeHtml(s.provinceName)} (${s.year})</strong> to see what you keep vs. pay in tax.`;
   } else {
-    const keepCents = ((1 - s.marginal.ordinary) * 100).toFixed(1);
-    const taxCents = (s.marginal.ordinary * 100).toFixed(1);
+    const { keepCents, taxCents } = computeNextDollarCents(s.marginal.ordinary);
     const rrspPart =
       s.rrspDeduction > 0
         ? ` (taxable income <strong>${taxFormatMoney(s.taxableIncome)}</strong> after ${taxFormatMoney(s.rrspDeduction)} RRSP)`
@@ -842,6 +859,16 @@ const render = (forceInputs = false) => {
       `(<strong>${taxFormatMoney(s.afterTaxIncome / 12)}/mo</strong> · <strong>${taxFormatMoney(s.afterTaxIncome / 26)}/bi-wk</strong>). ` +
       `On your next dollar, you keep <strong>${keepCents}¢</strong> and pay <strong>${taxCents}¢</strong>${ohpNote}.`;
   }
+
+  const scopeParts = ['Income tax only — excludes CPP/QPP & EI payroll deductions'];
+  if (s.province === 'ON' && state.includeOhp && s.ontarioHealthPremium > 0) {
+    scopeParts.push('includes Ontario Health Premium');
+  }
+  if (state.includeEmploymentAmount && s.federalEmploymentCredit > 0) {
+    scopeParts.push(`includes Canada Employment Amount (${taxFormatMoney(s.federalEmploymentCredit)} fed credit)`);
+  }
+  const scopeCueEl = el('out-hero-scope-cue');
+  if (scopeCueEl) scopeCueEl.textContent = scopeParts.join(' · ');
 
   // 3 Stat cards
   el('out-total-tax').textContent = taxFormatMoney(s.totalTax);
@@ -882,7 +909,7 @@ const render = (forceInputs = false) => {
 
   // Where Your Income Goes bar & 4 Tax Insights tiles
   const gross = Math.max(s.grossIncome, 1);
-  const keepPct = s.grossIncome > 0 ? (s.afterTaxIncome / gross) * 100 : 100;
+  const keepPct = s.grossIncome > 0 ? (s.afterTaxIncome / gross) * 100 : 0;
   const fedPct = s.grossIncome > 0 ? (s.federalTax / gross) * 100 : 0;
   const provPct = s.grossIncome > 0 ? (s.provincialTax / gross) * 100 : 0;
 
@@ -908,14 +935,11 @@ const render = (forceInputs = false) => {
     el('out-freedom-sub').textContent = `Day ${s.taxFreedomDayOfYear} of 365 working for taxes`;
   }
 
-  const next1kResult = calculateProvinceTax(s.province, s.year, s.grossIncome + 1_000, {
+  const { tax1k, keep1k, effRate1k } = computeNext1kTaxImpact(s, {
     rrspContribution: state.rrspContribution,
     includeOhp: s.province === 'ON' && state.includeOhp,
     includeEmploymentAmount: state.includeEmploymentAmount
   });
-  const tax1k = Math.max(0, next1kResult.totalTax - s.totalTax);
-  const keep1k = Math.max(0, 1_000 - tax1k);
-  const effRate1k = tax1k / 1_000;
   el('out-next-1k-keep').textContent = `Keep ${taxFormatMoney(keep1k)}`;
   el('out-next-1k-tax').textContent = `Gov takes ${taxFormatMoney(tax1k)} (${taxFormatPercent(effRate1k)})`;
 
@@ -930,7 +954,7 @@ const render = (forceInputs = false) => {
     el('out-next-bracket-sub').textContent = `${taxFormatMoney(s.roomToNextBracket ?? 0)} room before ${taxFormatPercent(s.nextBracketRate)}`;
   } else {
     el('out-next-bracket').textContent = 'Top bracket';
-    el('out-next-bracket-sub').textContent = `${taxFormatPercent(s.marginal.ordinary)} max combined rate`;
+    el('out-next-bracket-sub').textContent = `${taxFormatPercent(s.marginal.ordinary)} top combined rate`;
   }
 
   // Render Dynamic Mini Overview, Pinned Comparison, Charts, and Tables
@@ -990,6 +1014,7 @@ const downloadCsv = () => {
 };
 
 const legacyCopyText = (text: string): boolean => {
+  const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const ta = document.createElement('textarea');
   ta.value = text;
   ta.setAttribute('readonly', '');
@@ -1012,6 +1037,7 @@ const legacyCopyText = (text: string): boolean => {
     ok = false;
   }
   ta.remove();
+  prevFocus?.focus({ preventScroll: true });
   return ok;
 };
 
@@ -1041,8 +1067,12 @@ const shareScenario = async () => {
   if (ok) {
     showToast('Private scenario link copied');
   } else {
-    window.history.replaceState(null, '', fullUrl);
-    showToast('Scenario link updated in address bar');
+    try {
+      window.history.replaceState(null, '', fullUrl);
+      showToast('Scenario link updated in address bar');
+    } catch {
+      showToast('Could not copy link to clipboard');
+    }
   }
 };
 
@@ -1235,34 +1265,40 @@ const bindEvents = () => {
     showToast(action.toast, () => update(prev, true));
   });
 
-  // All-Provinces table row click + keyboard navigation
+  // All-Provinces table row click + semantic button keyboard navigation
   el('provinces-tbody').addEventListener('click', (e) => {
-    const row = (e.target as HTMLElement).closest<HTMLTableRowElement>('[data-prov-code]');
-    if (!row) return;
-    const prov = row.dataset.provCode as ProvinceCode;
+    const target = (e.target as HTMLElement).closest<HTMLElement>('[data-prov-code]');
+    if (!target) return;
+    const prov = target.dataset.provCode as ProvinceCode;
+    const shouldRefocus =
+      e.detail === 0 ||
+      (document.activeElement instanceof HTMLElement && el('provinces-tbody').contains(document.activeElement));
     if (prov && prov !== state.province) {
       const prev = { ...state };
       update({ province: prov }, true);
       showToast(`Switched to ${TAX_PROVINCE_CONFIG[state.year][prov].name}`, () => update(prev, true));
+      if (shouldRefocus) {
+        document.getElementById(`prov-btn-${prov}`)?.focus({ preventScroll: true });
+      }
     }
   });
 
   el('provinces-tbody').addEventListener('keydown', (e) => {
-    const row = (e.target as HTMLElement).closest<HTMLTableRowElement>('[data-prov-code]');
+    const row = (e.target as HTMLElement).closest<HTMLTableRowElement>('tr[data-prov-code]');
     if (!row) return;
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (e.key === 'ArrowDown') {
       e.preventDefault();
-      const prov = row.dataset.provCode as ProvinceCode | undefined;
-      row.click();
-      if (prov) {
-        document.getElementById(`prov-row-${prov}`)?.focus({ preventScroll: true });
-      }
-    } else if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      (row.nextElementSibling as HTMLElement | null)?.focus();
+      (row.nextElementSibling?.querySelector<HTMLButtonElement>('.prov-select-btn'))?.focus();
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      (row.previousElementSibling as HTMLElement | null)?.focus();
+      (row.previousElementSibling?.querySelector<HTMLButtonElement>('.prov-select-btn'))?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      el('provinces-tbody').querySelector<HTMLButtonElement>('.prov-select-btn')?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      const allBtns = el('provinces-tbody').querySelectorAll<HTMLButtonElement>('.prov-select-btn');
+      allBtns[allBtns.length - 1]?.focus();
     }
   });
 
@@ -1430,9 +1466,10 @@ const bindEvents = () => {
     }
   });
 
-  // Footer province quick presets (SPA update without reload)
+  // Footer province quick presets (SPA update without reload; preserve modifier/middle-click new-tab behavior)
   document.querySelectorAll<HTMLAnchorElement>('[data-prov-preset]').forEach((link) => {
     link.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       e.preventDefault();
       const prov = link.dataset.provPreset as ProvinceCode;
       update({ province: prov }, true);
@@ -1471,10 +1508,31 @@ const bindEvents = () => {
     }
   });
 
+  const shareCtrl = el('share-control');
+  shareCtrl.addEventListener('mouseleave', () => {
+    shareCtrl.classList.remove('is-tooltip-dismissed');
+  });
+  shareCtrl.addEventListener('focusout', (e) => {
+    const next = e.relatedTarget as Node | null;
+    if (!next || !shareCtrl.contains(next)) {
+      shareCtrl.classList.remove('is-tooltip-dismissed');
+    }
+  });
+
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (!el('theme-popover').hidden) setThemePopoverOpen(false, true);
-      if (!el('suite-popover').hidden) setSuitePopoverOpen(false, true);
+      if (!el('theme-popover').hidden) {
+        e.preventDefault();
+        setThemePopoverOpen(false, true);
+      }
+      if (!el('suite-popover').hidden) {
+        e.preventDefault();
+        setSuitePopoverOpen(false, true);
+      }
+      if (shareCtrl.matches(':hover') || shareCtrl.contains(document.activeElement)) {
+        e.preventDefault();
+        shareCtrl.classList.add('is-tooltip-dismissed');
+      }
     }
   });
 
@@ -1496,6 +1554,39 @@ const bindEvents = () => {
   });
 
   window.addEventListener('pagehide', flushPendingSave);
+};
+
+export const computeNextDollarCents = (marginalRate: number): { keepCents: string; taxCents: string } => {
+  const taxCents10 = Math.round(marginalRate * 1000);
+  const keepCents10 = 1000 - taxCents10;
+  return {
+    keepCents: (keepCents10 / 10).toFixed(1),
+    taxCents: (taxCents10 / 10).toFixed(1)
+  };
+};
+
+export const computeNext1kTaxImpact = (
+  s: ProvinceTaxResult,
+  options: { rrspContribution: number; includeOhp: boolean; includeEmploymentAmount: boolean }
+): { tax1k: number; keep1k: number; effRate1k: number } => {
+  let tax1k: number;
+  if (s.grossIncome + 1_000 <= TAX_MAX_INCOME) {
+    const next1kResult = calculateProvinceTax(s.province, s.year, s.grossIncome + 1_000, {
+      rrspContribution: options.rrspContribution,
+      includeOhp: s.province === 'ON' && options.includeOhp,
+      includeEmploymentAmount: options.includeEmploymentAmount
+    });
+    tax1k = Math.max(0, next1kResult.totalTax - s.totalTax);
+  } else {
+    const inc1k = computeIncrementalIncomeTypeTax(s.province, s.year, s.taxableIncome, 1_000, 'ordinary', {
+      includeEmploymentAmount: options.includeEmploymentAmount,
+      grossIncomeForEmp: s.grossIncome + 1_000
+    });
+    tax1k = Math.max(0, inc1k.incrementalTax);
+  }
+  const keep1k = Math.max(0, 1_000 - tax1k);
+  const effRate1k = tax1k / 1_000;
+  return { tax1k, keep1k, effRate1k };
 };
 
 // ---------- Boot ----------
@@ -1530,4 +1621,6 @@ const boot = () => {
   }
 };
 
-boot();
+if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.getElementById('in-province')) {
+  boot();
+}

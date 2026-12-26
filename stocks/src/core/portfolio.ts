@@ -39,6 +39,7 @@ import {
   formatPercent,
   formatShares,
   formatSignedPercent,
+  formatWithCurrencyCode,
   isSubUnitCurrency,
   majorCurrencyCode
 } from './format.js';
@@ -80,7 +81,22 @@ const STK_FALLBACK_TO_USD_FX: Readonly<Record<string, number>> = {
   HUF: 0.0026,
   CLP: 0.00105,
   COP: 0.00023,
-  PEN: 0.268
+  PEN: 0.268,
+  AED: 0.272,
+  QAR: 0.274,
+  KWD: 3.25,
+  BHD: 2.65,
+  OMR: 2.6,
+  ARS: 0.00095,
+  RON: 0.217,
+  BGN: 0.552,
+  ISK: 0.0072,
+  VND: 0.000039,
+  EGP: 0.02,
+  PKR: 0.0036,
+  NGN: 0.00065,
+  MAD: 0.1,
+  KZT: 0.002
 };
 
 export function inferCurrency(symbol: string, explicit?: string): string {
@@ -151,7 +167,43 @@ export function getFxMultiplier(
   if (toUsd !== undefined) {
     return (to === 'CAD' ? toUsd * safeRate : toUsd) * scale;
   }
-  return scale;
+  // Never silently pretend an unknown/unlisted currency is 1:1 with USD/CAD
+  return 0;
+}
+
+/**
+ * Merges duplicate tickers across multiple portfolio tabs for combined share/summary rollups
+ * (summing shares and computing weighted-average cost across costed lots).
+ */
+export function mergeHoldingsForSummary(holdings: readonly PortfolioHolding[]): PortfolioHolding[] {
+  const bySym = new Map<string, { holding: PortfolioHolding; costedShares: number; totalBookCost: number }>();
+  for (const h of holdings) {
+    const sym = h.symbol.trim().toUpperCase();
+    if (!sym || h.shares <= 0) continue;
+    const prev = bySym.get(sym);
+    const hasCost = h.avgCost !== null && Number.isFinite(h.avgCost) && h.avgCost > 0;
+    if (!prev) {
+      bySym.set(sym, {
+        holding: { ...h, symbol: sym },
+        costedShares: hasCost ? h.shares : 0,
+        totalBookCost: hasCost ? h.shares * h.avgCost! : 0
+      });
+    } else {
+      const nextShares = Math.round((prev.holding.shares + h.shares) * 10000) / 10000;
+      const nextCostedShares = prev.costedShares + (hasCost ? h.shares : 0);
+      const nextBookCost = prev.totalBookCost + (hasCost ? h.shares * h.avgCost! : 0);
+      prev.holding = {
+        ...prev.holding,
+        shares: nextShares,
+        avgCost: nextCostedShares > 0 ? Math.round((nextBookCost / nextCostedShares) * 10000) / 10000 : null,
+        manualPrice: prev.holding.manualPrice ?? h.manualPrice,
+        grahamGrowthRate: prev.holding.grahamGrowthRate ?? h.grahamGrowthRate
+      };
+      prev.costedShares = nextCostedShares;
+      prev.totalBookCost = nextBookCost;
+    }
+  }
+  return Array.from(bySym.values(), (v) => v.holding);
 }
 
 export function inferAssetType(opts: {
@@ -170,6 +222,10 @@ export function inferAssetType(opts: {
 
 export type PositionActionMode = 'add' | 'subtract' | 'set';
 
+export const STK_MIN_SHARES = 0.0001;
+export const STK_MAX_SHARES = 1_000_000_000;
+export const STK_MAX_AVG_COST = 10_000_000;
+
 export interface PositionMutationInput {
   symbol: string;
   name?: string;
@@ -177,6 +233,8 @@ export interface PositionMutationInput {
   currency?: string;
   shares: number;
   avgCost: number | null;
+  /** When true in 'set' mode, explicitly clears existing avgCost to null. */
+  clearAvgCost?: boolean;
   mode: PositionActionMode;
   sector?: string;
   industry?: string;
@@ -203,7 +261,7 @@ export function mutateHoldings(
   input: PositionMutationInput
 ): PositionMutationResult {
   const symbol = input.symbol.trim().toUpperCase();
-  if (!symbol || !Number.isFinite(input.shares) || input.shares < 0) {
+  if (!symbol || !Number.isFinite(input.shares) || input.shares < 0 || input.shares > STK_MAX_SHARES) {
     return { holdings: [...current], action: 'noop', symbol, resultingShares: 0 };
   }
 
@@ -213,18 +271,21 @@ export function mutateHoldings(
   const next = current.map((h) => ({ ...h }));
 
   const cleanCost =
-    input.avgCost !== null && Number.isFinite(input.avgCost) && input.avgCost > 0
+    input.avgCost !== null &&
+    Number.isFinite(input.avgCost) &&
+    input.avgCost > 0 &&
+    input.avgCost <= STK_MAX_AVG_COST
       ? Math.round(input.avgCost * 10000) / 10000
       : null;
 
   const cleanShares = Math.round(input.shares * 10000) / 10000;
 
   if (input.mode === 'subtract') {
-    if (!existing || cleanShares <= 0) {
+    if (!existing || cleanShares < STK_MIN_SHARES) {
       return { holdings: next, action: 'noop', symbol, resultingShares: existing?.shares ?? 0 };
     }
     const remaining = Math.round((existing.shares - cleanShares) * 10000) / 10000;
-    if (remaining <= 0.00005) {
+    if (remaining < STK_MIN_SHARES) {
       next.splice(idx, 1);
       return { holdings: next, action: 'removed', symbol, resultingShares: 0 };
     }
@@ -243,18 +304,22 @@ export function mutateHoldings(
   });
 
   if (input.mode === 'set') {
-    if (cleanShares <= 0.00005) {
+    // Only remove when caller explicitly sets shares to 0; sub-0.0001 positive dust is a safe no-op
+    if (input.shares === 0) {
       if (existing) {
         next.splice(idx, 1);
         return { holdings: next, action: 'removed', symbol, resultingShares: 0 };
       }
       return { holdings: next, action: 'noop', symbol, resultingShares: 0 };
     }
+    if (cleanShares < STK_MIN_SHARES || !Number.isFinite(cleanShares)) {
+      return { holdings: next, action: 'noop', symbol, resultingShares: existing?.shares ?? 0 };
+    }
     if (existing) {
       next[idx] = {
         ...existing,
         shares: cleanShares,
-        avgCost: cleanCost,
+        avgCost: cleanCost !== null ? cleanCost : input.clearAvgCost ? null : existing.avgCost,
         name: resolvedName,
         assetType: resolvedAssetType,
         currency: resolvedCurrency,
@@ -287,16 +352,20 @@ export function mutateHoldings(
   }
 
   // mode === 'add'
-  if (cleanShares <= 0.00005) {
+  if (cleanShares < STK_MIN_SHARES || !Number.isFinite(cleanShares)) {
     return { holdings: next, action: 'noop', symbol, resultingShares: existing?.shares ?? 0 };
   }
 
   if (existing) {
+    if (existing.shares + cleanShares > STK_MAX_SHARES) {
+      return { holdings: next, action: 'noop', symbol, resultingShares: existing.shares };
+    }
     const newTotalShares = Math.round((existing.shares + cleanShares) * 10000) / 10000;
     let newAvgCost: number | null = existing.avgCost;
     if (existing.avgCost !== null && cleanCost !== null) {
       const totalCost = existing.shares * existing.avgCost + cleanShares * cleanCost;
-      newAvgCost = Math.round((totalCost / newTotalShares) * 10000) / 10000;
+      const weighted = Math.round((totalCost / newTotalShares) * 10000) / 10000;
+      newAvgCost = Number.isFinite(weighted) && weighted <= STK_MAX_AVG_COST ? weighted : existing.avgCost;
     } else if (existing.avgCost === null && cleanCost !== null) {
       newAvgCost = cleanCost;
     }
@@ -1162,7 +1231,7 @@ export function formatPortfolioShareText(
       lines.push(`…and ${summary.rows.length - 12} more tickers`);
     }
   } else {
-    const valLine = `Market Value: ${stkFormatMoney(summary.totalMarketValue, cur)} ${cur} · Today ${formatSignedPercent(summary.totalDayChangePct)}`;
+    const valLine = `Market Value: ${formatWithCurrencyCode(stkFormatMoney(summary.totalMarketValue, cur), cur)} · Today ${formatSignedPercent(summary.totalDayChangePct)}`;
     if (privacyMode === 'full' && summary.hasAnyBookCost) {
       lines.push(`${valLine} · Return ${formatSignedPercent(summary.totalUnrealizedGainLossPct)}`);
     } else {

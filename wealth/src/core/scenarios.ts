@@ -107,14 +107,18 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
   const dateOrAgeLabel = (age: number, dt: Date): string =>
     inp.mode === 'age' ? `${formatAge(age)} · ${dt.getFullYear()}` : wlthFormatMonthYear(dt, cur);
 
-  // 1. Compounding Crossover: First year annual investment growth exceeds annual contributions
+  // 1. Compounding Crossover: First meaningful year (>= 0.5 yr) where investment growth exceeds contributions
   const yrContrib = (y: YearlyRow) => (real ? y.realContributed : y.contributed);
   const yrGrowth = (y: YearlyRow) => (real ? y.realGrowth : y.growth);
-  const crossoverYr = years.find((y) => yrContrib(y) > 0 && yrGrowth(y) > yrContrib(y));
+  const yrDuration = (y: YearlyRow) => Math.max(0, y.elapsedYears - (y.year - 1));
+  const crossoverYr = years.find((y) => yrDuration(y) >= 0.5 - 1e-6 && yrContrib(y) > 0 && yrGrowth(y) > yrContrib(y));
   if (crossoverYr) {
     const pRow = rows.find((r) => r.year === crossoverYr.year && r.n === Math.min(rows.length, crossoverYr.year * a.plan.periodsPerYear)) ?? rows[rows.length - 1]!;
     const cVal = yrContrib(crossoverYr);
     const gVal = yrGrowth(crossoverYr);
+    const dur = yrDuration(crossoverYr);
+    const isPartialYear = dur < 0.99;
+    const partialMonths = Math.max(1, Math.round(dur * 12));
     const paceRatio = cVal > 0 ? (gVal / cVal).toFixed(2) : '1.00';
     milestones.push({
       key: 'crossover',
@@ -127,7 +131,9 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
       age: crossoverYr.age,
       elapsedYears: crossoverYr.elapsedYears,
       balance: yearBalance(crossoverYr, real),
-      mainMetric: `+${wlthFormatCompactMoney(gVal, cur)}/yr`,
+      mainMetric: isPartialYear
+        ? `+${wlthFormatCompactMoney(gVal, cur)} (${partialMonths} mo)`
+        : `+${wlthFormatCompactMoney(gVal, cur)}/yr`,
       subMetric: `vs ${wlthFormatCompactMoney(cVal, cur)} put in`,
       description: 'Annual market gains overtake yearly deposits.',
       targetTag: dateOrAgeLabel(crossoverYr.age, crossoverYr.endDate),
@@ -135,7 +141,10 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
       explainNumbers: `In Year ${crossoverYr.year} (${dateOrAgeLabel(crossoverYr.age, crossoverYr.endDate)}), compounding generates +${wlthFormatMoney(
         gVal,
         cur
-      )} while your deposits that year total ${wlthFormatMoney(cVal, cur)} (${paceRatio}× your contribution pace), bringing your balance to ${wlthFormatMoney(
+      )} while your deposits ${isPartialYear ? `over those ${partialMonths} months` : 'that year'} total ${wlthFormatMoney(
+        cVal,
+        cur
+      )} (${paceRatio}× your contribution pace), bringing your balance to ${wlthFormatMoney(
         yearBalance(crossoverYr, real),
         cur
       )}${real ? " in today's dollars" : ''}.`,
@@ -402,9 +411,16 @@ export const wlthCostOfWaiting = (a: WealthAnalysis): WlthDelayPoint[] => {
     delayedInputs.startDate = toIsoDate(shiftedStart);
     if (a.inputs.mode === 'age') {
       const effectiveEndAge = Math.min(a.inputs.endAge, a.inputs.startAge + a.plan.horizonYears);
-      delayedInputs.endAge = effectiveEndAge;
       const maxStartAge = Math.max(0, effectiveEndAge - 1);
-      delayedInputs.startAge = Math.min(maxStartAge, a.inputs.startAge + delayYears);
+      const nextStartAge = Math.min(maxStartAge, a.inputs.startAge + delayYears);
+      delayedInputs.endAge = effectiveEndAge;
+      delayedInputs.startAge = nextStartAge;
+      if (nextStartAge > 95) {
+        // Use date mode for delayed starts past startAge=95 so wlthSanitizeInputs cannot re-clamp to 95
+        const remainingMonths = Math.max(12, Math.round((effectiveEndAge - nextStartAge) * 12));
+        delayedInputs.mode = 'date';
+        delayedInputs.endDate = toIsoDate(wlthAddMonthsClamped(shiftedStart, remainingMonths));
+      }
     } else {
       delayedInputs.startAge = a.inputs.startAge + delayYears;
     }
@@ -757,9 +773,10 @@ export const tippingPointAnalysis = (a: WealthAnalysis): TippingAnalysis => {
   const years = a.plan.years;
   const real = a.inputs.showRealDollars;
   const crossoverYear =
-    years.find((y) =>
-      real ? y.realContributed > 0 && y.realGrowth > y.realContributed : y.contributed > 0 && y.growth > y.contributed
-    ) ?? null;
+    years.find((y) => {
+      if (Math.max(0, y.elapsedYears - (y.year - 1)) < 0.5 - 1e-6) return false;
+      return real ? y.realContributed > 0 && y.realGrowth > y.realContributed : y.contributed > 0 && y.growth > y.contributed;
+    }) ?? null;
   const halfGrowthYear =
     years.find((y) =>
       real

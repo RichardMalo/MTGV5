@@ -490,27 +490,22 @@ export const wlthTippingChart: WlthInsightChart = {
     const gOf = (y: (typeof years)[number]) => (real ? y.realGrowth : y.growth);
     const cOf = (y: (typeof years)[number]) => (real ? y.realContributed : y.contributed);
     const maxYears = Math.max(a.plan.horizonYears, 0.08);
-    const maxPos = Math.max(1, ...years.map((y) => Math.max(gOf(y), cOf(y), 0)));
+    const rawPos = Math.max(0, ...years.map((y) => Math.max(gOf(y), cOf(y), 0)));
     const minNeg = Math.min(0, ...years.map((y) => Math.min(gOf(y), 0)));
-    const hasNeg = minNeg < -0.5;
-    const ticks = wlthGetNiceTicks(maxPos, hasNeg ? 4 : 5);
-    const maxY = wlthLastOf(ticks);
-    const minY = hasNeg ? -wlthGetNiceTicks(Math.abs(minNeg), 2).slice(-1)[0]! : 0;
-    const totalSpan = Math.max(1, maxY - minY);
+    const { hasNeg, ticks: axisTicks, maxY, minY, totalSpan } = wlthComputeSignedAxisScale(rawPos, minNeg);
 
     const getX = (elapsed: number) => dims.padding.left + (elapsed / maxYears) * dims.plotWidth;
     const getY = (v: number) =>
       dims.padding.top + ((maxY - Math.max(minY, Math.min(maxY, v))) / totalSpan) * dims.plotHeight;
 
     if (!hasNeg) {
-      wlthDrawMoneyGrid(ctx, dims, colors, ticks, maxY, a.inputs.currency);
+      wlthDrawMoneyGrid(ctx, dims, colors, axisTicks, maxY, a.inputs.currency);
     } else {
-      const negTicks = [minY, ...ticks];
       ctx.save();
       ctx.font = wlthFont(10.5, 500);
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      for (const tick of negTicks) {
+      for (const tick of axisTicks) {
         const y = getY(tick);
         ctx.strokeStyle = tick === 0 ? colors.mutedColor : colors.gridColor;
         ctx.lineWidth = tick === 0 ? 1.2 : 1;
@@ -878,11 +873,16 @@ export const wlthContributionChart: WlthInsightChart = {
     const stepAmt = freq.id === 'yearly' ? 1000 : freq.id === 'monthly' ? 100 : freq.id === 'bi-weekly' ? 50 : 25;
     const extraWealth = perUnit * stepAmt;
     const lensSuffix = real ? " in today's dollars" : '';
+    const ageOverridesAll =
+      a.inputs.ageStepEnabled && a.inputs.ageStepMilestones.some((m) => m.age <= a.inputs.startAge + 1e-6);
+    const flatNote = ageOverridesAll
+      ? ' (shown for flat deposits without age step-ups; clicking a point switches off age step-ups)'
+      : '';
     return `Every extra ${wlthBold(`${fmtM(a, stepAmt)}${freq.shortLabel}`)} adds ${wlthBold(
       fmtM(a, extraWealth)
     )}${lensSuffix} to your ending fortune over ${a.plan.horizonYears.toFixed(
       a.plan.horizonYears % 1 === 0 ? 0 : 1
-    )} years. Click any point on the curve to apply it.`;
+    )} years${flatNote}. Click any point on the curve to apply it.`;
   },
 
   isClickable: (_a, d) => d.sweep !== null && d.sweep.points.length > 0,
@@ -896,9 +896,29 @@ export const wlthContributionChart: WlthInsightChart = {
       a.inputs.ageStepEnabled && a.inputs.ageStepMilestones.some((m) => m.age <= a.inputs.startAge + 1e-6);
     return {
       patch: ageOverridesAll ? { contributionAmount: p.amount, ageStepEnabled: false } : { contributionAmount: p.amount },
-      message: `Contribution set to ${fmtM(a, p.amount)} ${freq.noun}`
+      message: ageOverridesAll
+        ? `Flat contribution set to ${fmtM(a, p.amount)} ${freq.noun} (age step-ups turned off)`
+        : `Contribution set to ${fmtM(a, p.amount)} ${freq.noun}`
     };
   }
+};
+
+export const wlthComputeSignedAxisScale = (
+  rawPos: number,
+  minNeg: number
+): { hasNeg: boolean; ticks: number[]; maxY: number; minY: number; totalSpan: number } => {
+  const safePos = Math.max(0, rawPos);
+  const safeNeg = Math.min(0, minNeg);
+  const hasNeg = safeNeg < -0.5;
+  const posTicks = safePos > 0.5 ? wlthGetNiceTicks(safePos, hasNeg ? 4 : 5) : hasNeg ? [0] : wlthGetNiceTicks(1, 5);
+  const maxY = posTicks[posTicks.length - 1]!;
+  const negScaleTicks = hasNeg ? wlthGetNiceTicks(Math.abs(safeNeg), safePos > 0.5 ? 2 : 4) : [0];
+  const minY = hasNeg ? -negScaleTicks[negScaleTicks.length - 1]! : 0;
+  const ticks = hasNeg
+    ? [...negScaleTicks.filter((t) => t > 0).reverse().map((t) => -t), ...posTicks]
+    : posTicks;
+  const totalSpan = Math.max(1, maxY - minY);
+  return { hasNeg, ticks, maxY, minY, totalSpan };
 };
 
 // ---------------------------------------------------------------------------

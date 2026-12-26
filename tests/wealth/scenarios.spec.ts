@@ -12,6 +12,7 @@ import {
   wlthStrategyLeaderboard,
   tippingPointAnalysis
 } from '../../wealth/src/core/scenarios.js';
+import { buildReal7PresetPatch } from '../../wealth/src/main.js';
 
 describe('TrueWealth Scenarios, Milestones & Analytical Solvers', () => {
   const defaultAnalysis = analyzeWealth(WLTH_DEFAULT_INPUTS);
@@ -278,5 +279,114 @@ describe('TrueWealth Scenarios, Milestones & Analytical Solvers', () => {
     });
     const exactGoal = solveContributionForGoal(exactPlan, 10_000);
     expect(exactGoal.requiredContribution).toBe(1_000);
+  });
+
+  it('Real 7% preset preserves inflation rate, enables Today Dollars, and keeps Ways to Grow benchmark parity', () => {
+    const atDefault = buildReal7PresetPatch(2.5);
+    expect(atDefault.inflationRate).toBe(2.5);
+    expect(atDefault.equivNominal).toBeCloseTo(9.7, 1);
+    expect(atDefault.patch).toEqual({
+      annualReturn: 9.7,
+      inflationRate: 2.5,
+      showRealDollars: true
+    });
+
+    const atCustom = buildReal7PresetPatch(3.0);
+    expect(atCustom.inflationRate).toBe(3.0);
+    expect(atCustom.equivNominal).toBeCloseTo(10.2, 1);
+    expect(atCustom.patch.showRealDollars).toBe(true);
+
+    const atZero = buildReal7PresetPatch(0);
+    expect(atZero.inflationRate).toBe(WLTH_DEFAULT_INPUTS.inflationRate);
+    expect(atZero.patch.showRealDollars).toBe(true);
+
+    // End-to-end parity: previewed S&P 500 (10.2%) in Ways to Grow matches applied real balance exactly
+    const real7Inputs = { ...WLTH_DEFAULT_INPUTS, ...atDefault.patch };
+    const real7Analysis = analyzeWealth(real7Inputs);
+    expect(real7Analysis.plan.realEffectiveAnnualReturn).toBeCloseTo(7.0, 1);
+
+    const leaderboard = wlthStrategyLeaderboard(real7Analysis);
+    const sp500Strat = leaderboard.find((s) => s.id === 'sp500')!;
+    const appliedSp500 = analyzeWealth({ ...real7Inputs, ...sp500Strat.patch });
+    expect(appliedSp500.inputs.inflationRate).toBe(2.5);
+    expect(appliedSp500.plan.realEndingBalance).toBeCloseTo(sp500Strat.realEndingBalance, 2);
+    expect(appliedSp500.plan.realEndingBalance).toBeGreaterThan(real7Analysis.plan.realEndingBalance);
+  });
+
+  it('computes strictly increasing positive Cost of Waiting for horizons starting at or crossing past age 95', () => {
+    const startAt95 = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'age',
+      startAge: 95,
+      endAge: 105,
+      startingSum: 10_000,
+      contributionAmount: 500,
+      annualReturn: 8
+    });
+    const pts95 = wlthCostOfWaiting(startAt95);
+    expect(pts95.length).toBeGreaterThanOrEqual(4);
+    expect(pts95[0]!.delayYears).toBe(0);
+    expect(pts95[0]!.lostWealth).toBe(0);
+    for (let i = 1; i < pts95.length; i++) {
+      expect(pts95[i]!.startAge).toBeGreaterThan(95);
+      expect(pts95[i]!.lostWealth).toBeGreaterThan(pts95[i - 1]!.lostWealth);
+      expect(pts95[i]!.endingBalance).toBeLessThan(pts95[i - 1]!.endingBalance);
+    }
+
+    // Also verify startAge = 91 -> 100 where a 5-year delay crosses past 95 to 96
+    const cross95 = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'age',
+      startAge: 91,
+      endAge: 100,
+      startingSum: 10_000,
+      contributionAmount: 500,
+      annualReturn: 8
+    });
+    const ptsCross = wlthCostOfWaiting(cross95);
+    const d3 = ptsCross.find((p) => p.delayYears === 3)!;
+    const d5 = ptsCross.find((p) => p.delayYears === 5)!;
+    expect(d5.startAge).toBe(96);
+    expect(d5.lostWealth).toBeGreaterThan(d3.lostWealth);
+    expect(d5.endingBalance).toBeLessThan(d3.endingBalance);
+  });
+
+  it('excludes <0.5yr trailing stub years from Crossover and labels >=0.5yr partial years accurately (P2-8)', () => {
+    // 1-month trailing stub (9 yrs 1 mo): Year 9 is below crossover, Year 10 stub must NOT trigger Crossover
+    const oneMonthStub = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2035-02-01',
+      startingSum: 1_000,
+      contributionAmount: 250,
+      frequency: 'monthly',
+      annualReturn: 8,
+      feeRate: 0,
+      inflationRate: 0
+    });
+    expect(oneMonthStub.plan.years.length).toBe(10);
+    expect(wlthBuildMilestones(oneMonthStub).find((m) => m.key === 'crossover')).toBeUndefined();
+    expect(tippingPointAnalysis(oneMonthStub).crossoverYear).toBeNull();
+
+    // 7-month partial final year (9 yrs 7 mos): if Crossover occurs in the partial year, label "(7 mo)" instead of "/yr"
+    const sevenMonthStub = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2035-08-01',
+      startingSum: 1_000,
+      contributionAmount: 250,
+      frequency: 'monthly',
+      annualReturn: 8,
+      feeRate: 0,
+      inflationRate: 0
+    });
+    const crossover = wlthBuildMilestones(sevenMonthStub).find((m) => m.key === 'crossover');
+    expect(crossover).toBeDefined();
+    expect(crossover!.year).toBe(10);
+    expect(crossover!.mainMetric).toContain('(7 mo)');
+    expect(crossover!.mainMetric).not.toContain('/yr');
+    expect(crossover!.explainNumbers).toContain('over those 7 months');
   });
 });

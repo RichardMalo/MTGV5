@@ -88,7 +88,7 @@ export const mtgFormatDuration = (totalMonths: number): string => {
 };
 
 export const mtgIsoDate = (d: Date): string =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  `${String(d.getFullYear()).padStart(4, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /**
  * Normalizes unambiguous French-Canadian / European decimal-comma currency strings
@@ -273,6 +273,17 @@ const csvCell = (val: string | number): string => {
  * - Blank separator row
  * - Currency-labeled table header + pure numeric payment rows (spreadsheet formula friendly)
  */
+const appliedLumpSumsForExport = (a: Analysis): Array<{ amount: number; date: string }> => {
+  const inp = a.inputs;
+  if (a.plan.numPayments <= 0) return [];
+  const payoffIso = a.plan.payoffDate ? mtgIsoDate(a.plan.payoffDate) : '';
+  const all = [
+    ...(inp.oneTimeLumpSum > 0 ? [{ amount: inp.oneTimeLumpSum, date: inp.oneTimeLumpSumDate }] : []),
+    ...(inp.additionalLumpSums ?? []).filter((e) => e.amount > 0)
+  ];
+  return all.filter((e) => !e.date || (payoffIso !== '' && e.date <= payoffIso));
+};
+
 export const mtgBuildScheduleCsv = (a: Analysis): string => {
   const inp = a.inputs;
   const c = inp.country;
@@ -297,7 +308,8 @@ export const mtgBuildScheduleCsv = (a: Analysis): string => {
         })()
       : `Current Balance,${csvCell(`${money(inp.currentBalance)} (Existing mortgage)`)}`;
 
-  const termDesc = inp.termYears > 0 ? `${inp.termYears}-yr ${region.termLabel.toLowerCase()}` : 'Full amortization';
+  const effectiveTermYears = inp.termYears > 0 && inp.termYears <= inp.amortizationYears ? inp.termYears : 0;
+  const termDesc = effectiveTermYears > 0 ? `${effectiveTermYears}-yr ${region.termLabel.toLowerCase()}` : 'Full amortization';
   const freqInfo = MTG_FREQUENCIES[inp.frequency];
 
   const extraParts: string[] = [];
@@ -314,10 +326,7 @@ export const mtgBuildScheduleCsv = (a: Analysis): string => {
       `${money(inp.annualLumpSum)}/yr lump sum (${inp.lumpSumTiming === 'start' ? 'beginning' : 'end'} of year)`
     );
   }
-  const activeLumps = [
-    ...(inp.oneTimeLumpSum > 0 ? [{ amount: inp.oneTimeLumpSum, date: inp.oneTimeLumpSumDate }] : []),
-    ...(inp.additionalLumpSums ?? []).filter((e) => e.amount > 0)
-  ];
+  const activeLumps = appliedLumpSumsForExport(a);
   if (activeLumps.length === 1) {
     const e = activeLumps[0]!;
     extraParts.push(`${money(e.amount)} one-time (${e.date || inp.startDate})`);
@@ -397,7 +406,8 @@ export const mtgBuildExecutiveSummary = (
     lines.push(`Current Balance: ${money(inp.currentBalance)}`);
   }
 
-  const termLabel = inp.termYears > 0 ? ` | ${inp.termYears}-Yr Term` : '';
+  const effectiveTermYears = inp.termYears > 0 && inp.termYears <= inp.amortizationYears ? inp.termYears : 0;
+  const termLabel = effectiveTermYears > 0 ? ` | ${effectiveTermYears}-Yr ${region.termLabel}` : '';
   lines.push(
     `Loan: ${money(a.loanAmount)} | Rate: ${inp.annualRate}% (${region.compounding}) | ${inp.amortizationYears} yrs${termLabel} | ${MTG_FREQUENCIES[inp.frequency].label}`
   );
@@ -444,10 +454,7 @@ export const mtgBuildExecutiveSummary = (
     lines.push(`Offset Account: ${money(inp.offsetBalance)}`);
   }
 
-  const activeLumps = [
-    ...(inp.oneTimeLumpSum > 0 ? [{ amount: inp.oneTimeLumpSum, date: inp.oneTimeLumpSumDate }] : []),
-    ...(inp.additionalLumpSums ?? []).filter((e) => e.amount > 0)
-  ];
+  const activeLumps = appliedLumpSumsForExport(a);
   if (activeLumps.length === 1) {
     const entry = activeLumps[0]!;
     const dt = entry.date || inp.startDate;
@@ -460,7 +467,7 @@ export const mtgBuildExecutiveSummary = (
 
   if (renewalSummary) {
     lines.push(
-      `Year-${renewalSummary.termYears} Renewal: ${money(renewalSummary.balanceAtTerm)} remaining (at ${renewalSummary.shockRate.toFixed(2)}%: ${money(renewalSummary.renewalMonthly)}/mo)`
+      `Year-${renewalSummary.termYears} ${region.renewalTitleNoun}: ${money(renewalSummary.balanceAtTerm)} remaining (at ${renewalSummary.shockRate.toFixed(2)}%: ${money(renewalSummary.renewalMonthly)}/mo)`
     );
   }
 

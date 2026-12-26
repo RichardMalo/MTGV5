@@ -43,7 +43,14 @@ import {
   wlthPrefersReducedMotion,
   strokePolyline
 } from './chart-utils.js';
-import { WlthApplyAction, WLTH_INSIGHT_CHARTS, WlthInsightChart, WlthInsightData, wlthComputeInsights } from './insight-charts.js';
+import {
+  WlthApplyAction,
+  WLTH_INSIGHT_CHARTS,
+  WlthInsightChart,
+  WlthInsightData,
+  wlthComputeInsights,
+  wlthComputeSignedAxisScale
+} from './insight-charts.js';
 
 export { wlthGetNiceTicks as getNiceTicks, wlthGetThemeColors as getThemeColors, wlthInitHiDpiCanvas as initHiDpiCanvas, wlthSetPrintLightMode as setPrintLightMode } from './chart-utils.js';
 export type { WlthChartThemeColors as ChartThemeColors } from './chart-utils.js';
@@ -107,11 +114,13 @@ export class WealthChartsManager {
   private scrollDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   private touchHideTimer: ReturnType<typeof setTimeout> | undefined;
   private expandTimer: ReturnType<typeof setTimeout> | undefined;
+  private neighborPaintRaf: number | null = null;
   private isTouchScrubbing = false;
   private darkSchemeMql: MediaQueryList | null = null;
   private onColorSchemeChange: (() => void) | null = null;
   private onWindowScroll: (() => void) | null = null;
   private onOutsidePointerDown: ((e: PointerEvent) => void) | null = null;
+  private onDocumentKeyDown: ((e: KeyboardEvent) => void) | null = null;
   private readonly options: WlthChartsManagerOptions;
 
   // Hover states
@@ -240,7 +249,26 @@ export class WealthChartsManager {
         this.dirtySlides.add(s.id);
       }
     });
+    this.scheduleNeighborPrepaint();
     this.updateCaption();
+  }
+
+  /** Pre-renders immediate adjacent slides on the next animation frame so touch swipes never flash blank/stale canvases. */
+  private scheduleNeighborPrepaint() {
+    if (this.neighborPaintRaf !== null) {
+      cancelAnimationFrame(this.neighborPaintRaf);
+      this.neighborPaintRaf = null;
+    }
+    this.neighborPaintRaf = requestAnimationFrame(() => {
+      this.neighborPaintRaf = null;
+      for (const offset of [-1, 1]) {
+        const neighbor = this.slides[this.activeIndex + offset];
+        if (neighbor && this.dirtySlides.has(neighbor.id)) {
+          this.drawSlide(neighbor);
+          this.dirtySlides.delete(neighbor.id);
+        }
+      }
+    });
   }
 
   private drawSlide(slide: WlthSlideDef | undefined) {
@@ -308,7 +336,7 @@ export class WealthChartsManager {
       const lens = real ? " in today's dollars" : '';
       const targetStr =
         a.inputs.mode === 'age'
-          ? `age ${Math.round(a.inputs.endAge)}`
+          ? `age ${Math.round(a.inputs.startAge + a.plan.horizonYears)}`
           : wlthFormatMonthYear(a.plan.endDate, cur);
       if (growthDisplay < 0) {
         return `Your ${b(wlthFormatMoney(investedDisplay, cur))} invested finishes at ${b(
@@ -609,25 +637,42 @@ export class WealthChartsManager {
 
     // 9. Interactive Hover Crosshair + Dots
     if (this.hoverGrowthYearIdx !== null) {
+      const ms = this.hoverGrowthMilestone;
+      const msRow =
+        ms && a.plan.rows.length > 0
+          ? a.plan.rows[Math.max(0, Math.min(a.plan.rows.length - 1, ms.periodIndex - 1))]
+          : null;
       const idx = Math.max(0, Math.min(series.length - 1, this.hoverGrowthYearIdx));
       const pt = series[idx]!;
-      const hx = getX(pt.elapsed);
+      const elapsedAtHover = ms ? ms.elapsedYears : pt.elapsed;
+      const hx = getX(elapsedAtHover);
+      const totalAtHover = ms ? ms.balance : pt.total;
+      const secondaryAtHover = msRow
+        ? real
+          ? msRow.balance
+          : msRow.realBalance
+        : pt.secondary;
+      const investedAtHover = msRow
+        ? real
+          ? msRow.realCumulativeContributed
+          : msRow.cumulativeContributed
+        : pt.invested;
 
       drawGuideLine(ctx, hx, dims, colors);
 
       if (showSecondary) {
-        drawDot(ctx, hx, getY(pt.secondary), colors.baselineColor, colors.cardBg, 3.8);
+        drawDot(ctx, hx, getY(secondaryAtHover), colors.baselineColor, colors.cardBg, 3.8);
       }
 
       if (pinSameCur && pinned.plan.rows.length > 0) {
-        const pinVal = balanceAtYears(pinned.plan, pt.elapsed, real);
+        const pinVal = balanceAtYears(pinned.plan, elapsedAtHover, real);
         drawDot(ctx, hx, getY(pinVal), colors.pinnedColor, colors.cardBg, 4.3);
       }
 
-      drawDot(ctx, hx, getY(Math.min(pt.total, pt.invested)), colors.contribColor, colors.cardBg, 4);
+      drawDot(ctx, hx, getY(Math.min(totalAtHover, investedAtHover)), colors.contribColor, colors.cardBg, 4);
 
-      if (this.hoverGrowthMilestone) {
-        const hit = this.growthMilestoneHits.find((h) => h.milestone.key === this.hoverGrowthMilestone!.key);
+      if (ms) {
+        const hit = this.growthMilestoneHits.find((h) => h.milestone.key === ms.key);
         if (hit) {
           const pillY = hit.y - 13 < dims.padding.top + 20 ? hit.y + 30 : hit.y - 13;
           wlthDrawPill(
@@ -641,7 +686,7 @@ export class WealthChartsManager {
           );
         }
       } else {
-        drawDot(ctx, hx, getY(pt.total), colors.growthColor, colors.cardBg, 5.4);
+        drawDot(ctx, hx, getY(totalAtHover), colors.growthColor, colors.cardBg, 5.4);
       }
     }
   }
@@ -677,25 +722,20 @@ export class WealthChartsManager {
       )}`
     );
 
-    const maxPosAnnual = Math.max(1, ...years.map((y) => Math.max(0, contribOf(y)) + Math.max(0, growthOf(y))));
+    const rawPosAnnual = Math.max(0, ...years.map((y) => Math.max(0, contribOf(y)) + Math.max(0, growthOf(y))));
     const minNegAnnual = Math.min(0, ...years.map((y) => Math.min(0, growthOf(y))));
-    const hasNeg = minNegAnnual < -0.5;
-    const niceTicks = wlthGetNiceTicks(maxPosAnnual, hasNeg ? 4 : 5);
-    const maxY = niceTicks[niceTicks.length - 1]!;
-    const minY = hasNeg ? -wlthGetNiceTicks(Math.abs(minNegAnnual), 2).slice(-1)[0]! : 0;
-    const totalSpan = Math.max(1, maxY - minY);
+    const { hasNeg, ticks: axisTicks, maxY, totalSpan } = wlthComputeSignedAxisScale(rawPosAnnual, minNegAnnual);
     const zeroY = dims.padding.top + (maxY / totalSpan) * dims.plotHeight;
 
     if (!hasNeg) {
-      wlthDrawMoneyGrid(ctx, dims, colors, niceTicks, maxY, cur);
+      wlthDrawMoneyGrid(ctx, dims, colors, axisTicks, maxY, cur);
     } else {
       // Custom grid supporting a $0 baseline with negative market loss bars extending downward
-      const negTicks = [minY, ...niceTicks];
       ctx.save();
       ctx.font = wlthFont(10.5, 500);
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      for (const tick of negTicks) {
+      for (const tick of axisTicks) {
         const y = dims.padding.top + ((maxY - tick) / totalSpan) * dims.plotHeight;
         ctx.strokeStyle = tick === 0 ? colors.mutedColor : colors.gridColor;
         ctx.lineWidth = tick === 0 ? 1.2 : 1;
@@ -883,14 +923,15 @@ export class WealthChartsManager {
 
     // Dashed Market Loss cap when negative returns erode invested capital, or Fee Drag Ghost Cap
     const ghostCapAmt = isNetLoss ? lossAmt : feeAmt >= 1 ? feeAmt : 0;
+    let ghostCapH = 0;
     if (ghostCapAmt >= 1) {
-      const capH = Math.max(3, (ghostCapAmt / maxY) * dims.plotHeight);
-      const capTop = curY - capH;
+      ghostCapH = Math.max(3, (ghostCapAmt / maxY) * dims.plotHeight);
+      const capTop = curY - ghostCapH;
       const isHovFee = this.hoverBreakdownSeg === 'fee';
       ctx.save();
       ctx.fillStyle = colors.lossSoft;
       ctx.beginPath();
-      ctx.roundRect(nomX, capTop, barW, capH, [5, 5, 0, 0]);
+      ctx.roundRect(nomX, capTop, barW, ghostCapH, [5, 5, 0, 0]);
       ctx.fill();
       ctx.strokeStyle = colors.lossColor;
       ctx.lineWidth = isHovFee ? 1.8 : 1.2;
@@ -900,14 +941,27 @@ export class WealthChartsManager {
       curY = capTop;
     }
 
-    // Nominal top total label & X-axis title
+    // Nominal top total label & X-axis title (keep endingBalance anchored to solid bar top when ghost cap is tall)
     ctx.save();
     ctx.textAlign = 'center';
-    ctx.font = wlthFont(12, 700);
-    ctx.fillStyle = colors.textColor;
-    const labelY = Math.max(dims.padding.top + 10, (ghostCapAmt >= 1 ? curY : solidNomTopY) - 7);
-    ctx.fillText(wlthFormatCompactMoney(a.plan.endingBalance, cur), nomCenterX, labelY);
+    if (ghostCapAmt >= 1 && ghostCapH >= 22) {
+      ctx.font = wlthFont(10.5, 600);
+      ctx.fillStyle = colors.lossColor;
+      const capLabel = isNetLoss
+        ? `−${wlthFormatCompactMoney(lossAmt, cur)} loss`
+        : `−${wlthFormatCompactMoney(feeAmt, cur)} fees`;
+      ctx.fillText(capLabel, nomCenterX, Math.max(dims.padding.top + 10, curY - 7));
+      ctx.font = wlthFont(12, 700);
+      ctx.fillStyle = colors.textColor;
+      ctx.fillText(wlthFormatCompactMoney(a.plan.endingBalance, cur), nomCenterX, solidNomTopY - 6);
+    } else {
+      ctx.font = wlthFont(12, 700);
+      ctx.fillStyle = colors.textColor;
+      const labelY = Math.max(dims.padding.top + 10, (ghostCapAmt >= 1 ? curY : solidNomTopY) - 7);
+      ctx.fillText(wlthFormatCompactMoney(a.plan.endingBalance, cur), nomCenterX, labelY);
+    }
     ctx.font = wlthFont(11.5, 600);
+    ctx.fillStyle = colors.textColor;
     ctx.fillText('Nominal Wealth', nomCenterX, floor + 22);
     ctx.restore();
 
@@ -1072,6 +1126,7 @@ export class WealthChartsManager {
         this.drawSlide(currentSlide);
         this.dirtySlides.delete(currentSlide.id);
       }
+      this.scheduleNeighborPrepaint();
     });
   }
 
@@ -1219,16 +1274,41 @@ export class WealthChartsManager {
 
     this.expandBtn.addEventListener('click', () => this.toggleExpand());
 
-    // Swipe scroll detection
+    this.onDocumentKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || !this.isExpanded) return;
+      if (!this.tooltipEl.hidden) {
+        this.hideTooltip(true);
+        return;
+      }
+      e.preventDefault();
+      const focusInsideCard = document.activeElement instanceof Node && this.card.contains(document.activeElement);
+      this.toggleExpand();
+      if (focusInsideCard) this.expandBtn.focus();
+    };
+    document.addEventListener('keydown', this.onDocumentKeyDown);
+
+    // Swipe scroll detection (immediately paint any dirty visible slide during drag; debounce active index sync)
     this.viewport.addEventListener(
       'scroll',
       () => {
         if (this.isProgrammaticScrolling || this.isResizeSnapping) return;
+        const w = this.viewport.clientWidth;
+        if (w > 0 && this.dirtySlides.size > 0) {
+          const leftIdx = Math.max(0, Math.min(this.slideCount - 1, Math.floor(this.viewport.scrollLeft / w)));
+          const rightIdx = Math.max(0, Math.min(this.slideCount - 1, Math.ceil(this.viewport.scrollLeft / w)));
+          for (const visIdx of leftIdx === rightIdx ? [leftIdx] : [leftIdx, rightIdx]) {
+            const slide = this.slides[visIdx];
+            if (slide && this.dirtySlides.has(slide.id)) {
+              this.drawSlide(slide);
+              this.dirtySlides.delete(slide.id);
+            }
+          }
+        }
         clearTimeout(this.scrollDebounceTimer);
         this.scrollDebounceTimer = setTimeout(() => {
-          const w = this.viewport.clientWidth;
-          if (w <= 0) return;
-          const idx = Math.round(this.viewport.scrollLeft / w);
+          const curW = this.viewport.clientWidth;
+          if (curW <= 0) return;
+          const idx = Math.round(this.viewport.scrollLeft / curW);
           if (idx !== this.activeIndex) {
             this.setActiveIndex(idx, false);
           }
@@ -1315,8 +1395,9 @@ export class WealthChartsManager {
           this.hoverBreakdownCol = nextCol;
           this.drawBreakdownChart();
           const curCode = a.inputs.currency;
-          const total = Math.max(1, a.plan.endingBalance);
-          const pct = (v: number) => `${((v / total) * 100).toFixed(1)}%`;
+          const isNetLoss = a.plan.totalGrowth < 0;
+          const denom = Math.max(1, isNetLoss ? a.plan.totalInvested : a.plan.endingBalance);
+          const pct = (v: number) => `${((v / denom) * 100).toFixed(1)}%${isNetLoss ? ' of invested' : ''}`;
           const html =
             nextCol === 'real'
               ? `<div class="tip-header">Today's Purchasing Power</div>
@@ -1339,7 +1420,10 @@ export class WealthChartsManager {
           this.options.onApply?.(action, slide.id);
         }
       } else if (e.key === 'Escape') {
-        this.hideTooltip(true);
+        if (!this.tooltipEl.hidden) {
+          e.preventDefault();
+          this.hideTooltip(true);
+        }
       }
     });
 
@@ -1529,9 +1613,16 @@ export class WealthChartsManager {
     const cur = a.inputs.currency;
     const real = a.inputs.showRealDollars;
     const yr = yearIdx === 0 ? null : a.plan.years[Math.min(a.plan.years.length - 1, yearIdx - 1)];
+    const msRow =
+      milestone && a.plan.rows.length > 0
+        ? a.plan.rows[Math.max(0, Math.min(a.plan.rows.length - 1, milestone.periodIndex - 1))]
+        : null;
 
-    const header =
-      yearIdx === 0
+    const header = msRow && milestone
+      ? a.inputs.mode === 'age'
+        ? `${formatAge(milestone.age)} · ${milestone.date.getFullYear()} <span class="tip-sub">Yr ${milestone.year}</span>`
+        : `${wlthFormatMonthYear(milestone.date, cur)} <span class="tip-sub">Yr ${milestone.year}</span>`
+      : yearIdx === 0
         ? a.inputs.mode === 'age'
           ? `Start · ${formatAge(a.inputs.startAge)} (${a.plan.startDate.getFullYear()})`
           : `Start · ${wlthFormatMonthYear(a.plan.startDate, cur)}`
@@ -1539,14 +1630,28 @@ export class WealthChartsManager {
           ? `${formatAge(yr!.age)} · ${yr!.calendarYear} <span class="tip-sub">Yr ${yr!.year}</span>`
           : `${wlthFormatMonthYear(yr!.endDate, cur)} <span class="tip-sub">Yr ${yr!.year}</span>`;
 
-    const totalNom = yr ? yr.endBalance : a.plan.startingSum;
-    const totalReal = yr ? yr.realEndBalance : a.plan.startingSum;
-    const investedNom = yr ? yr.cumulativeContributed : a.plan.startingSum;
-    const investedDisplay = real && yr ? Math.max(0, yr.realEndBalance - yr.realCumulativeGrowth) : investedNom;
-    const growthDisplay = real && yr ? yr.realCumulativeGrowth : yr ? yr.cumulativeGrowth : 0;
+    const totalNom = msRow ? msRow.balance : yr ? yr.endBalance : a.plan.startingSum;
+    const totalReal = msRow ? msRow.realBalance : yr ? yr.realEndBalance : a.plan.startingSum;
+    const investedNom = msRow ? msRow.cumulativeContributed : yr ? yr.cumulativeContributed : a.plan.startingSum;
+    const investedDisplay = msRow
+      ? real
+        ? msRow.realCumulativeContributed
+        : msRow.cumulativeContributed
+      : real && yr
+        ? Math.max(0, yr.realEndBalance - yr.realCumulativeGrowth)
+        : investedNom;
+    const growthDisplay = msRow
+      ? real
+        ? msRow.realBalance - msRow.realCumulativeContributed
+        : msRow.cumulativeGrowth
+      : real && yr
+        ? yr.realCumulativeGrowth
+        : yr
+          ? yr.cumulativeGrowth
+          : 0;
     const totalDisplay = real ? totalReal : totalNom;
     const growthPct = totalDisplay > 0 ? Math.max(0, (growthDisplay / totalDisplay) * 100) : 0;
-    const elapsed = yr ? yr.elapsedYears : 0;
+    const elapsed = msRow && milestone ? milestone.elapsedYears : yr ? yr.elapsedYears : 0;
 
     const ms = milestone ?? (yr ? this.milestones.find((m) => m.year === yr.year) ?? null : null);
     const milestoneHtml = ms
@@ -1873,8 +1978,9 @@ export class WealthChartsManager {
       this.drawBreakdownChart();
 
       const cur = a.inputs.currency;
-      const total = Math.max(1, a.plan.endingBalance);
-      const pct = (v: number) => `${((v / total) * 100).toFixed(1)}%`;
+      const isNetLoss = a.plan.totalGrowth < 0;
+      const denom = Math.max(1, isNetLoss ? a.plan.totalInvested : a.plan.endingBalance);
+      const pct = (v: number) => `${((v / denom) * 100).toFixed(1)}%${isNetLoss ? ' of invested' : ''}`;
 
       if (nextCol === 'real') {
         const lostToInf = Math.max(0, a.plan.endingBalance - a.plan.realEndingBalance);
@@ -1984,6 +2090,10 @@ export class WealthChartsManager {
       document.removeEventListener('pointerdown', this.onOutsidePointerDown);
       this.onOutsidePointerDown = null;
     }
+    if (this.onDocumentKeyDown) {
+      document.removeEventListener('keydown', this.onDocumentKeyDown);
+      this.onDocumentKeyDown = null;
+    }
     if (this.darkSchemeMql && this.onColorSchemeChange) {
       if (typeof this.darkSchemeMql.removeEventListener === 'function') {
         this.darkSchemeMql.removeEventListener('change', this.onColorSchemeChange);
@@ -1993,6 +2103,11 @@ export class WealthChartsManager {
       this.onColorSchemeChange = null;
       this.darkSchemeMql = null;
     }
+    if (this.neighborPaintRaf !== null) {
+      cancelAnimationFrame(this.neighborPaintRaf);
+      this.neighborPaintRaf = null;
+    }
+    this.tooltipEl.remove();
     clearTimeout(this.programmaticScrollTimer);
     clearTimeout(this.scrollDebounceTimer);
     clearTimeout(this.touchHideTimer);

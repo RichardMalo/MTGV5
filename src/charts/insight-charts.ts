@@ -19,6 +19,7 @@ import {
   collectOneTimeLumpSums,
   equivalentPreTaxRange,
   evaluateScheduledLumpSums,
+  getAppliedLumpSums,
   mtgParseDate,
   sameActiveLumpSums
 } from '../core/mortgage.js';
@@ -77,7 +78,7 @@ export const mtgComputeInsights = (a: Analysis, entryStrategy?: StrategyInputs):
     (a.inputs.frequency.startsWith('accelerated') ||
       a.inputs.extraMonthly > 0 ||
       a.inputs.annualLumpSum > 0 ||
-      collectOneTimeLumpSums(a.inputs).length > 0 ||
+      getAppliedLumpSums(a).length > 0 ||
       (MTG_REGIONS[a.inputs.country].supportsOffset && a.inputs.offsetBalance > 0) ||
       a.paymentIncrease > 0);
   const waitingIsExample = !hasActivePrepay;

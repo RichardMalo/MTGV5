@@ -58,13 +58,13 @@ describe('North American (US S&P 500 + Canadian TSX) Catalog & Pre-Fill Search',
     expect(toTradingViewName('T.TO')).toEqual({
       market: 'canada',
       tvName: 'T',
-      preferredExchanges: ['TSX', 'NEO', 'TSXV']
+      preferredExchanges: ['TSX']
     });
     expect(toTradingViewName('RCI-B.TO').tvName).toBe('RCI.B');
     expect(toTradingViewName('TOI.V')).toEqual({
       market: 'canada',
       tvName: 'TOI',
-      preferredExchanges: ['TSXV', 'TSX', 'NEO']
+      preferredExchanges: ['TSXV']
     });
     expect(toTradingViewName('BRK-B')).toEqual({
       market: 'america',

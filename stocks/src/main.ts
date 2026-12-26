@@ -22,6 +22,9 @@ import type {
   StkThemeLevel
 } from './core/types.js';
 import {
+  STK_MAX_AVG_COST,
+  STK_MAX_SHARES,
+  STK_MIN_SHARES,
   STK_PORTFOLIOS_STORAGE_KEY,
   computePortfolioSummary,
   createPortfolioTab,
@@ -34,6 +37,7 @@ import {
   inferAssetType,
   inferCurrency,
   loadWorkspaceFromStorage,
+  mergeHoldingsForSummary,
   mutateHoldings,
   removeHolding,
   saveWorkspaceToStorage,
@@ -75,6 +79,7 @@ import {
   getGrahamSpectrumPercent
 } from './core/graham-valuation.js';
 import {
+  addQuickShareQty,
   countryFlag,
   currencySymbolPrefix,
   stkEscapeHtml,
@@ -89,9 +94,11 @@ import {
   stkFormatSignedMoney,
   formatSignedPercent,
   formatTimeShort,
+  formatWithCurrencyCode,
+  majorCurrencyCode,
   parseNumericInput
 } from './core/format.js';
-import { STK_CANADIAN_COUNT, STK_CATALOG_BY_SYMBOL, STK_SP500_COUNT } from './data/stock-catalog.js';
+import { STK_CANADIAN_COUNT, STK_CATALOG_BY_SYMBOL, STK_US_LISTED_COUNT } from './data/stock-catalog.js';
 import { StockChartInstance } from './charts/stock-chart.js';
 
 const STK_THEME_KEY = 'atelier:theme';
@@ -111,7 +118,7 @@ const STK_AUTO_REFRESH_SECONDS = 30;
 const STK_AUTO_REFRESH_STORAGE_KEY = 'truestock:autoRefresh';
 const STK_PREFS_STORAGE_KEY = 'truestock:prefs:v1';
 
-interface SavedUiPrefs {
+export interface SavedUiPrefs {
   sortBy?: SortColumn;
   sortDir?: SortDirection;
   expandedRange?: ChartRange;
@@ -121,11 +128,82 @@ interface SavedUiPrefs {
   customAaaYield?: number | null;
 }
 
-function loadUiPrefs(): SavedUiPrefs {
+const STK_VALID_SORT_COLUMNS = new Set<SortColumn>([
+  'symbol',
+  'pe',
+  'graham',
+  'shares',
+  'price',
+  'avgCost',
+  'marketValue',
+  'bookCost',
+  'gainLoss',
+  'gainLossPct',
+  'weight'
+]);
+
+const STK_VALID_CHART_RANGES = new Set<ChartRange>([
+  '1d',
+  '5d',
+  '1mo',
+  '3mo',
+  '6mo',
+  'ytd',
+  '1y',
+  '3y',
+  '5y',
+  'max'
+]);
+
+const STK_VALID_CHART_STYLES = new Set<ChartStyle>(['line', 'area', 'candle']);
+
+export function parseStoredUiPrefs(raw: string | null): SavedUiPrefs {
+  if (!raw) return {};
   try {
-    const raw = localStorage.getItem(STK_PREFS_STORAGE_KEY);
-    if (!raw) return {};
-    return JSON.parse(raw) as SavedUiPrefs;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const obj = parsed as Record<string, unknown>;
+    const out: SavedUiPrefs = {};
+    if (typeof obj.sortBy === 'string' && STK_VALID_SORT_COLUMNS.has(obj.sortBy as SortColumn)) {
+      out.sortBy = obj.sortBy as SortColumn;
+    }
+    if (obj.sortDir === 'asc' || obj.sortDir === 'desc') {
+      out.sortDir = obj.sortDir;
+    }
+    if (typeof obj.expandedRange === 'string' && STK_VALID_CHART_RANGES.has(obj.expandedRange as ChartRange)) {
+      out.expandedRange = obj.expandedRange as ChartRange;
+    }
+    if (
+      typeof obj.expandedChartStyle === 'string' &&
+      STK_VALID_CHART_STYLES.has(obj.expandedChartStyle as ChartStyle)
+    ) {
+      out.expandedChartStyle = obj.expandedChartStyle as ChartStyle;
+    }
+    if (obj.costEntryMode === 'perShare' || obj.costEntryMode === 'total') {
+      out.costEntryMode = obj.costEntryMode;
+    }
+    if (obj.displayCurrency === 'USD' || obj.displayCurrency === 'CAD') {
+      out.displayCurrency = obj.displayCurrency;
+    }
+    if (
+      typeof obj.customAaaYield === 'number' &&
+      Number.isFinite(obj.customAaaYield) &&
+      obj.customAaaYield >= STK_GRAHAM_YIELD_MIN &&
+      obj.customAaaYield <= STK_GRAHAM_YIELD_MAX
+    ) {
+      out.customAaaYield = Math.round(obj.customAaaYield * 100) / 100;
+    } else if (obj.customAaaYield === null) {
+      out.customAaaYield = null;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function loadUiPrefs(): SavedUiPrefs {
+  try {
+    return parseStoredUiPrefs(localStorage.getItem(STK_PREFS_STORAGE_KEY));
   } catch {
     return {};
   }
@@ -188,6 +266,7 @@ interface AppState {
   countdown: number;
   isRefreshing: boolean;
   lastUpdatedAt: number | null;
+  lastUpdatedIsLive: boolean;
   lastFeedSource: string;
   lastFeedError: string | null;
   // Screen 2 (Composer) state
@@ -240,6 +319,7 @@ const stkState: AppState = {
   countdown: STK_AUTO_REFRESH_SECONDS,
   isRefreshing: false,
   lastUpdatedAt: null,
+  lastUpdatedIsLive: false,
   lastFeedSource: '',
   lastFeedError: null,
   selectedSuggestion: null,
@@ -976,6 +1056,7 @@ function persistActiveTab(pulse = true): void {
     }
     stkState.sharedPreview = null;
     clearUrlHash();
+    syncStateFromActiveView();
     saveWorkspaceNow(pulse);
     return;
   }
@@ -1216,6 +1297,8 @@ function renderPortfolioTabsBar(): void {
         class="ptab-pill${active ? ' active' : ''}"
         role="tab"
         aria-selected="${active ? 'true' : 'false'}"
+        aria-controls="screen-portfolio"
+        tabindex="${active ? '0' : '-1'}"
         data-portfolio-tab="${stkEscapeHtml(tab.id)}"
         title="${stkEscapeHtml(titleText)}"
       >
@@ -1226,13 +1309,13 @@ function renderPortfolioTabsBar(): void {
     })
     .join('');
 
-  list.innerHTML = `${tabsHtml}<button
-    type="button"
-    class="ptab-add-btn"
-    id="btn-tab-add"
-    title="Add Portfolio Tab ${stkState.tabs.length + 1}"
-    aria-label="Add Portfolio Tab ${stkState.tabs.length + 1}"
-  ><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg></button>`;
+  list.innerHTML = tabsHtml;
+  const addTabBtn = document.getElementById('btn-tab-add');
+  if (addTabBtn) {
+    const addLabel = `Add Portfolio Tab ${stkState.tabs.length + 1}`;
+    addTabBtn.title = addLabel;
+    addTabBtn.setAttribute('aria-label', addLabel);
+  }
 
   stkEl('btn-tab-rename').hidden = inPreview;
   stkEl('btn-tab-delete').hidden = inPreview || stkState.tabs.length <= 1;
@@ -1340,10 +1423,10 @@ function getShareableContext(): {
           displayCurrency: activeShared.displayCurrency,
           privacyMode: privacy
         });
-    const totalHoldings = useAll
-      ? tabs.reduce((sum, t) => sum + t.holdings.length, 0)
-      : activeShared.holdings.length;
-    const allSharedHoldings = useAll ? tabs.flatMap((t) => t.holdings) : activeShared.holdings;
+    const allSharedHoldings = useAll
+      ? mergeHoldingsForSummary(tabs.flatMap((t) => t.holdings))
+      : activeShared.holdings;
+    const totalHoldings = allSharedHoldings.length;
     const summaryForText = useAll
       ? computePortfolioSummary(allSharedHoldings, stkState.quotes, {
           isDark: getThemeLevel() >= 4,
@@ -1375,8 +1458,8 @@ function getShareableContext(): {
 
   if (useAll) {
     const hash = encodeWorkspaceHash(nonEmptyTabs, privacy);
-    const totalHoldings = nonEmptyTabs.reduce((sum, t) => sum + t.holdings.length, 0);
-    const allHoldings = nonEmptyTabs.flatMap((t) => t.holdings);
+    const allHoldings = mergeHoldingsForSummary(nonEmptyTabs.flatMap((t) => t.holdings));
+    const totalHoldings = allHoldings.length;
     const summaryForText = computePortfolioSummary(allHoldings, stkState.quotes, {
       isDark: getThemeLevel() >= 4,
       sortBy: stkState.sortBy,
@@ -1522,12 +1605,14 @@ function renderShareModal(): void {
     const active = btn.dataset.shareScope === stkState.shareScope;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    btn.tabIndex = active ? 0 : -1;
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-share-privacy]').forEach((btn) => {
     const active = btn.dataset.sharePrivacy === stkState.sharePrivacy;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    btn.tabIndex = active ? 0 : -1;
   });
 
   const ctx = getShareableContext();
@@ -1582,16 +1667,22 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
    Screen Switching (Portfolio <-> Add / Subtract Stocks)
    ========================================================================= */
 
+let stkSuppressNextSearchFocusDropdown = false;
+
 function switchScreen(mode: ScreenMode, prefillSymbol?: string, preferredPosMode?: PositionActionMode): void {
   stkState.screen = mode;
   const isPortfolio = mode === 'portfolio';
   stkEl('screen-portfolio').hidden = !isPortfolio;
   stkEl('screen-manage').hidden = isPortfolio;
 
-  stkEl('tab-screen-portfolio').classList.toggle('active', isPortfolio);
-  stkEl('tab-screen-portfolio').setAttribute('aria-selected', isPortfolio ? 'true' : 'false');
-  stkEl('tab-screen-manage').classList.toggle('active', !isPortfolio);
-  stkEl('tab-screen-manage').setAttribute('aria-selected', !isPortfolio ? 'true' : 'false');
+  const portTab = stkEl('tab-screen-portfolio');
+  const manageTab = stkEl('tab-screen-manage');
+  portTab.classList.toggle('active', isPortfolio);
+  portTab.setAttribute('aria-selected', isPortfolio ? 'true' : 'false');
+  portTab.tabIndex = isPortfolio ? 0 : -1;
+  manageTab.classList.toggle('active', !isPortfolio);
+  manageTab.setAttribute('aria-selected', !isPortfolio ? 'true' : 'false');
+  manageTab.tabIndex = isPortfolio ? -1 : 0;
 
   if (!isPortfolio) {
     destroyExpandedChart();
@@ -1599,7 +1690,11 @@ function switchScreen(mode: ScreenMode, prefillSymbol?: string, preferredPosMode
     if (prefillSymbol) {
       selectStockForComposer(prefillSymbol, preferredPosMode);
     } else if (!window.matchMedia('(max-width: 760px)').matches) {
-      window.setTimeout(() => stkEl('in-stock-search').focus(), 40);
+      window.setTimeout(() => {
+        if (stkState.screen !== 'manage') return;
+        stkSuppressNextSearchFocusDropdown = true;
+        stkEl('in-stock-search').focus();
+      }, 40);
     }
   } else {
     renderPortfolioScreen();
@@ -1625,14 +1720,17 @@ function updateFeedStatusUI(): void {
   } else if (stkState.lastFeedError) {
     dot.classList.add('is-warn');
     txt.textContent = stkState.lastUpdatedAt
-      ? `Cached prices (${formatTimeShort(stkState.lastUpdatedAt)}) · Offline fallback`
+      ? `Cached prices (${formatMarketTimestamp(stkState.lastUpdatedAt)}) · Offline fallback`
       : stkState.lastFeedError;
-  } else if (stkState.lastUpdatedAt) {
+  } else if (stkState.lastUpdatedAt && stkState.lastUpdatedIsLive) {
     dot.classList.add('is-live');
     const provider = stkState.lastFeedSource.startsWith('yahoo') ? 'Yahoo Finance' : 'Live Market Feed';
     txt.textContent = `Live · ${provider} · ${formatTimeShort(stkState.lastUpdatedAt)}`;
   } else if (stkState.holdings.length === 0) {
     txt.textContent = 'Live Market Feed Ready';
+  } else if (stkState.lastUpdatedAt) {
+    dot.classList.add('is-warn');
+    txt.textContent = `Cached · ${formatMarketTimestamp(stkState.lastUpdatedAt)}`;
   } else {
     txt.textContent = 'Awaiting live quote…';
   }
@@ -1672,8 +1770,6 @@ async function refreshPortfolioQuotes(manual = false, extraSymbols?: readonly st
 
   if (manual) {
     clearMarketCaches();
-    stkState.details.clear();
-    stkState.expandedDetail = null;
   }
 
   // Snapshot previous prices for subtle tick flash animations
@@ -1691,11 +1787,12 @@ async function refreshPortfolioQuotes(manual = false, extraSymbols?: readonly st
     return c !== 'USD' && c !== 'CAD';
   });
   if (hasIntlCurrency) {
-    void fetchMultiCurrencyFxRates().then(() => renderAll(false));
+    void fetchMultiCurrencyFxRates().then(() => renderAll(!manual));
   }
 
   try {
     const res = await fetchLiveQuotes(Array.from(symbols));
+    const isDegradedFeed = res.source === 'yahoo-v8';
     for (const q of res.quotes) {
       const symKey = q.symbol.toUpperCase();
       if (symKey === STK_FX_SYMBOL_USDCAD && q.price > 0.8 && q.price < 2.2) {
@@ -1703,8 +1800,9 @@ async function refreshPortfolioQuotes(manual = false, extraSymbols?: readonly st
         saveCachedUsdCadRate(q.price);
         continue;
       }
-      // Preserve previously cached fundamental fields when a degraded fallback (e.g. yahoo-v8) omits them
-      const prev = stkState.quotes.get(symKey);
+      // Preserve previously cached fundamental fields ONLY when a degraded fallback (yahoo-v8) omits them;
+      // full feeds (yahoo-v7, direct-live) replace stale P/E or suspended dividends cleanly.
+      const prev = isDegradedFeed ? stkState.quotes.get(symKey) : undefined;
       const merged: StockQuote = prev
         ? {
             ...q,
@@ -1756,11 +1854,7 @@ async function refreshPortfolioQuotes(manual = false, extraSymbols?: readonly st
     }
     if (mutated && !stkState.sharedPreview) persistActiveTab(false);
     if (discoveredIntlCurrency) {
-      void fetchMultiCurrencyFxRates().then(() => renderAll(false));
-    }
-    if (manual && stkState.expandedSymbol) {
-      void loadExpandedDetail(stkState.expandedSymbol);
-      void loadExpandedChart(stkState.expandedSymbol, stkState.expandedRange, true);
+      void fetchMultiCurrencyFxRates().then(() => renderAll(!manual));
     }
 
     if (stkState.selectedSuggestion) {
@@ -1771,10 +1865,18 @@ async function refreshPortfolioQuotes(manual = false, extraSymbols?: readonly st
     const stockQuoteCount = res.quotes.filter((q) => q.symbol.toUpperCase() !== STK_FX_SYMBOL_USDCAD).length;
     if (stockQuoteCount > 0) {
       stkState.lastUpdatedAt = res.timestamp;
+      stkState.lastUpdatedIsLive = true;
       stkState.lastFeedSource = res.source;
       stkState.lastFeedError = null;
       stkState.countdown = STK_AUTO_REFRESH_SECONDS;
-      if (manual) stkShowToast(`Updated ${stockQuoteCount} live stock quotes.`);
+      if (manual) {
+        stkState.details.clear();
+        if (stkState.expandedSymbol) {
+          void loadExpandedDetail(stkState.expandedSymbol);
+          void loadExpandedChart(stkState.expandedSymbol, stkState.expandedRange, true);
+        }
+        stkShowToast(`Updated ${stockQuoteCount} live stock quotes.`);
+      }
     } else {
       stkState.lastFeedError = 'No live stock quotes returned';
       if (manual) stkShowToast('No live quotes returned — displaying cached/manual prices.');
@@ -1818,7 +1920,13 @@ function getFreshDetailsMap(): Map<string, StockDetail> {
   for (const [sym, detail] of stkState.details.entries()) {
     if (detail.fetchedAt && detail.fetchedAt < cutoff) {
       stkState.details.delete(sym);
+      if (stkState.expandedDetail && stkState.expandedDetail.symbol.toUpperCase() === sym) {
+        stkState.expandedDetail = null;
+      }
     }
+  }
+  if (stkState.expandedDetail?.fetchedAt && stkState.expandedDetail.fetchedAt < cutoff) {
+    stkState.expandedDetail = null;
   }
   return stkState.details;
 }
@@ -1846,6 +1954,7 @@ function renderPortfolioScreen(flashPriceTicks = false): void {
     const active = btn.dataset.displayCur === dispCur;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    btn.tabIndex = active ? 0 : -1;
   });
 
   // Hero Card
@@ -1861,7 +1970,9 @@ function renderPortfolioScreen(flashPriceTicks = false): void {
   } else if (summary.hasMixedCurrencies) {
     fxPill.hidden = false;
     const fxCurs = Array.from(new Set(summary.rows.map((r) => r.nativeCurrency).filter((c) => c !== dispCur))).slice(0, 3);
-    fxPill.textContent = `FX Live · ${fxCurs.join('/') } → ${dispCur}`;
+    const liveFx = getCachedFxRatesToUsd();
+    const hasLiveFx = fxCurs.every((c) => Number.isFinite(liveFx[c]) && liveFx[c] > 0);
+    fxPill.textContent = `${hasLiveFx ? 'FX Live' : 'FX Est.'} · ${fxCurs.join('/')} → ${dispCur}`;
   } else {
     fxPill.hidden = true;
   }
@@ -1890,7 +2001,7 @@ function renderPortfolioScreen(flashPriceTicks = false): void {
     srEl.textContent =
       summary.holdingCount === 0
         ? 'Empty portfolio. Add stocks to begin tracking.'
-        : `${activeLabel}: ${stkFormatMoney(summary.totalMarketValue, dispCur)} ${dispCur} across ${summary.holdingCount} holdings, today ${stkFormatSignedMoney(summary.totalDayChange, dispCur)} (${formatSignedPercent(summary.totalDayChangePct)}).`;
+        : `${activeLabel}: ${formatWithCurrencyCode(stkFormatMoney(summary.totalMarketValue, dispCur), dispCur)} across ${summary.holdingCount} holdings, today ${stkFormatSignedMoney(summary.totalDayChange, dispCur)} (${formatSignedPercent(summary.totalDayChangePct)}).`;
   }
 
   // 3 Executive Metric Cards
@@ -1918,16 +2029,23 @@ function renderPortfolioScreen(flashPriceTicks = false): void {
     glPctEl.textContent = 'Add average cost to see gain/loss';
   }
 
-  // Portfolio P/E & Dividend Yield Card
+  // Portfolio P/E & Dividend Yield Card (hero displays weighted P/E; dividend yield shown cleanly in subtitle)
   const peSlot = stkEl('out-portfolio-pe-bubble');
   const b = summary.weightedPEBubble;
   peSlot.innerHTML = `<span class="pe-bubble pe-bubble-sm" title="${stkEscapeHtml(b.tooltip)}" style="background:${b.bgColor};border-color:${b.borderColor};color:${b.textColor}">${stkEscapeHtml(b.label)}</span>`;
   stkEl('out-div-yield').textContent =
-    summary.weightedDividendYield !== null ? `${summary.weightedDividendYield.toFixed(2)}% Yield` : summary.weightedPE !== null ? `${summary.weightedPE.toFixed(1)}× P/E` : '—';
+    summary.weightedPE !== null
+      ? `${summary.weightedPE.toFixed(1)}×`
+      : summary.weightedDividendYield !== null
+        ? `${summary.weightedDividendYield.toFixed(2)}% Div`
+        : '—';
+  const divPart = summary.weightedDividendYield !== null ? ` · Div ${summary.weightedDividendYield.toFixed(2)}%` : '';
   stkEl('out-portfolio-pe-sub').textContent =
     summary.weightedPE !== null
-      ? `${b.tierText} (S&P 500 avg ~${b.benchmarkPE.toFixed(0)}×)`
-      : 'Earnings-weighted vs S&P 500';
+      ? `${b.tierText} (S&P ~${b.benchmarkPE.toFixed(0)}×)${divPart}`
+      : summary.weightedDividendYield !== null
+        ? 'Weighted portfolio dividend yield'
+        : 'Earnings-weighted vs S&P 500';
 
   // Portfolio Graham's Valuation Card
   const grahamSlot = stkEl('out-portfolio-graham-bubble');
@@ -2083,9 +2201,9 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
     return;
   }
 
-  // Remember focused row/control inside tbody so passive 30s refreshes preserve keyboard focus cleanly
+  // Remember focused row/control inside tbody across both passive ticks and user-driven re-renders
   let restoreFocusSelector: string | null = null;
-  if (flashPriceTicks && document.activeElement instanceof HTMLElement && tbody.contains(document.activeElement)) {
+  if (document.activeElement instanceof HTMLElement && tbody.contains(document.activeElement)) {
     const active = document.activeElement;
     if (active.matches('tr.holding-row[data-symbol]')) {
       restoreFocusSelector = `tr.holding-row[data-symbol="${CSS.escape(active.dataset.symbol || '')}"]`;
@@ -2151,7 +2269,7 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
         : `<span class="val-muted">—</span>`;
 
     htmlParts.push(`
-      <tr class="holding-row${isExpanded ? ' is-expanded' : ''}${flashCls}" data-symbol="${stkEscapeHtml(sym)}" tabindex="0" aria-expanded="${isExpanded ? 'true' : 'false'}" title="${isExpanded ? 'Click to collapse chart & fundamentals' : 'Click to expand chart & fundamentals'}">
+      <tr class="holding-row${isExpanded ? ' is-expanded' : ''}${flashCls}" data-symbol="${stkEscapeHtml(sym)}" tabindex="0" title="${isExpanded ? 'Click to collapse chart & fundamentals' : 'Click to expand chart & fundamentals'}">
         <td class="col-name">
           <div class="cell-identity">
             <span class="expand-caret" aria-hidden="true">
@@ -2159,6 +2277,7 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
                 <polyline points="9 6 15 12 9 18" />
               </svg>
             </span>
+            <span class="sr-only">${isExpanded ? 'Expanded' : 'Collapsed'}</span>
             ${renderMicroLogoHtml(sym, 'md')}
             <div class="identity-text">
               <span class="ticker-line">
@@ -2298,7 +2417,7 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation, animateDrawer = true
     const diff = last - base;
     const pct = base > 0 ? (diff / base) * 100 : 0;
     const cls = diff >= 0 ? 'is-up' : 'is-down';
-    periodReadoutHtml = `<span class="chart-readout-period ${cls}">${stkState.expandedRange.toUpperCase()} Change: ${stkFormatSignedMoney(diff, currency)} (${formatSignedPercent(pct)})</span>`;
+    periodReadoutHtml = `<span class="chart-readout-period ${cls}">${stkEscapeHtml(stkState.expandedRange.toUpperCase())} Change: ${stkFormatSignedMoney(diff, currency)} (${formatSignedPercent(pct)})</span>`;
   }
 
   // Right Panel Content (Quote vs Fundamentals) — prefer live quote over potentially stale detail snapshot
@@ -2421,7 +2540,7 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation, animateDrawer = true
       </div>
       <div class="info-ledger-row">
         <span class="info-ledger-key">Market Cap</span>
-        <span class="info-ledger-val">${stkFormatCompactMoney(mktCap, currency)}</span>
+        <span class="info-ledger-val">${stkFormatCompactMoney(mktCap, majorCurrencyCode(currency))}</span>
       </div>
       <div class="info-ledger-row">
         <span class="info-ledger-key">Graham's Valuation</span>
@@ -2582,7 +2701,7 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation, animateDrawer = true
       </div>
       <div class="info-ledger-row">
         <span class="info-ledger-key">Enterprise Value</span>
-        <span class="info-ledger-val">${stkFormatCompactMoney(d?.enterpriseValue, currency)}</span>
+        <span class="info-ledger-val">${stkFormatCompactMoney(d?.enterpriseValue, majorCurrencyCode(currency))}</span>
       </div>
     </div>
     ${d?.summary ? `<p class="company-overview-box" title="${stkEscapeHtml(d.summary)}">${stkEscapeHtml(d.summary)}</p>` : ''}
@@ -2639,7 +2758,7 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation, animateDrawer = true
                 <div id="expanded-chart-mount" style="width:100%;height:100%;"></div>
                 ${
                   stkState.expandedLoadingChart
-                    ? `<div class="chart-loading-overlay"><span class="mini-spinner"></span><span>Loading ${stkState.expandedRange.toUpperCase()} chart…</span></div>`
+                    ? `<div class="chart-loading-overlay"><span class="mini-spinner"></span><span>Loading ${stkEscapeHtml(stkState.expandedRange.toUpperCase())} chart…</span></div>`
                     : stkState.expandedError
                       ? `<div class="chart-error-overlay"><span>${stkEscapeHtml(stkState.expandedError)}</span><button type="button" class="graham-mini-btn" data-retry-chart="${stkEscapeHtml(sym)}">Retry chart</button></div>`
                       : ''
@@ -2655,11 +2774,11 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation, animateDrawer = true
             </div>
 
             <div class="detail-info-pane">
-              <div class="info-tabs" role="tablist">
-                <button type="button" class="info-tab-btn${stkState.expandedInfoTab === 'quote' ? ' active' : ''}" data-info-tab="quote" role="tab" aria-selected="${stkState.expandedInfoTab === 'quote'}">Quote</button>
-                <button type="button" class="info-tab-btn${stkState.expandedInfoTab === 'fundamentals' ? ' active' : ''}" data-info-tab="fundamentals" role="tab" aria-selected="${stkState.expandedInfoTab === 'fundamentals'}">Fundamentals</button>
+              <div class="info-tabs" role="tablist" aria-label="Stock details">
+                <button type="button" id="info-tab-quote" class="info-tab-btn${stkState.expandedInfoTab === 'quote' ? ' active' : ''}" data-info-tab="quote" role="tab" aria-selected="${stkState.expandedInfoTab === 'quote'}" aria-controls="info-panel-active" tabindex="${stkState.expandedInfoTab === 'quote' ? '0' : '-1'}">Quote</button>
+                <button type="button" id="info-tab-fundamentals" class="info-tab-btn${stkState.expandedInfoTab === 'fundamentals' ? ' active' : ''}" data-info-tab="fundamentals" role="tab" aria-selected="${stkState.expandedInfoTab === 'fundamentals'}" aria-controls="info-panel-active" tabindex="${stkState.expandedInfoTab === 'fundamentals' ? '0' : '-1'}">Fundamentals</button>
               </div>
-              <div class="info-tab-panel" role="tabpanel">
+              <div class="info-tab-panel" id="info-panel-active" role="tabpanel" aria-labelledby="info-tab-${stkState.expandedInfoTab}">
                 ${stkState.expandedInfoTab === 'quote' ? quoteTabHtml : fundamentalsTabHtml}
               </div>
             </div>
@@ -2813,8 +2932,15 @@ function updateAutocomplete(query: string, openDropdown = true): void {
       const remote = await searchRemoteSymbols(trimmed, getHeldSymbolsSet());
       if (token !== stkLatestRemoteSearchToken) return;
       if (!stkState.dropdownOpen) return;
+      const prevActiveSym =
+        stkState.activeSuggestionIdx >= 0
+          ? stkState.suggestions[stkState.activeSuggestionIdx]?.symbol
+          : undefined;
       stkState.suggestions = mergeSearchSuggestions(searchLocalCatalog(trimmed, getHeldSymbolsSet(), 10), remote, 14, trimmed);
-      if (stkState.activeSuggestionIdx >= stkState.suggestions.length) {
+      if (prevActiveSym) {
+        const preservedIdx = stkState.suggestions.findIndex((s) => s.symbol === prevActiveSym);
+        stkState.activeSuggestionIdx = preservedIdx >= 0 ? preservedIdx : stkState.suggestions.length > 0 ? 0 : -1;
+      } else if (stkState.activeSuggestionIdx >= stkState.suggestions.length) {
         stkState.activeSuggestionIdx = stkState.suggestions.length > 0 ? 0 : -1;
       }
       renderAutocompleteDropdown(trimmed);
@@ -2900,6 +3026,34 @@ function renderAutocompleteDropdown(query: string): void {
   }
 }
 
+export function normalizeEnteredTicker(raw: string): string {
+  const rawSym = raw.trim().toUpperCase();
+  // Preserve international exchange suffixes while normalizing class-share dots (TECK.B.TO -> TECK-B.TO, BRK.B -> BRK-B)
+  const exchMatch = rawSym.match(
+    /^(.+)\.(TO|V|NE|CN|L|AX|PA|DE|T|HK|SW|AS|SS|SZ|KS|KQ|SI|NZ|CO|ST|OL|MI|MC|NS|BO|TW|TWO|SA|JO|TA|MX)$/
+  );
+  return exchMatch
+    ? `${exchMatch[1].replace(/\./g, '-')}.${exchMatch[2]}`
+    : rawSym.replace(/\./g, '-');
+}
+
+export function validateCustomApiBaseUrl(raw: string): { ok: boolean; normalized: string } {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return { ok: true, normalized: '' };
+  try {
+    const parsed = new URL(trimmed);
+    const isLocalHttp =
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]');
+    if (parsed.protocol === 'https:' || isLocalHttp) {
+      return { ok: true, normalized: trimmed };
+    }
+    return { ok: false, normalized: '' };
+  } catch {
+    return { ok: false, normalized: '' };
+  }
+}
+
 async function selectStockForComposer(
   symbolOrSuggestion: string | SearchSuggestion,
   preferredMode?: PositionActionMode
@@ -2907,11 +3061,7 @@ async function selectStockForComposer(
   const held = getHeldSymbolsSet();
   let suggestion: SearchSuggestion;
   if (typeof symbolOrSuggestion === 'string') {
-    const rawSym = symbolOrSuggestion.trim().toUpperCase();
-    // Preserve international exchange suffixes while normalizing US class-share dots (BRK.B -> BRK-B)
-    const sym = /\.(TO|V|NE|CN|L|AX|PA|DE|T|HK|SW|AS|SS|SZ|KS|KQ|SI|NZ|CO|ST|OL|MI|MC|NS|BO|TW|TWO|SA|JO|TA|MX)$/.test(rawSym)
-      ? rawSym
-      : rawSym.replace(/\./g, '-');
+    const sym = normalizeEnteredTicker(symbolOrSuggestion);
     const existing = stkState.holdings.find((h) => h.symbol === sym);
     const cat = STK_CATALOG_BY_SYMBOL.get(sym);
     const isTsx = Boolean(cat?.isTsx) || /\.(TO|V|NE|CN)$/.test(sym);
@@ -2941,7 +3091,8 @@ async function selectStockForComposer(
   const searchInput = stkEl<HTMLInputElement>('in-stock-search');
   searchInput.value = `${suggestion.symbol} — ${suggestion.name}`;
   stkEl('autocomplete-list').hidden = true;
-  stkEl('in-stock-search').setAttribute('aria-expanded', 'false');
+  searchInput.setAttribute('aria-expanded', 'false');
+  searchInput.removeAttribute('aria-activedescendant');
   stkEl('prefill-hint').hidden = true;
   stkEl('btn-search-clear').hidden = false;
 
@@ -2949,19 +3100,7 @@ async function selectStockForComposer(
   if (preferredMode) {
     setComposerMode(preferredMode);
   } else {
-    window.addEventListener('offline', () => {
-    stkState.lastFeedError = 'Offline';
-    updateFeedStatusUI();
-  });
-  window.addEventListener('online', () => {
-    stkState.lastFeedError = null;
-    updateFeedStatusUI();
-    if (stkState.holdings.length > 0) {
-      void refreshPortfolioQuotes(false);
-    }
-  });
-
-  setComposerMode('add');
+    setComposerMode('add');
   }
 
   // Pre-fill existing cost in Set Exact mode matching active costEntryMode (perShare vs total invested)
@@ -2979,12 +3118,8 @@ async function selectStockForComposer(
   } else {
     stkEl<HTMLInputElement>('in-shares').value = '';
     stkEl<HTMLInputElement>('in-cost').value = '';
-    if (stkState.composerMode === 'add' && stkState.selectedQuote) {
-      const pFmt = stkState.selectedQuote.price < 1 ? stkState.selectedQuote.price.toFixed(4) : stkState.selectedQuote.price.toFixed(2);
-      stkEl<HTMLInputElement>('in-cost').placeholder =
-        stkState.costEntryMode === 'total' ? 'Total cost invested (optional)' : `Live: ${pFmt} (optional)`;
-    }
   }
+  syncCostPlaceholder();
 
   stkState.selectedQuoteStatus = stkState.selectedQuote ? 'loaded' : 'loading';
   renderSelectedStockBanner();
@@ -3008,6 +3143,7 @@ async function selectStockForComposer(
       } else if (!stkState.selectedQuote) {
         stkState.selectedQuoteStatus = 'unavailable';
       }
+      syncCostPlaceholder();
       renderSelectedStockBanner();
       renderComposerPreview();
     }
@@ -3025,6 +3161,7 @@ function setComposerMode(mode: PositionActionMode): void {
     const active = btn.dataset.posMode === mode;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    btn.tabIndex = active ? 0 : -1;
   });
 
   const sharesLabel = stkEl('label-shares');
@@ -3059,14 +3196,20 @@ function setComposerMode(mode: PositionActionMode): void {
     const existing = stkState.selectedSuggestion
       ? stkState.holdings.find((h) => h.symbol === stkState.selectedSuggestion!.symbol)
       : null;
-    if (existing && !stkEl<HTMLInputElement>('in-shares').value) {
-      stkEl<HTMLInputElement>('in-shares').value = String(existing.shares);
-      if (existing.avgCost !== null) {
+    if (existing) {
+      const sharesInputEl = stkEl<HTMLInputElement>('in-shares');
+      const costInputEl = stkEl<HTMLInputElement>('in-cost');
+      if (!sharesInputEl.value.trim()) {
+        sharesInputEl.value = String(existing.shares);
+      }
+      if (existing.avgCost !== null && !costInputEl.value.trim()) {
+        const typedShares = parseNumericInput(sharesInputEl.value);
+        const refShares = Number.isFinite(typedShares) && typedShares > 0 ? typedShares : existing.shares;
         const prefillCost =
           stkState.costEntryMode === 'total'
-            ? Math.round(existing.avgCost * existing.shares * 100) / 100
+            ? Math.round(existing.avgCost * refShares * 100) / 100
             : existing.avgCost;
-        stkEl<HTMLInputElement>('in-cost').value = String(prefillCost);
+        costInputEl.value = String(prefillCost);
       }
     }
   }
@@ -3122,7 +3265,7 @@ function renderSelectedStockBanner(): void {
   }
 
   if (q && q.price > 0) {
-    stkEl('selected-price').textContent = `${formatPrice(q.price, selCur)} ${selCur}`;
+    stkEl('selected-price').textContent = formatWithCurrencyCode(formatPrice(q.price, selCur), selCur);
     const chgEl = stkEl('selected-change');
     const isFresh = !q.fetchedAt || Date.now() - q.fetchedAt < 24 * 60 * 60_000;
     if (isFresh) {
@@ -3145,10 +3288,20 @@ function renderSelectedStockBanner(): void {
   if (existing) {
     const val = (q?.price ?? existing.manualPrice ?? existing.avgCost ?? 0) * existing.shares;
     note.hidden = false;
-    note.innerHTML = `Currently in portfolio: <strong>${formatShares(existing.shares)} shares</strong>${existing.avgCost !== null ? ` · Avg cost <strong>${formatAvgCost(existing.avgCost, selCur)}</strong>` : ''}${val > 0 ? ` · Value <strong>${stkFormatMoney(val, selCur)} ${selCur}</strong>` : ''}`;
+    note.innerHTML = renderExistingHoldingNoteHtml(existing.shares, existing.avgCost, val, selCur);
   } else {
     note.hidden = true;
   }
+}
+
+export function renderExistingHoldingNoteHtml(
+  shares: number,
+  avgCost: number | null,
+  val: number,
+  currency: string
+): string {
+  const safeCur = stkEscapeHtml(currency);
+  return `Currently in portfolio: <strong>${stkEscapeHtml(formatShares(shares))} shares</strong>${avgCost !== null ? ` · Avg cost <strong>${stkEscapeHtml(formatAvgCost(avgCost, currency))}</strong>` : ''}${val > 0 ? ` · Value <strong>${stkEscapeHtml(stkFormatMoney(val, currency))} ${safeCur}</strong>` : ''}`;
 }
 
 function computeComposerAvgCost(shares: number): number | null {
@@ -3177,7 +3330,9 @@ function renderComposerPreview(): void {
   const existing = stkState.holdings.find((h) => h.symbol === sel.symbol);
   const rawSharesStr = stkEl<HTMLInputElement>('in-shares').value.trim();
   const sharesInput = parseNumericInput(rawSharesStr);
-  const validShares = Number.isFinite(sharesInput) && sharesInput > 0;
+  const belowMinPositive = Number.isFinite(sharesInput) && sharesInput > 0 && sharesInput < STK_MIN_SHARES;
+  const aboveMaxShares = Number.isFinite(sharesInput) && sharesInput > STK_MAX_SHARES;
+  const validShares = Number.isFinite(sharesInput) && sharesInput >= STK_MIN_SHARES && sharesInput <= STK_MAX_SHARES;
   const validZeroSet =
     stkState.composerMode === 'set' && existing && rawSharesStr !== '' && Number.isFinite(sharesInput) && sharesInput === 0;
   const livePrice = stkState.selectedQuote?.price ?? stkState.quotes.get(sel.symbol)?.price ?? existing?.manualPrice ?? 0;
@@ -3186,6 +3341,20 @@ function renderComposerPreview(): void {
     preview.hidden = true;
     submitBtn.disabled = true;
     submitBtn.textContent = `${sel.symbol} is not in your portfolio`;
+    return;
+  }
+
+  if (belowMinPositive) {
+    preview.hidden = true;
+    submitBtn.disabled = true;
+    submitBtn.textContent = `Minimum share increment is ${STK_MIN_SHARES}`;
+    return;
+  }
+
+  if (aboveMaxShares) {
+    preview.hidden = true;
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Maximum share count exceeded';
     return;
   }
 
@@ -3202,12 +3371,22 @@ function renderComposerPreview(): void {
   }
 
   const sharesVal = validShares ? sharesInput : 0;
+  const rawCostStr = stkEl<HTMLInputElement>('in-cost').value.trim();
+  const rawCostParsed = parseNumericInput(rawCostStr);
+  const clearAvgCost = stkState.composerMode === 'set' && rawCostStr !== '' && Number.isFinite(rawCostParsed) && rawCostParsed === 0;
   const avgCostVal = stkState.composerMode === 'subtract' ? null : computeComposerAvgCost(sharesVal);
+  if (avgCostVal !== null && avgCostVal > STK_MAX_AVG_COST) {
+    preview.hidden = true;
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Average cost exceeds maximum limit';
+    return;
+  }
   const simulated = mutateHoldings(stkState.holdings, {
     symbol: sel.symbol,
     name: sel.name,
     shares: sharesVal,
     avgCost: avgCostVal,
+    clearAvgCost,
     mode: stkState.composerMode,
     sector: sel.sector,
     industry: sel.industry,
@@ -3304,13 +3483,25 @@ function renderAll(flashPriceTicks = false): void {
   }
 }
 
+function syncCostPlaceholder(): void {
+  const costInput = stkEl<HTMLInputElement>('in-cost');
+  const isTotal = stkState.costEntryMode === 'total';
+  if (stkState.composerMode === 'add' && stkState.selectedQuote && stkState.selectedQuote.price > 0) {
+    const p = stkState.selectedQuote.price;
+    const pFmt = p < 1 ? p.toFixed(4) : p.toFixed(2);
+    costInput.placeholder = isTotal ? 'Total cost invested (optional)' : `Live: ${pFmt} (optional)`;
+  } else {
+    costInput.placeholder = isTotal ? 'e.g. 5,000.00' : 'e.g. 220.50 (or leave blank)';
+  }
+}
+
 function syncCostModeLabels(): void {
   const isTotal = stkState.costEntryMode === 'total';
   stkEl('label-cost').innerHTML = isTotal
     ? 'Total amount invested <span class="opt-tag">(optional)</span>'
     : 'Average cost per share <span class="opt-tag">(optional)</span>';
   stkEl('btn-cost-mode-toggle').textContent = isTotal ? 'Enter per-share' : 'Enter total $';
-  stkEl<HTMLInputElement>('in-cost').placeholder = isTotal ? 'e.g. 5,000.00' : 'e.g. 220.50 (or leave blank)';
+  syncCostPlaceholder();
 }
 
 /* =========================================================================
@@ -3336,18 +3527,60 @@ function stkBindEvents(): void {
     });
   });
 
-  // Continuously Savable Portfolio Tabs Bar
+  // Continuously Savable Portfolio Tabs Bar (roving arrow-key navigation + external Add Tab button)
+  const bindArrowKeyGroup = (
+    container: HTMLElement | null,
+    selector: string,
+    activate: (btn: HTMLButtonElement) => void
+  ) => {
+    container?.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+      const items = Array.from(container.querySelectorAll<HTMLButtonElement>(selector)).filter((b) => !b.disabled);
+      if (items.length < 2) return;
+      const curIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+      if (curIdx < 0) return;
+      e.preventDefault();
+      let nextIdx = curIdx;
+      if (e.key === 'ArrowRight') nextIdx = (curIdx + 1) % items.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (curIdx - 1 + items.length) % items.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = items.length - 1;
+      const nextBtn = items[nextIdx];
+      if (nextBtn) {
+        nextBtn.focus();
+        activate(nextBtn);
+      }
+    });
+  };
+
+  bindArrowKeyGroup(document.querySelector<HTMLElement>('.hero-currency-switch'), '[data-display-cur]', (btn) => {
+    btn.click();
+  });
+  bindArrowKeyGroup(document.querySelector<HTMLElement>('.screen-tabs'), '[data-screen]', (btn) => {
+    btn.click();
+  });
+  bindArrowKeyGroup(stkEl('portfolio-tabs-list'), '[data-portfolio-tab]', (btn) => {
+    if (btn.dataset.portfolioTab) switchToTab(btn.dataset.portfolioTab);
+  });
+  bindArrowKeyGroup(document.querySelector<HTMLElement>('[aria-label="Position adjustment mode"]'), '[data-pos-mode]', (btn) => {
+    if (btn.dataset.posMode) setComposerMode(btn.dataset.posMode as PositionActionMode);
+  });
+  bindArrowKeyGroup(document.querySelector<HTMLElement>('[aria-label="Share scope"]'), '[data-share-scope]', (btn) => {
+    btn.click();
+  });
+  bindArrowKeyGroup(document.querySelector<HTMLElement>('[aria-label="Share privacy mode"]'), '[data-share-privacy]', (btn) => {
+    btn.click();
+  });
+
   stkEl('portfolio-tabs-list').addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
-    if (target.closest('#btn-tab-add')) {
-      addNewPortfolioTab();
-      return;
-    }
     const tabBtn = target.closest<HTMLButtonElement>('[data-portfolio-tab]');
     if (tabBtn && tabBtn.dataset.portfolioTab) {
       switchToTab(tabBtn.dataset.portfolioTab);
     }
   });
+
+  document.getElementById('btn-tab-add')?.addEventListener('click', () => addNewPortfolioTab());
 
   stkEl('portfolio-tabs-list').addEventListener('dblclick', (e) => {
     const tabBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-portfolio-tab]');
@@ -3669,6 +3902,20 @@ function stkBindEvents(): void {
     stkShowToast(`Reset AAA bond yield (Y) to live ${stkState.liveAaaYield.toFixed(2)}%.`);
   });
 
+  mobileSortWrap.addEventListener('focusout', (e) => {
+    const next = e.relatedTarget as Node | null;
+    if (next && !mobileSortWrap.contains(next)) {
+      setMobileSortOpen(false);
+    }
+  });
+
+  grahamYieldControl.addEventListener('focusout', (e) => {
+    const next = e.relatedTarget as Node | null;
+    if (next && !grahamYieldControl.contains(next)) {
+      setGrahamYieldOpen(false);
+    }
+  });
+
   document.addEventListener('click', (e) => {
     const target = e.target as Node;
     if (!mobileSortWrap.contains(target)) {
@@ -3807,8 +4054,30 @@ function stkBindEvents(): void {
   });
 
   stkEl('holdings-tbody').addEventListener('keydown', (e) => {
+    const targetEl = e.target as HTMLElement;
+    const infoTabBtn = targetEl.closest<HTMLButtonElement>('[data-info-tab]');
+    if (infoTabBtn && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End')) {
+      const tabs = Array.from(infoTabBtn.parentElement?.querySelectorAll<HTMLButtonElement>('[data-info-tab]') ?? []);
+      if (tabs.length >= 2) {
+        const curIdx = tabs.indexOf(infoTabBtn);
+        e.preventDefault();
+        const nextIdx =
+          e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? tabs.length - 1
+              : (curIdx + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        const nextTab = tabs[nextIdx];
+        if (nextTab && nextTab.dataset.infoTab) {
+          stkState.expandedInfoTab = nextTab.dataset.infoTab as 'quote' | 'fundamentals';
+          renderPortfolioScreen();
+          stkEl('holdings-tbody').querySelector<HTMLButtonElement>(`[data-info-tab="${stkState.expandedInfoTab}"]`)?.focus();
+        }
+      }
+      return;
+    }
     if (e.key !== 'Enter' && e.key !== ' ') return;
-    const rowEl = (e.target as HTMLElement).closest<HTMLTableRowElement>('tr.holding-row');
+    const rowEl = targetEl.closest<HTMLTableRowElement>('tr.holding-row');
     if (rowEl && rowEl.dataset.symbol) {
       e.preventDefault();
       void toggleExpandSymbol(rowEl.dataset.symbol);
@@ -3865,6 +4134,10 @@ function stkBindEvents(): void {
 
   stkEl('btn-clear-all').addEventListener('click', () => {
     if (stkState.holdings.length === 0) return;
+    if (stkState.sharedPreview) {
+      dismissSharedPreview();
+      return;
+    }
     const prevHoldings = stkState.holdings.map((h) => ({ ...h }));
     const tabLabel = getTabLabel(getActiveTab(), getActiveTabIndex());
     stkState.holdings = [];
@@ -3885,6 +4158,10 @@ function stkBindEvents(): void {
   const searchInput = stkEl<HTMLInputElement>('in-stock-search');
 
   searchInput.addEventListener('focus', () => {
+    if (stkSuppressNextSearchFocusDropdown) {
+      stkSuppressNextSearchFocusDropdown = false;
+      return;
+    }
     const val = searchInput.value;
     // If input currently holds "AAPL — Apple Inc.", show clean suggestions on focus without erasing until typed
     const queryForList = stkState.selectedSuggestion && val.startsWith(`${stkState.selectedSuggestion.symbol} —`) ? '' : val;
@@ -3917,6 +4194,7 @@ function stkBindEvents(): void {
       }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      if (!stkState.dropdownOpen) updateAutocomplete(searchInput.value, true);
       if (stkState.suggestions.length > 0) {
         stkState.activeSuggestionIdx =
           (stkState.activeSuggestionIdx - 1 + stkState.suggestions.length) % stkState.suggestions.length;
@@ -3988,6 +4266,7 @@ function stkBindEvents(): void {
     searchInput.value = '';
     stkState.selectedSuggestion = null;
     stkState.selectedQuote = null;
+    syncCostPlaceholder();
     renderSelectedStockBanner();
     renderComposerPreview();
     updateAutocomplete('', true);
@@ -4015,7 +4294,7 @@ function stkBindEvents(): void {
     if (qtyBtn) {
       const n = Number(qtyBtn.dataset.quickQty);
       const cur = parseNumericInput(stkEl<HTMLInputElement>('in-shares').value);
-      const nextVal = stkState.composerMode === 'add' && Number.isFinite(cur) && cur > 0 ? cur + n : n;
+      const nextVal = stkState.composerMode === 'add' && Number.isFinite(cur) && cur > 0 ? addQuickShareQty(cur, n) : n;
       stkEl<HTMLInputElement>('in-shares').value = String(nextVal);
       renderComposerPreview();
       return;
@@ -4032,7 +4311,7 @@ function stkBindEvents(): void {
       } else {
         const n = Number(raw);
         const cur = parseNumericInput(stkEl<HTMLInputElement>('in-shares').value);
-        const nextVal = Number.isFinite(cur) && cur > 0 ? cur + n : n;
+        const nextVal = Number.isFinite(cur) && cur > 0 ? addQuickShareQty(cur, n) : n;
         stkEl<HTMLInputElement>('in-shares').value = String(existing ? Math.min(existing.shares, nextVal) : nextVal);
       }
       renderComposerPreview();
@@ -4084,9 +4363,25 @@ function stkBindEvents(): void {
     const sel = stkState.selectedSuggestion;
     if (!sel) return;
 
-    const sharesVal = parseNumericInput(stkEl<HTMLInputElement>('in-shares').value);
+    const rawSharesStr = stkEl<HTMLInputElement>('in-shares').value.trim();
+    const sharesVal = parseNumericInput(rawSharesStr);
     const cleanShares = Number.isFinite(sharesVal) ? sharesVal : 0;
+    if (cleanShares > STK_MAX_SHARES || (cleanShares > 0 && cleanShares < STK_MIN_SHARES)) {
+      stkShowToast(
+        cleanShares > STK_MAX_SHARES
+          ? 'Share count exceeds maximum allowed limit.'
+          : `Minimum share increment is ${STK_MIN_SHARES}.`
+      );
+      return;
+    }
+    const rawCostStr = stkEl<HTMLInputElement>('in-cost').value.trim();
+    const rawCostParsed = parseNumericInput(rawCostStr);
+    const clearAvgCost = stkState.composerMode === 'set' && rawCostStr !== '' && Number.isFinite(rawCostParsed) && rawCostParsed === 0;
     const avgCostVal = stkState.composerMode === 'subtract' ? null : computeComposerAvgCost(cleanShares);
+    if (avgCostVal !== null && avgCostVal > STK_MAX_AVG_COST) {
+      stkShowToast('Average cost exceeds maximum allowed limit.');
+      return;
+    }
 
     const res = mutateHoldings(stkState.holdings, {
       symbol: sel.symbol,
@@ -4095,6 +4390,7 @@ function stkBindEvents(): void {
       currency: stkState.selectedQuote?.currency || sel.currency || inferCurrency(sel.symbol),
       shares: cleanShares,
       avgCost: avgCostVal,
+      clearAvgCost,
       mode: stkState.composerMode,
       sector: sel.sector,
       industry: sel.industry,
@@ -4208,12 +4504,18 @@ function stkBindEvents(): void {
   });
 
   stkEl('btn-save-api-base').addEventListener('click', () => {
-    const val = stkEl<HTMLInputElement>('in-api-base').value;
-    setApiBaseOverride(val);
+    const input = stkEl<HTMLInputElement>('in-api-base');
+    const check = validateCustomApiBaseUrl(input.value);
+    if (!check.ok) {
+      stkShowToast('Enter a valid https:// proxy URL (or leave blank for default).');
+      input.focus();
+      return;
+    }
+    setApiBaseOverride(check.normalized);
     clearMarketCaches();
     stkState.details.clear();
     setDataSourceOpen(false);
-    stkShowToast(val.trim() ? 'Saved custom market proxy URL.' : 'Reset to local market proxy.');
+    stkShowToast(check.normalized ? 'Saved custom market proxy URL.' : 'Reset to local market proxy.');
     void refreshPortfolioQuotes(true);
   });
 }
@@ -4223,7 +4525,7 @@ function stkBindEvents(): void {
    ========================================================================= */
 
 function init(): void {
-  stkEl('catalog-count-pill').textContent = `${STK_SP500_COUNT} US · ${STK_CANADIAN_COUNT} CA · Global`;
+  stkEl('catalog-count-pill').textContent = `${STK_US_LISTED_COUNT} US · ${STK_CANADIAN_COUNT} CA · Global`;
   bindLogoErrorFallback();
 
   // Restore user preferences (auto-refresh, sort order, chart style/range, cost entry mode, display currency)
@@ -4234,11 +4536,17 @@ function init(): void {
     // ignore
   }
   const prefs = loadUiPrefs();
-  if (prefs.sortBy) stkState.sortBy = prefs.sortBy;
-  if (prefs.sortDir) stkState.sortDir = prefs.sortDir;
-  if (prefs.expandedRange) stkState.expandedRange = prefs.expandedRange;
-  if (prefs.expandedChartStyle) stkState.expandedChartStyle = prefs.expandedChartStyle;
-  if (prefs.costEntryMode) stkState.costEntryMode = prefs.costEntryMode;
+  if (prefs.sortBy && STK_VALID_SORT_COLUMNS.has(prefs.sortBy)) stkState.sortBy = prefs.sortBy;
+  if (prefs.sortDir === 'asc' || prefs.sortDir === 'desc') stkState.sortDir = prefs.sortDir;
+  if (prefs.expandedRange && STK_VALID_CHART_RANGES.has(prefs.expandedRange)) {
+    stkState.expandedRange = prefs.expandedRange;
+  }
+  if (prefs.expandedChartStyle && STK_VALID_CHART_STYLES.has(prefs.expandedChartStyle)) {
+    stkState.expandedChartStyle = prefs.expandedChartStyle;
+  }
+  if (prefs.costEntryMode === 'perShare' || prefs.costEntryMode === 'total') {
+    stkState.costEntryMode = prefs.costEntryMode;
+  }
   if (
     typeof prefs.customAaaYield === 'number' &&
     Number.isFinite(prefs.customAaaYield) &&
@@ -4281,11 +4589,19 @@ function init(): void {
 
   setupHeaderControls();
 
-  // Handle pasting or navigating to a shared portfolio hash live in the same browser tab
+  // Handle pasting or navigating to/from a shared portfolio hash live in the same browser tab
   window.addEventListener('hashchange', () => {
     const nextShared = decodeSharedHash(window.location.hash);
     if (nextShared && nextShared.tabs.length > 0) {
       enterSharedPreview(nextShared, true);
+    } else if (stkState.sharedPreview) {
+      stkState.sharedPreview = null;
+      resetTransientViewState();
+      syncStateFromActiveView();
+      renderAll();
+      if (stkState.holdings.length > 0) {
+        void refreshPortfolioQuotes(false);
+      }
     }
   });
 
@@ -4343,7 +4659,9 @@ function init(): void {
   }
 }
 
-init();
+if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.getElementById('catalog-count-pill')) {
+  init();
+}
 
 // Register lightweight offline-first Service Worker in production builds
 if (import.meta.env.PROD && 'serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {

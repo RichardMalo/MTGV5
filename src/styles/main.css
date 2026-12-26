@@ -37,11 +37,11 @@
   /* Financial Palette — Deep Couture Jewel Tones */
   --mtg-principal: #1d4ed8;
   --mtg-principal-hover: #1e40af;
-  --mtg-interest: #be123c;
-  --mtg-interest-hover: #9f1239;
-  --mtg-good: #046c4e;
+  --mtg-interest: #9f1239;
+  --mtg-interest-hover: #881337;
+  --mtg-good: #035a40;
   --mtg-good-soft: rgba(4, 108, 78, 0.11);
-  --mtg-warn: #a84908;
+  --mtg-warn: #8a3a05;
   --mtg-warn-soft: rgba(168, 73, 8, 0.11);
   --mtg-error: #b91c1c;
   --mtg-error-soft: rgba(185, 28, 28, 0.1);
@@ -145,7 +145,7 @@ html[data-theme='dark'] {
     --mtg-text: #f1f5f9;
     --mtg-text-secondary: #cbd5e1;
     --mtg-muted: #94a3b8;
-    --mtg-muted-light: #64748b;
+    --mtg-muted-light: #8292a8;
     
     --mtg-border: rgba(255, 255, 255, 0.09);
     --mtg-border-hover: rgba(255, 255, 255, 0.18);
@@ -217,11 +217,11 @@ html[data-theme='light'],
   --mtg-primary-soft: rgba(29, 78, 216, 0.1);
   --mtg-principal: #1d4ed8;
   --mtg-principal-hover: #1e40af;
-  --mtg-interest: #be123c;
-  --mtg-interest-hover: #9f1239;
-  --mtg-good: #046c4e;
+  --mtg-interest: #9f1239;
+  --mtg-interest-hover: #881337;
+  --mtg-good: #035a40;
   --mtg-good-soft: rgba(4, 108, 78, 0.11);
-  --mtg-warn: #a84908;
+  --mtg-warn: #8a3a05;
   --mtg-warn-soft: rgba(168, 73, 8, 0.11);
   --mtg-error: #b91c1c;
   --mtg-error-soft: rgba(185, 28, 28, 0.1);
@@ -323,7 +323,7 @@ html[data-theme='light'],
   --mtg-interest-hover: #720923;
   --mtg-good: #024c36;
   --mtg-good-soft: rgba(2, 76, 54, 0.15);
-  --mtg-warn: #7c3405;
+  --mtg-warn: #5c2402;
   --mtg-warn-soft: rgba(124, 52, 5, 0.15);
   --mtg-error: #8a1212;
   --mtg-error-soft: rgba(138, 18, 18, 0.14);
@@ -370,9 +370,9 @@ html[data-theme='light'],
   --mtg-primary-soft: rgba(124, 181, 255, 0.16);
   --mtg-principal: #7cb5ff;
   --mtg-principal-hover: #a5cdff;
-  --mtg-interest: #ff8ea3;
-  --mtg-interest-hover: #ffb3c1;
-  --mtg-good: #45dfa8;
+  --mtg-interest: #ffc2ce;
+  --mtg-interest-hover: #ffd9e0;
+  --mtg-good: #6ee7b7;
   --mtg-good-soft: rgba(69, 223, 168, 0.15);
   --mtg-warn: #fcd34d;
   --mtg-warn-soft: rgba(252, 211, 77, 0.15);
@@ -617,6 +617,7 @@ body {
 .brand-switcher.is-open .brand-chevron {
   color: var(--mtg-primary);
   background: var(--mtg-primary-soft);
+  border-color: var(--mtg-primary);
   border-color: color-mix(in srgb, var(--mtg-primary) 38%, var(--mtg-border));
 }
 
@@ -725,6 +726,7 @@ body {
 
 .suite-item.is-current {
   background: var(--mtg-card);
+  border-color: var(--mtg-primary);
   border-color: color-mix(in srgb, var(--mtg-primary) 30%, var(--mtg-border));
 }
 
@@ -747,24 +749,28 @@ body {
 .suite-icon-mortgage {
   color: var(--mtg-primary);
   background: var(--mtg-primary-soft);
+  border-color: var(--mtg-border);
   border-color: color-mix(in srgb, var(--mtg-primary) 24%, transparent);
 }
 
 .suite-icon-wealth {
   color: var(--mtg-good);
   background: var(--mtg-good-soft);
+  border-color: var(--mtg-border);
   border-color: color-mix(in srgb, var(--mtg-good) 26%, transparent);
 }
 
 .suite-icon-stocks {
   color: var(--mtg-stocks);
   background: var(--mtg-stocks-soft);
+  border-color: var(--mtg-border);
   border-color: color-mix(in srgb, var(--mtg-stocks) 26%, transparent);
 }
 
 .suite-icon-tax {
   color: var(--mtg-warn);
   background: var(--mtg-warn-soft);
+  border-color: var(--mtg-border);
   border-color: color-mix(in srgb, var(--mtg-warn) 28%, transparent);
 }
 
@@ -1309,12 +1315,14 @@ html[data-theme='dark'] .input-bubble,
 .menu-icon-loan {
   color: var(--mtg-primary);
   background: var(--mtg-primary-soft);
+  border-color: var(--mtg-border);
   border-color: color-mix(in srgb, var(--mtg-primary) 26%, var(--mtg-border));
 }
 
 .menu-icon-payoff {
   color: var(--mtg-good);
   background: var(--mtg-good-soft);
+  border-color: var(--mtg-border);
   border-color: color-mix(in srgb, var(--mtg-good) 32%, var(--mtg-border));
 }
 
@@ -1383,7 +1391,8 @@ html[data-theme='dark'] .input-bubble,
   white-space: nowrap;
 }
 
-.field label {
+.field label,
+.field .field-label {
   font-size: 0.82rem;
   font-weight: 500;
   letter-spacing: 0.01em;
@@ -2451,9 +2460,9 @@ html[data-theme='dark'] .section.section-bubble,
   background: transparent;
   border: none;
   border-radius: var(--mtg-radius-sm);
-  padding: 5px 4px;
+  padding: 5px 3px;
   font-family: inherit;
-  font-size: clamp(0.66rem, 0.95vw, 0.75rem);
+  font-size: clamp(0.64rem, 0.85vw, 0.72rem);
   font-weight: 500;
   color: var(--mtg-muted);
   cursor: pointer;
@@ -2737,8 +2746,8 @@ html[data-theme='dark'] .chart-expand-btn:hover,
   position: absolute;
   top: -9px;
   bottom: -9px;
-  left: -9px;
-  right: -9px;
+  left: -4px;
+  right: -4px;
 }
 
 .chart-dot:hover {
@@ -3007,9 +3016,24 @@ html[data-theme='dark'] .chart-expand-btn:hover,
    Amortization Schedule Table & Milestones
    ========================================================================= */
 
+.schedule-shell {
+  position: relative;
+}
+
+.schedule-header-switch {
+  position: absolute;
+  top: 19px;
+  right: 22px;
+  z-index: 2;
+}
+
 .schedule > summary {
   cursor: pointer;
   margin: 0;
+  padding-right: 196px;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
   list-style: none;
   -webkit-user-select: none;
   user-select: none;
@@ -3445,7 +3469,7 @@ html[data-theme='dark'] .milestone-card-tipping-extra {
 }
 .milestone-pill-tipping-extra {
   background: rgba(14, 116, 144, 0.11);
-  color: #0e7490;
+  color: #095266;
   border: 1px solid rgba(14, 116, 144, 0.26);
 }
 html[data-theme='dark'] .milestone-pill-tipping-extra {
@@ -3459,6 +3483,9 @@ html[data-theme='dark'] .milestone-pill-tipping-extra {
     color: #22d3ee;
     border-color: rgba(34, 211, 238, 0.3);
   }
+}
+:root[data-theme-level='4'] .milestone-pill-tipping-extra {
+  color: #67e8f9;
 }
 
 .milestone-card-tipping {
@@ -3562,13 +3589,13 @@ html[data-theme='dark'] .milestone-pill-tipping-extra {
 }
 .milestone-pill-free {
   background: rgba(4, 108, 78, 0.12);
-  color: #046c4e;
+  color: #035a40;
   border: 1px solid rgba(4, 108, 78, 0.28);
 }
 :root[data-theme-level='1'] .milestone-pill-free {
-  background: rgba(16, 185, 129, 0.12);
-  color: #059669;
-  border-color: rgba(16, 185, 129, 0.28);
+  background: rgba(4, 120, 87, 0.1);
+  color: #047857;
+  border-color: rgba(4, 120, 87, 0.28);
 }
 :root[data-theme-level='3'] .milestone-pill-free {
   background: rgba(2, 76, 54, 0.15);
@@ -3598,6 +3625,9 @@ html[data-theme='dark'] .milestone-pill-free {
     color: #34d399;
     border-color: rgba(52, 211, 153, 0.32);
   }
+}
+:root[data-theme-level='4'] .milestone-pill-free {
+  color: #6ee7b7;
 }
 
 @media screen {
@@ -4775,6 +4805,16 @@ select:focus-visible {
   .hero {
     padding: 18px 16px;
   }
+  .schedule-header-switch {
+    top: 13px;
+    right: 10px;
+  }
+  .schedule-header-switch .schedule-switch-btn {
+    padding: 4px 10px;
+  }
+  .schedule > summary {
+    padding-right: 168px;
+  }
   .schedule-actions {
     flex-direction: column;
   }
@@ -5528,6 +5568,7 @@ select:focus-visible {
     content-visibility: visible !important;
   }
 
+  .schedule-shell,
   details.schedule {
     display: block !important;
     break-inside: auto !important;
@@ -5541,6 +5582,8 @@ select:focus-visible {
   .schedule-summary {
     pointer-events: none;
     margin-bottom: 12px !important;
+    padding-right: 0 !important;
+    min-height: 0 !important;
   }
 
   .schedule-summary-title::before,
@@ -5764,7 +5807,7 @@ select:focus-visible {
   margin-top: 2px;
 }
 
-@media (max-width: 520px) {
+@media screen and (max-width: 520px) {
   .slider-spacer {
     display: none;
   }
@@ -6027,7 +6070,7 @@ html[data-theme='dark'] .lump-btn-add,
   font-weight: 600;
 }
 
-@media (max-width: 520px) {
+@media screen and (max-width: 520px) {
   .lump-entry {
     position: relative;
   }
@@ -6521,7 +6564,7 @@ html[data-theme='dark'] .stat-interactive.is-open .stat-target-hint,
   border-radius: var(--mtg-radius-md);
 }
 
-@media (max-width: 520px) {
+@media screen and (max-width: 520px) {
   .renewal-metrics {
     grid-template-columns: 1fr;
     gap: 8px;
@@ -6946,7 +6989,7 @@ html[data-layout='wide'] .btn-layout-wide {
     margin-left: 4px;
   }
 
-  html[data-layout='wide'] #schedule-details {
+  html[data-layout='wide'] .schedule-shell {
     order: 11;
   }
 }
@@ -7369,23 +7412,70 @@ html[data-layout='wide'] .btn-layout-wide {
     width: 104px;
   }
   .slider-wrap {
-    min-height: 34px;
+    min-height: 44px;
   }
-  .stepper-btn {
-    min-width: 34px;
-    min-height: 32px;
+  .btn-header {
+    height: auto;
+    min-height: 44px;
+  }
+  .btn-header.icon-only,
+  .btn-header#btn-share,
+  .btn-pin {
+    width: auto;
+    min-width: 44px;
+    height: auto;
+    min-height: 44px;
+    padding: 6px 10px;
+  }
+  .stepper-btn,
+  .chart-nav-btn,
+  .goal-close-btn,
+  .lump-btn-remove {
+    min-width: 44px;
+    min-height: 44px;
   }
   .micro-pill,
   .hero-chip,
   .pinned-action-btn,
-  .chart-nav-btn,
-  .goal-close-btn {
-    min-height: 34px;
+  .lump-btn-add,
+  .expand-pill,
+  .chart-expand-btn,
+  .starter-guide-cta,
+  .schedule-switch-btn,
+  .chart-tab-btn,
+  .note-action-btn {
+    height: auto;
+    min-height: 44px;
+  }
+  .schedule > summary {
+    min-height: 48px;
+  }
+  .schedule-header-switch {
+    top: 14px;
+  }
+  .chart-footer {
+    gap: 8px;
+  }
+  .chart-dots {
+    gap: 10px;
+  }
+  .chart-dot::after {
+    top: -19px;
+    bottom: -19px;
+    left: -4px;
+    right: -4px;
   }
   .milestone-foot-btn {
-    min-height: 28px;
-    padding: 4px 6px;
-    margin: -4px -6px;
+    min-height: 44px;
+    padding: 6px 8px;
+    margin: -6px -8px;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 440px) {
+  .app-header-top {
+    flex-wrap: wrap;
+    row-gap: 6px;
   }
 }
 
@@ -7398,6 +7488,8 @@ input[type='date']::-webkit-date-and-time-value {
 button:focus,
 a:focus,
 summary:focus,
+.stat-interactive:focus,
+tbody tr.schedule-row-interactive:focus,
 .chart-carousel-viewport:focus {
   outline: 2px solid var(--mtg-primary);
   outline-offset: 2px;
@@ -7406,6 +7498,8 @@ summary:focus,
 button:focus:not(:focus-visible),
 a:focus:not(:focus-visible),
 summary:focus:not(:focus-visible),
+.stat-interactive:focus:not(:focus-visible),
+tbody tr.schedule-row-interactive:focus:not(:focus-visible),
 .chart-carousel-viewport:focus:not(:focus-visible) {
   outline: none;
 }

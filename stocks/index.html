@@ -325,6 +325,7 @@
           role="tab"
           aria-selected="true"
           aria-controls="screen-portfolio"
+          tabindex="0"
           data-screen="portfolio"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -344,6 +345,7 @@
           role="tab"
           aria-selected="false"
           aria-controls="screen-manage"
+          tabindex="-1"
           data-screen="manage"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -386,7 +388,21 @@
             </span>
           </div>
 
-          <div class="portfolio-tabs-strip" id="portfolio-tabs-list" role="tablist" aria-label="Portfolio tabs"></div>
+          <div class="portfolio-tabs-group">
+            <div class="portfolio-tabs-strip" id="portfolio-tabs-list" role="tablist" aria-label="Portfolio tabs"></div>
+            <button
+              type="button"
+              class="ptab-add-btn"
+              id="btn-tab-add"
+              title="Add Portfolio Tab 2"
+              aria-label="Add Portfolio Tab 2"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
+          </div>
 
           <div class="portfolio-tab-actions">
             <button
@@ -504,8 +520,8 @@
               <div class="hero-label">MARKET VALUE OF INVESTMENTS</div>
               <div class="hero-top-actions">
                 <div class="hero-currency-switch" role="radiogroup" aria-label="Portfolio total display currency">
-                  <button type="button" class="hero-cur-btn active" data-display-cur="USD" role="radio" aria-checked="true">USD</button>
-                  <button type="button" class="hero-cur-btn" data-display-cur="CAD" role="radio" aria-checked="false">CAD</button>
+                  <button type="button" class="hero-cur-btn active" data-display-cur="USD" role="radio" aria-checked="true" tabindex="0">USD</button>
+                  <button type="button" class="hero-cur-btn" data-display-cur="CAD" role="radio" aria-checked="false" tabindex="-1">CAD</button>
                 </div>
                 <button type="button" class="hero-cta-pill" id="btn-hero-manage">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -780,7 +796,7 @@
                 <div class="composer-eye">Position Composer</div>
                 <h2 class="composer-title">Add or Subtract Stocks</h2>
               </div>
-              <span class="catalog-pill" id="catalog-count-pill">503+ S&amp;P 500 · Global</span>
+              <span class="catalog-pill" id="catalog-count-pill">575 US · 236 CA · Global</span>
             </div>
 
             <!-- Instant Pre-Fill Autocomplete Search -->
@@ -804,7 +820,6 @@
                     aria-autocomplete="list"
                     aria-expanded="false"
                     aria-controls="autocomplete-list"
-                    aria-activedescendant=""
                   />
                   <button type="button" class="input-clear-btn" id="btn-search-clear" title="Clear search" aria-label="Clear search" hidden>×</button>
                 </div>
@@ -858,9 +873,9 @@
               <div class="field">
                 <label>Position Adjustment</label>
                 <div class="segmented segmented-3" role="radiogroup" aria-label="Position adjustment mode">
-                  <button type="button" class="seg-btn active" data-pos-mode="add" role="radio" aria-checked="true">+ Add Shares</button>
-                  <button type="button" class="seg-btn" data-pos-mode="subtract" role="radio" aria-checked="false">− Subtract</button>
-                  <button type="button" class="seg-btn" data-pos-mode="set" role="radio" aria-checked="false">Set Exact</button>
+                  <button type="button" class="seg-btn active" data-pos-mode="add" role="radio" aria-checked="true" tabindex="0">+ Add Shares</button>
+                  <button type="button" class="seg-btn" data-pos-mode="subtract" role="radio" aria-checked="false" tabindex="-1">− Subtract</button>
+                  <button type="button" class="seg-btn" data-pos-mode="set" role="radio" aria-checked="false" tabindex="-1">Set Exact</button>
                 </div>
               </div>
 
@@ -978,7 +993,7 @@
               </p>
               <div class="datasource-row">
                 <div class="input-wrap compact-wrap grow">
-                  <input id="in-api-base" type="url" placeholder="https://your-yahoo-proxy.workers.dev (blank = local proxy)" />
+                  <input id="in-api-base" type="url" aria-label="Custom market proxy URL" placeholder="https://your-yahoo-proxy.workers.dev (blank = local proxy)" />
                 </div>
                 <button type="button" class="btn-accent-sm" id="btn-save-api-base">Save</button>
               </div>
@@ -990,7 +1005,7 @@
       <footer class="disclaimer">
         <p>
           For informational &amp; personal portfolio tracking only — no order execution or brokerage functionality.
-          Live quotes, fundamentals, and historical prices are retrieved from Yahoo Finance; industry P/E bubbles reflect rough GICS sector/sub-industry averages, and Graham's Valuation uses Benjamin Graham's revised formula V = EPS × (8.5 + 2g) × 4.4 ÷ Y with Moody's AAA corporate bond yields.
+          Live quotes, fundamentals, and historical prices are retrieved from Yahoo Finance (with TradingView and CNBC direct-feed fallbacks on static deployments); industry P/E bubbles reflect rough GICS sector/sub-industry averages, and Graham's Valuation uses Benjamin Graham's revised formula V = EPS × (8.5 + 2g) × 4.4 ÷ Y with Moody's AAA corporate bond yields via FRED (or a fallback benchmark when offline).
           All holdings are stored 100% locally in your browser with zero accounts, tracking, or cloud storage.
         </p>
       </footer>
@@ -1026,10 +1041,10 @@
           <div class="field" id="share-scope-field" hidden>
             <label>What to share</label>
             <div class="segmented segmented-2" role="radiogroup" aria-label="Share scope">
-              <button type="button" class="seg-btn active" data-share-scope="current" role="radio" aria-checked="true" id="btn-share-scope-current">
+              <button type="button" class="seg-btn active" data-share-scope="current" role="radio" aria-checked="true" tabindex="0" id="btn-share-scope-current">
                 Active Tab
               </button>
-              <button type="button" class="seg-btn" data-share-scope="all" role="radio" aria-checked="false" id="btn-share-scope-all">
+              <button type="button" class="seg-btn" data-share-scope="all" role="radio" aria-checked="false" tabindex="-1" id="btn-share-scope-all">
                 All Saved Tabs
               </button>
             </div>
@@ -1039,13 +1054,13 @@
           <div class="field">
             <label>Privacy level</label>
             <div class="segmented segmented-3" role="radiogroup" aria-label="Share privacy mode">
-              <button type="button" class="seg-btn active" data-share-privacy="full" role="radio" aria-checked="true">
+              <button type="button" class="seg-btn active" data-share-privacy="full" role="radio" aria-checked="true" tabindex="0">
                 Full Details
               </button>
-              <button type="button" class="seg-btn" data-share-privacy="noCost" role="radio" aria-checked="false">
+              <button type="button" class="seg-btn" data-share-privacy="noCost" role="radio" aria-checked="false" tabindex="-1">
                 Hide Cost
               </button>
-              <button type="button" class="seg-btn" data-share-privacy="tickersOnly" role="radio" aria-checked="false">
+              <button type="button" class="seg-btn" data-share-privacy="tickersOnly" role="radio" aria-checked="false" tabindex="-1">
                 Tickers Only
               </button>
             </div>

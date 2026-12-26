@@ -8,7 +8,9 @@ import {
   computeBasePayment,
   effectiveAnnualRate,
   equivalentPreTaxRange,
+  getAppliedLumpSums,
   isLumpSumPeriod,
+  mtgParseDate,
   mtgParseUrlInputs,
   mtgRound2,
   paymentDate,
@@ -30,6 +32,7 @@ import {
   mtgFormatMonthYear,
   formatShortDate,
   mtgFormatSignedMoney,
+  mtgIsoDate,
   mtgParseCurrencyInput
 } from '../src/core/format';
 import { MortgageInputs } from '../src/core/types';
@@ -623,6 +626,28 @@ describe('inputs and dates', () => {
     expect(mtgSanitizeInputs({ country: 'CA', mode: 'existing' }).amortizationYears).toBe(25);
     expect(mtgSanitizeInputs({ country: 'US' }).amortizationYears).toBe(30);
     expect(mtgSanitizeInputs({ country: 'AU' }).amortizationYears).toBe(30);
+  });
+
+  it('mtgParseDate("") falls back to 2026-01-01 instead of 1900-01-01 and mtgIsoDate() zero-pads years < 1000', () => {
+    expect(mtgIsoDate(mtgParseDate(''))).toBe('2026-01-01');
+    expect(mtgIsoDate(mtgParseDate('   '))).toBe('2026-01-01');
+    expect(mtgIsoDate(mtgParseDate('not-a-date'))).toBe('2026-01-01');
+    expect(mtgIsoDate(mtgParseDate('2026-02-30'))).toBe('2026-01-01');
+    expect(mtgIsoDate(mtgParseDate('2026-13-01'))).toBe('2026-01-01');
+
+    // Valid sub-1000 years preserve exact fullYear (avoiding JS 0..99 -> 1900..1999 shift) and pad to 4 digits
+    const y42 = mtgParseDate('0042-05-09');
+    expect(y42.getFullYear()).toBe(42);
+    expect(mtgIsoDate(y42)).toBe('0042-05-09');
+
+    const y5 = new Date(2000, 0, 2);
+    y5.setFullYear(5, 0, 2);
+    expect(mtgIsoDate(y5)).toBe('0005-01-02');
+
+    const y500 = new Date(2000, 11, 31);
+    y500.setFullYear(500, 11, 31);
+    expect(mtgIsoDate(y500)).toBe('0500-12-31');
+    expect(mtgIsoDate(mtgParseDate('2026-06-15'))).toBe('2026-06-15');
   });
 
   it('clamps month-end dates instead of overflowing', () => {
@@ -1550,5 +1575,107 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     // 4. Prototype-chain property names in URL query params are ignored
     expect(mtgParseUrlInputs('?freq=toString&country=CA')).toEqual({ country: 'CA' });
     expect(mtgParseUrlInputs('?freq=constructor')).toBeNull();
+  });
+
+  it('excludes post-payoff lump sums from applied helpers, CSV headers, and executive summary (P2-1)', () => {
+    const purePostPayoff = analyzeMortgage(
+      base({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 300_000,
+        annualRate: 5,
+        amortizationYears: 5,
+        frequency: 'bi-weekly',
+        startDate: '2026-01-01',
+        oneTimeLumpSum: 50_000,
+        oneTimeLumpSumDate: '2099-01-01'
+      })
+    );
+    expect(getAppliedLumpSums(purePostPayoff)).toEqual([]);
+    const pureCsvLines = mtgBuildScheduleCsv(purePostPayoff).split('\n');
+    expect(pureCsvLines[5]).toBe('Extra Payments,None');
+    expect(pureCsvLines[5]).not.toContain('50,000');
+    const pureBrief = mtgBuildExecutiveSummary(purePostPayoff);
+    expect(pureBrief).not.toContain('One-Time Lump Sum');
+    expect(pureBrief).not.toContain('50,000');
+
+    const mixed = analyzeMortgage(
+      base({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 300_000,
+        annualRate: 5,
+        amortizationYears: 5,
+        frequency: 'monthly',
+        startDate: '2026-01-01',
+        oneTimeLumpSum: 50_000,
+        oneTimeLumpSumDate: '2099-01-01',
+        additionalLumpSums: [{ amount: 10_000, date: '2027-06-01' }]
+      })
+    );
+    expect(getAppliedLumpSums(mixed)).toEqual([{ amount: 10_000, date: '2027-06-01' }]);
+    const mixedCsvLines = mtgBuildScheduleCsv(mixed).split('\n');
+    expect(mixedCsvLines[5]).toContain('$10,000 one-time');
+    expect(mixedCsvLines[5]).not.toContain('50,000');
+    const mixedBrief = mtgBuildExecutiveSummary(mixed);
+    expect(mixedBrief).toContain('$10,000');
+    expect(mixedBrief).not.toContain('50,000');
+  });
+
+  it('aligns extraMonthly and customPayment clamp ceilings to 1e9 for high-value loans (P2-2)', () => {
+    const sanitized = mtgSanitizeInputs({
+      mode: 'existing',
+      currentBalance: 500_000_000,
+      annualRate: 12,
+      amortizationYears: 25,
+      extraMonthly: 25_000_000,
+      paymentIncreaseEnabled: true,
+      customPayment: 10_532_241.42
+    });
+    expect(sanitized.extraMonthly).toBe(25_000_000);
+    expect(sanitized.customPayment).toBe(10_532_241.42);
+
+    const highVal = analyzeMortgage(
+      base({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 500_000_000,
+        annualRate: 12,
+        amortizationYears: 25,
+        paymentIncreaseEnabled: true,
+        customPayment: 10_532_241.42
+      })
+    );
+    expect(highVal.maxPayment).toBeGreaterThan(1e7);
+    expect(highVal.plan.regularPayment).toBeCloseTo(highVal.maxPayment, 1);
+    expect(highVal.paymentIncrease).toBeGreaterThan(5_000_000);
+
+    const urlParams = mtgSerializeUrlInputs(highVal.inputs);
+    const parsed = mtgParseUrlInputs(urlParams.toString());
+    expect(parsed?.customPayment).toBeCloseTo(highVal.maxPayment, 1);
+  });
+
+  it('collapses termYears exceeding amortizationYears to Full amortization in sanitizer and exports (P2-3)', () => {
+    expect(mtgSanitizeInputs({ amortizationYears: 3, termYears: 5 }).termYears).toBe(0);
+    expect(mtgSanitizeInputs({ amortizationYears: 5, termYears: 5 }).termYears).toBe(5);
+    expect(mtgSanitizeInputs({ amortizationYears: 5.04, termYears: 5 }).termYears).toBe(5);
+
+    const shortAmort = analyzeMortgage(
+      base({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 200_000,
+        annualRate: 5,
+        amortizationYears: 3,
+        termYears: 5
+      })
+    );
+    expect(shortAmort.inputs.termYears).toBe(0);
+    const csv = mtgBuildScheduleCsv(shortAmort);
+    expect(csv).toContain('Full amortization');
+    expect(csv).not.toContain('5-Yr Term');
+    const brief = mtgBuildExecutiveSummary(shortAmort);
+    expect(brief).toContain('| 3 yrs |');
+    expect(brief).not.toContain('5-Yr Term');
   });
 });

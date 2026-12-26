@@ -15,6 +15,7 @@ import {
   mtgStrategyLeaderboard,
   tippingPoint
 } from '../src/core/scenarios.js';
+import { mtgComputeInsights } from '../src/charts/insight-charts.js';
 
 describe('Scenario & Decision Math Engine', () => {
   const defaultAnalysis = analyzeMortgage({
@@ -1257,5 +1258,63 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
       termYears: 5
     });
     expect(computeRenewalStressTest(roundsToTerm, 6)).toBeNull();
+  });
+
+  it('ignores post-payoff lump sums in strategy leaderboard and Cost of Waiting example mode (P2-1)', () => {
+    const postPayoff = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 300_000,
+      annualRate: 5,
+      amortizationYears: 5,
+      frequency: 'bi-weekly',
+      startDate: '2026-01-01',
+      oneTimeLumpSum: 50_000,
+      oneTimeLumpSumDate: '2099-01-01'
+    });
+    const leaderboard = mtgStrategyLeaderboard(postPayoff, extractStrategyInputs(postPayoff.inputs));
+    expect(
+      leaderboard.some(
+        (bar) =>
+          bar.label.includes('50,000') ||
+          (bar.badge ?? '').includes('50,000') ||
+          bar.detail.includes('50,000') ||
+          (bar.oneTimeExtra ?? 0) > 0
+      )
+    ).toBe(false);
+
+    const insights = mtgComputeInsights(postPayoff);
+    expect(insights.waitingIsExample).toBe(true);
+  });
+
+  it('solves high-balance Goal-Seeker targets past 1e7 and flags unreachable targets cleanly (P2-2)', () => {
+    const hundredM = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 100_000_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      frequency: 'monthly',
+      startDate: '2026-01-01'
+    });
+    const sixMonthGoal = solveExtraForTarget(hundredM, 6);
+    expect(sixMonthGoal).not.toBeNull();
+    expect(sixMonthGoal!.targetReachable).toBe(true);
+    expect(sixMonthGoal!.requiredExtraMonthly).toBeGreaterThan(1e7);
+    expect(sixMonthGoal!.projectedMonths).toBeLessThanOrEqual(6);
+
+    // $1B bi-weekly loan targeting 1 month requires > $1B/mo extra (3 bi-weekly periods > 1.25 mos)
+    const billionLoan = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 1_000_000_000,
+      annualRate: 12,
+      amortizationYears: 25,
+      frequency: 'bi-weekly',
+      startDate: '2026-01-01'
+    });
+    const impossibleGoal = solveExtraForTarget(billionLoan, 1);
+    expect(impossibleGoal).not.toBeNull();
+    expect(impossibleGoal!.targetReachable).toBe(false);
   });
 });

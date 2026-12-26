@@ -113,7 +113,7 @@ const MTG_THEME_PALETTES: Record<MtgThemeLevel, MtgChartThemeColors> = {
     ghostPillBg: '#e2e8f0',
     accentColor: '#2563eb',
     accentSoft: 'rgba(37, 99, 235, 0.1)',
-    extraColor: '#059669',
+    extraColor: '#047857',
     extraHover: '#10b981',
     extraSoft: 'rgba(5, 150, 105, 0.16)',
     principalColor: '#2563eb',
@@ -123,7 +123,7 @@ const MTG_THEME_PALETTES: Record<MtgThemeLevel, MtgChartThemeColors> = {
     interestSoft: 'rgba(225, 29, 72, 0.12)',
     baselineColor: '#64748b',
     pinnedColor: '#7c3aed',
-    cyanColor: '#0891b2',
+    cyanColor: '#0e7490',
     warnSoft: 'rgba(217, 119, 6, 0.09)',
     warnColor: '#b45309'
   },

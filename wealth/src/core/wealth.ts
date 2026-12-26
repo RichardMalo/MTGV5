@@ -31,6 +31,15 @@ export const wlthClamp = (v: number, min: number, max: number): number => Math.m
 
 export const wlthRound2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 
+/** Returns true iff `iso` is a valid calendar YYYY-MM-DD date within the supported 1900–2200 range. */
+export const isValidWlthIsoDate = (iso: string | undefined): boolean => {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d || y < 1900 || y > 2200 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(y, m - 1, d);
+  return !Number.isNaN(dt.getTime()) && dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+};
+
 /** Parses YYYY-MM-DD as a local calendar Date without UTC timezone drift, rejecting invalid calendar dates. */
 export const wlthParseDate = (iso: string | undefined, fallback?: Date): Date => {
   if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
@@ -211,12 +220,13 @@ export const wlthSanitizeInputs = (raw: Partial<WealthInputs> = {}): WealthInput
 
   const startDateObj = wlthParseDate(raw.startDate || wlthDefaultStartDate());
   const startDate = toIsoDate(startDateObj);
-  const fallbackEnd = defaultEndDate(Math.max(1, Math.round(endAge - startAge) || 40), startDateObj);
-  const endDateObj = wlthParseDate(raw.endDate || fallbackEnd);
+  const fallbackYears = Math.max(1, Math.min(90, Math.round(endAge - startAge) || 40));
+  const fallbackEnd = defaultEndDate(fallbackYears, startDateObj);
+  const fallbackEndObj = wlthParseDate(fallbackEnd, new Date(2200, 11, 31));
+  const endDateObj = wlthParseDate(raw.endDate || fallbackEnd, fallbackEndObj);
   const endDate = toIsoDate(endDateObj);
 
-  const oneTimeBoostDate =
-    raw.oneTimeBoostDate && /^\d{4}-\d{2}-\d{2}$/.test(raw.oneTimeBoostDate) ? raw.oneTimeBoostDate : '';
+  const oneTimeBoostDate = isValidWlthIsoDate(raw.oneTimeBoostDate) ? raw.oneTimeBoostDate! : '';
 
   return {
     currency,
@@ -270,7 +280,8 @@ export const resolveHorizon = (inp: WealthInputs): {
     };
   }
 
-  const endDate = wlthParseDate(inp.endDate || defaultEndDate(30, startDate));
+  const fallbackEndObj = wlthParseDate(defaultEndDate(30, startDate), new Date(2200, 11, 31));
+  const endDate = wlthParseDate(inp.endDate || toIsoDate(fallbackEndObj), fallbackEndObj);
   const rawYears = diffYearsExact(startDate, endDate);
   const horizonYears = wlthClamp(rawYears, 0, 90);
   const horizonMonths = Math.round(horizonYears * 12);
@@ -574,6 +585,16 @@ export const runSimulation = (
   const realEndingBalance = endingBalance / finalDeflator;
   const realTotalGrowth = realEndingBalance - realCumulativeContributed;
   const totalFeeDrag = trackFees ? Math.max(0, grossBalance - endingBalance) : 0;
+  // Under negative returns, a shrinking cumulative fee gap causes clamped per-period positive deltas to
+  // exceed totalFeeDrag; scale rows & years proportionally so every period remains >= 0 and sums exactly to totalFeeDrag.
+  if (trackFees && rows.length > 0) {
+    const rawFeeSum = rows.reduce((s, r) => s + r.feeDrag, 0);
+    if (rawFeeSum > totalFeeDrag + 1e-6) {
+      const feeScale = rawFeeSum > 0 ? totalFeeDrag / rawFeeSum : 0;
+      for (const r of rows) r.feeDrag *= feeScale;
+      for (const y of years) y.feeDrag *= feeScale;
+    }
+  }
   const growthMultiplier = totalInvested > 0 ? endingBalance / totalInvested : 0;
   const growthSharePct = endingBalance > 0 ? (totalGrowth / endingBalance) * 100 : 0;
 
@@ -676,9 +697,18 @@ export const analyzeWealth = (rawInputs: Partial<WealthInputs>): WealthAnalysis 
     if (inputs.feeRate >= 0.4 && plan.totalFeeDrag >= 1000) {
       const cfg = WLTH_CURRENCIES[inputs.currency];
       const dragFormatted = `${cfg.symbol}${Math.round(plan.totalFeeDrag).toLocaleString(cfg.locale)}`;
+      const realFeeDrag =
+        inputs.showRealDollars && inputs.inflationRate > 0
+          ? plan.totalFeeDrag / Math.pow(1 + inputs.inflationRate / 100, plan.horizonYears)
+          : plan.totalFeeDrag;
+      const realDragFormatted = `${cfg.symbol}${Math.round(realFeeDrag).toLocaleString(cfg.locale)}`;
+      const dragCopy =
+        inputs.showRealDollars && inputs.inflationRate > 0
+          ? `${realDragFormatted} in today's dollars (${dragFormatted} nominal)`
+          : dragFormatted;
       notes.push({
         level: 'warn',
-        text: `A ${inputs.feeRate.toFixed(2)}% annual fee reduces your ending portfolio by ${dragFormatted} over ${plan.horizonYears.toFixed(
+        text: `A ${inputs.feeRate.toFixed(2)}% annual fee reduces your ending portfolio by ${dragCopy} over ${plan.horizonYears.toFixed(
           plan.horizonYears % 1 === 0 ? 0 : 1
         )} years.`,
         action: {
@@ -715,18 +745,21 @@ export const analyzeWealth = (rawInputs: Partial<WealthInputs>): WealthAnalysis 
       }
     }
 
-    // First 100K vs 1M acceleration insight when applicable (currency-aware & only when snowball truly accelerates)
+    // First 100K vs 1M acceleration insight when applicable (respects active Nominal / Today's Dollars lens)
     const sym = WLTH_CURRENCIES[inputs.currency].symbol;
-    const first100k = plan.rows.find((r) => r.balance >= 100_000);
-    const first1m = plan.rows.find((r) => r.balance >= 1_000_000);
-    const first2m = plan.rows.find((r) => r.balance >= 2_000_000);
+    const balOf = (r: PeriodRow) => (inputs.showRealDollars ? r.realBalance : r.balance);
+    const first100k = plan.rows.find((r) => balOf(r) >= 100_000);
+    const first1m = plan.rows.find((r) => balOf(r) >= 1_000_000);
+    const first2m = plan.rows.find((r) => balOf(r) >= 2_000_000);
     if (first100k && first1m && first2m && inputs.startingSum < 50_000) {
       const t100k = first100k.elapsedYears;
       const t1mTo2m = Math.max(0.1, first2m.elapsedYears - first1m.elapsedYears);
       if (t1mTo2m < t100k) {
         notes.push({
           level: 'info',
-          text: `Compounding snowball: your first ${sym}100k takes ${t100k.toFixed(1)} yrs, while growing from ${sym}1M to ${sym}2M takes just ${t1mTo2m.toFixed(1)} yrs.`
+          text: `Compounding snowball: your first ${sym}100k takes ${t100k.toFixed(1)} yrs, while growing from ${sym}1M to ${sym}2M takes just ${t1mTo2m.toFixed(1)} yrs${
+            inputs.showRealDollars ? " (in today's dollars)" : ''
+          }.`
         });
       }
     }

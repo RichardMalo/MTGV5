@@ -552,6 +552,7 @@ body {
 .brand-switcher.is-open .brand-chevron {
   color: var(--stk-stocks);
   background: var(--stk-stocks-soft);
+  border-color: var(--stk-stocks);
   border-color: color-mix(in srgb, var(--stk-stocks) 38%, var(--stk-border));
 }
 
@@ -661,6 +662,7 @@ body {
 
 .suite-item.is-current {
   background: var(--stk-card);
+  border-color: var(--stk-stocks);
   border-color: color-mix(in srgb, var(--stk-stocks) 32%, var(--stk-border));
 }
 
@@ -683,24 +685,28 @@ body {
 .suite-icon-mortgage {
   color: var(--stk-primary);
   background: var(--stk-primary-soft);
+  border-color: var(--stk-border);
   border-color: color-mix(in srgb, var(--stk-primary) 24%, transparent);
 }
 
 .suite-icon-wealth {
   color: var(--stk-growth);
   background: var(--stk-growth-soft);
+  border-color: var(--stk-border);
   border-color: color-mix(in srgb, var(--stk-growth) 26%, transparent);
 }
 
 .suite-icon-stocks {
   color: var(--stk-stocks);
   background: var(--stk-stocks-soft);
+  border-color: var(--stk-border);
   border-color: color-mix(in srgb, var(--stk-stocks) 26%, transparent);
 }
 
 .suite-icon-tax {
   color: var(--stk-warn);
   background: var(--stk-warn-soft);
+  border-color: var(--stk-border);
   border-color: color-mix(in srgb, var(--stk-warn) 28%, transparent);
 }
 
@@ -1271,12 +1277,20 @@ html[data-theme='dark'] .icon-moon {
   flex: none;
 }
 
-.portfolio-tabs-strip {
+.portfolio-tabs-group {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 5px;
   flex: 1;
+  min-width: 0;
+}
+
+.portfolio-tabs-strip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -1444,7 +1458,7 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 
 .ptab-share-btn:hover {
   background: var(--stk-growth);
-  color: #ffffff;
+  color: var(--stk-on-accent);
   border-color: var(--stk-growth);
 }
 
@@ -1484,7 +1498,7 @@ html[data-theme='dark'] .ptab-add-btn:hover,
   border-radius: var(--stk-radius-sm);
   border: none;
   background: var(--stk-loss);
-  color: #ffffff;
+  color: var(--stk-on-accent);
   font-family: inherit;
   font-size: 0.76rem;
   font-weight: 650;
@@ -1540,7 +1554,7 @@ html[data-theme='dark'] .ptab-add-btn:hover,
   padding: 2px 8px;
   border-radius: var(--stk-radius-pill);
   background: var(--stk-growth);
-  color: #ffffff;
+  color: var(--stk-on-accent);
 }
 
 .shared-privacy-badge {
@@ -1602,12 +1616,12 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 .shared-tab-chip.active {
   background: var(--stk-growth);
   border-color: var(--stk-growth);
-  color: #ffffff;
+  color: var(--stk-on-accent);
 }
 
 .shared-tab-chip.active .ptab-count {
-  background: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--stk-on-accent);
 }
 
 /* =========================================================================
@@ -1702,7 +1716,7 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 
 .share-copy-btn.is-copied {
   background: var(--stk-growth);
-  color: #ffffff;
+  color: var(--stk-on-accent);
 }
 
 .share-url-meta {
@@ -2219,12 +2233,14 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 
 .graham-yield-pill:hover,
 .graham-yield-control.is-open .graham-yield-pill {
+  border-color: var(--stk-stocks);
   border-color: color-mix(in srgb, var(--stk-stocks) 42%, var(--stk-border));
   background: var(--stk-stocks-soft);
   color: var(--stk-text);
 }
 
 .graham-yield-pill.is-custom {
+  border-color: var(--stk-stocks);
   border-color: color-mix(in srgb, var(--stk-stocks) 45%, var(--stk-border));
   background: var(--stk-stocks-soft);
 }
@@ -2381,6 +2397,7 @@ html[data-theme='dark'] .ptab-add-btn:hover,
 }
 
 .btn-expand-toggle.is-open {
+  border-color: var(--stk-growth);
   border-color: color-mix(in srgb, var(--stk-growth) 40%, var(--stk-border));
   background: var(--stk-growth-soft);
   color: var(--stk-growth);
@@ -3052,13 +3069,14 @@ html[data-theme='dark'] .holding-row.is-expanded .expand-caret,
   animation: none;
 }
 
-.tab-save-indicator.is-error {
-  color: var(--stk-bad);
-  border-color: var(--stk-bad);
+.autosave-pill.is-error {
+  color: var(--stk-error);
+  background: var(--stk-error-soft);
+  border-color: var(--stk-error);
 }
 
-.tab-save-indicator.is-error .tab-save-dot {
-  background: var(--stk-bad);
+.autosave-pill.is-error .autosave-dot {
+  background: var(--stk-error);
 }
 
 @keyframes drawer-open {
@@ -4411,7 +4429,7 @@ html[data-theme='dark'] .holding-row.is-expanded .expand-caret,
 
 .btn-primary.is-subtract {
   background: var(--stk-loss);
-  color: #ffffff;
+  color: var(--stk-on-accent);
 }
 
 .composer-submit {
@@ -4787,8 +4805,9 @@ html[data-layout='wide'] .btn-layout-wide {
   .manage-grid {
     grid-template-columns: 1fr;
   }
-  .hide-md {
-    display: none;
+  .holdings-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
   .holdings-table thead th,
   .holding-row td {
@@ -4808,12 +4827,6 @@ html[data-layout='wide'] .btn-layout-wide {
   }
   .company-sub {
     max-width: 126px;
-  }
-}
-
-@media screen and (max-width: 940px) {
-  .hide-sm {
-    display: none;
   }
 }
 
@@ -5225,9 +5238,13 @@ html[data-layout='wide'] .btn-layout-wide {
     gap: 4px;
   }
 
-  .portfolio-tabs-strip {
+  .portfolio-tabs-group {
     order: 3;
     flex: 1 1 100%;
+    gap: 5px;
+  }
+
+  .portfolio-tabs-strip {
     gap: 5px;
   }
 
@@ -5804,9 +5821,18 @@ html[data-layout='wide'] .btn-layout-wide {
     --stk-bg: #ffffff !important;
     --stk-card: #ffffff !important;
     --stk-card-subtle: #fafafa !important;
+    --stk-card-elevated: #ffffff !important;
+    --stk-input: #f5f5f5 !important;
     --stk-text: #0a0a0a !important;
+    --stk-text-secondary: #262626 !important;
     --stk-muted: #525252 !important;
+    --stk-muted-light: #525252 !important;
     --stk-border: #d4d4d4 !important;
+    --stk-growth: #046c4e !important;
+    --stk-loss: #be123c !important;
+    --stk-accent: #1d4ed8 !important;
+    --stk-primary: #1d4ed8 !important;
+    --stk-on-accent: #ffffff !important;
     background: #ffffff !important;
     color: #000000 !important;
   }
@@ -5824,6 +5850,9 @@ html[data-layout='wide'] .btn-layout-wide {
   .brand-chevron,
   .toast,
   .detail-header-actions,
+  .chart-controls-bar,
+  .info-tabs,
+  .graham-tune-row,
   #screen-manage {
     display: none !important;
   }
@@ -5928,7 +5957,26 @@ html[data-layout='wide'] .btn-layout-wide {
   cursor: pointer;
 }
 
-/* Prevent iOS Safari / iPadOS forced viewport zoom on focused < 16px form inputs + global focus-visible & reduced-motion */
+/* Prevent iOS Safari / iPadOS forced viewport zoom on focused < 16px form inputs + global focus fallback (Safari 14.1–15.3) & reduced-motion */
+button:focus,
+a:focus,
+[role='tab']:focus,
+[role='menuitem']:focus,
+tr.holding-row:focus,
+.alloc-chip:focus {
+  outline: 2px solid var(--stk-border-focus);
+  outline-offset: 2px;
+}
+
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+[role='tab']:focus:not(:focus-visible),
+[role='menuitem']:focus:not(:focus-visible),
+tr.holding-row:focus:not(:focus-visible),
+.alloc-chip:focus:not(:focus-visible) {
+  outline: none;
+}
+
 button:focus-visible,
 a:focus-visible,
 [role='tab']:focus-visible,
@@ -5985,7 +6033,7 @@ tr.holding-row:focus-visible,
   }
 }
 
-@media screen and (max-width: 760px), (hover: none) and (pointer: coarse) {
+@media screen and (max-width: 760px), (pointer: coarse) {
   .input-wrap input,
   .holdings-search-wrap input,
   .compact-wrap input,
@@ -5995,17 +6043,75 @@ tr.holding-row:focus-visible,
   }
 
   .graham-mini-input {
-    height: 36px;
-    width: 82px;
+    height: 44px;
+    width: 88px;
   }
 
   .graham-mini-btn {
-    min-height: 34px;
-    padding: 0 10px;
+    min-height: 44px;
+    padding: 0 12px;
   }
 
   .toast {
     border-radius: 14px;
     padding: 10px 14px;
+  }
+}
+
+@media (pointer: coarse) {
+  .btn-header {
+    height: auto;
+    min-height: 44px;
+  }
+
+  .btn-header.icon-only,
+  .btn-header#btn-share {
+    width: auto;
+    min-width: 44px;
+    height: auto;
+    min-height: 44px;
+    padding: 6px 10px;
+  }
+
+  .ptab-pill,
+  .ptab-share-btn,
+  .graham-yield-pill,
+  .btn-subtle,
+  .btn-accent-sm,
+  .range-btn,
+  .style-btn,
+  .micro-pill,
+  .hero-cur-btn,
+  .hero-cta-pill,
+  .info-tab-btn,
+  .seg-btn,
+  .mobile-sort-trigger {
+    height: auto;
+    min-height: 44px;
+  }
+
+  .ptab-add-btn,
+  .ptab-action-btn,
+  .step-btn,
+  .desk-icon-btn,
+  .mobile-sort-dir-btn,
+  .input-clear-btn {
+    width: auto;
+    min-width: 44px;
+    height: auto;
+    min-height: 44px;
+  }
+
+  .auto-refresh-toggle {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 440px) {
+  .app-header {
+    flex-wrap: wrap;
+    row-gap: 6px;
   }
 }

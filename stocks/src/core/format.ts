@@ -153,26 +153,39 @@ export function formatShares(shares: number): string {
   });
 }
 
+export function formatWithCurrencyCode(formatted: string, currency = 'USD'): string {
+  const code = majorCurrencyCode(currency);
+  // Only bare "$" (USD) is ambiguous across regions; CA$, A$, NZ$, HK$, £, €, ¥, CHF, etc. already identify the currency.
+  return code === 'USD' ? `${formatted} USD` : formatted;
+}
+
+export function addQuickShareQty(current: number, delta: number): number {
+  const base = Number.isFinite(current) && current > 0 ? current : 0;
+  const inc = Number.isFinite(delta) ? delta : 0;
+  return Math.round((base + inc) * 1e6) / 1e6;
+}
+
 export function formatCompactNumber(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
   const abs = Math.abs(value);
   const sign = value < 0 ? '−' : '';
-  if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(2)}T`;
-  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(2)}B`;
-  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(2)}M`;
+  if (abs >= 999.995e9) return `${sign}${(abs / 1e12).toFixed(2)}T`;
+  if (abs >= 999.995e6) return `${sign}${(abs / 1e9).toFixed(2)}B`;
+  if (abs >= 999.95e3) return `${sign}${(abs / 1e6).toFixed(2)}M`;
   if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(1)}K`;
   return `${sign}${abs.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
 }
 
 export function stkFormatCompactMoney(value: number | null | undefined, currency = 'USD'): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-  const sym = currencySymbolPrefix(currency);
-  const abs = Math.abs(value);
-  const sign = value < 0 ? '−' : '';
-  if (abs >= 1e12) return `${sign}${sym}${(abs / 1e12).toFixed(2)}T`;
-  if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
-  if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
-  if (abs >= 1e3) return `${sign}${sym}${(abs / 1e3).toFixed(1)}K`;
+  const norm = normalizeDisplayCurrency(value, currency);
+  const sym = currencySymbolPrefix(norm.code);
+  const abs = Math.abs(norm.value);
+  const sign = norm.value < 0 ? '−' : '';
+  if (abs >= 999.995e9) return `${sign}${sym}${(abs / 1e12).toFixed(2)}T`;
+  if (abs >= 999.995e6) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+  if (abs >= 999.95e3) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+  if (abs >= 999.5) return `${sign}${sym}${(abs / 1e3).toFixed(1)}K`;
   return `${sign}${sym}${abs.toFixed(0)}`;
 }
 

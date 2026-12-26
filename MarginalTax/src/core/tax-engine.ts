@@ -538,7 +538,7 @@ export const calculateProvinceTax = (
   // while vs grossIncome reflects share of gross income taken by tax. When rrsp===0 they are identical.
   const rateDenom = safeGross > 0 ? safeGross : 1;
   const averageRate = safeGross > 0 ? core.totalTax / rateDenom : 0;
-  const keepRate = safeGross > 0 ? afterTaxIncome / rateDenom : 1;
+  const keepRate = safeGross > 0 ? afterTaxIncome / rateDenom : 0;
 
   // Build exact combined bracket slices up to taxableIncome
   const breakpoints = collectCombinedBreakpoints(fedCfg, provCfg, includeEmploymentAmount);
@@ -595,9 +595,15 @@ export const calculateProvinceTax = (
   // Find next combined marginal rate threshold strictly above taxableIncome
   let nextBracketThreshold: number | null = null;
   let nextBracketRate: number | null = null;
-  for (const pt of breakpoints) {
+  for (let i = 0; i < breakpoints.length; i++) {
+    const pt = breakpoints[i]!;
     if (pt > taxableIncome + 1e-6) {
-      const rateAbove = computeMarginalRatesAt(pt + 0.01, fedCfg, provCfg, includeEmploymentAmount).ordinary;
+      const nextPt = breakpoints[i + 1];
+      // Skip degenerate <$2 slivers (e.g. NU $181,439–$181,440 / 2027 $186,156–$186,157)
+      // so the next-bracket readout matches the merged combinedSlices table.
+      if (nextPt !== undefined && nextPt - pt < 2) continue;
+      const sampleIncome = nextPt !== undefined ? pt + Math.min(0.5, (nextPt - pt) / 2) : pt + 0.01;
+      const rateAbove = computeMarginalRatesAt(sampleIncome, fedCfg, provCfg, includeEmploymentAmount).ordinary;
       if (Math.abs(rateAbove - marginal.ordinary) >= 0.0002) {
         nextBracketThreshold = pt;
         nextBracketRate = rateAbove;
@@ -861,7 +867,7 @@ export const analyzeTax = (rawInputs: Partial<TaxInputs>): TaxAnalysis => {
       ? selected
       : calculateProvinceTax(code, inputs.year, inputs.income, {
           rrspContribution: inputs.rrspContribution,
-          includeOhp: effectiveOhp,
+          includeOhp: code === 'ON' && inputs.includeOhp,
           includeEmploymentAmount: inputs.includeEmploymentAmount
         })
   );
@@ -904,7 +910,7 @@ export const taxSerializeUrlInputs = (inputs: TaxInputs): string => {
   params.set('year', String(inputs.year));
   params.set('income', String(Math.round(inputs.income)));
   if (inputs.rrspContribution > 0) params.set('rrsp', String(Math.round(inputs.rrspContribution)));
-  if (inputs.includeOhp && inputs.province === 'ON') params.set('ohp', '1');
+  if (inputs.includeOhp) params.set('ohp', '1');
   if (inputs.includeEmploymentAmount) params.set('emp', '1');
   if (inputs.payMode !== 'annual') params.set('pay', inputs.payMode);
   return `?${params.toString()}`;

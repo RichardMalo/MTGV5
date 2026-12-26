@@ -7,6 +7,7 @@ import { CurrencyCode, WealthAnalysis } from './types.js';
 
 const wlthMoneyFormatters = new Map<string, Intl.NumberFormat>();
 const wlthMonthYearFormatters = new Map<CurrencyCode, Intl.DateTimeFormat>();
+const wlthMediumDateFormatters = new Map<CurrencyCode, Intl.DateTimeFormat>();
 
 const wlthGetMoneyFormatter = (currency: CurrencyCode, cents: boolean): Intl.NumberFormat => {
   const key = `${currency}:${cents ? 2 : 0}`;
@@ -38,52 +39,25 @@ export const wlthFormatCompactMoney = (val: number, currency: CurrencyCode = 'US
   if (abs < 0.5) return `${sym}0`;
   const sign = val < 0 ? '−' : '';
 
-  if (abs >= 999_500_000_000) {
-    if (abs >= 1e15) return `${sign}${sym}${abs.toExponential(1)}`;
-    const t = Math.round((abs / 1_000_000_000_000) * 100) / 100;
-    const str =
-      t >= 100
-        ? t.toFixed(0)
-        : t >= 10
-          ? t % 1 === 0
-            ? t.toFixed(0)
-            : t.toFixed(1)
-          : t % 1 === 0
-            ? t.toFixed(0)
-            : t.toFixed(2).replace(/0$/, '');
-    return `${sign}${sym}${str}T`;
-  }
-  if (abs >= 999_500_000) {
-    const b = Math.round((abs / 1_000_000_000) * 100) / 100;
-    const str =
-      b >= 100
-        ? b.toFixed(0)
-        : b >= 10
-          ? b % 1 === 0
-            ? b.toFixed(0)
-            : b.toFixed(1)
-          : b % 1 === 0
-            ? b.toFixed(0)
-            : b.toFixed(2).replace(/0$/, '');
-    return `${sign}${sym}${str}B`;
-  }
-  if (abs >= 999_500) {
-    const m = Math.round((abs / 1_000_000) * 100) / 100;
-    const str =
-      m >= 100
-        ? m.toFixed(0)
-        : m >= 10
-          ? m % 1 === 0
-            ? m.toFixed(0)
-            : m.toFixed(1)
-          : m % 1 === 0
-            ? m.toFixed(0)
-            : m.toFixed(2).replace(/0$/, '');
-    return `${sign}${sym}${str}M`;
-  }
+  const formatMajorScaled = (scaled: number): string => {
+    if (scaled >= 99.95) return Math.round(scaled).toFixed(0);
+    if (scaled >= 9.995) {
+      const r1 = Math.round(scaled * 10) / 10;
+      return r1 % 1 === 0 ? r1.toFixed(0) : r1.toFixed(1);
+    }
+    const r2 = Math.round(scaled * 100) / 100;
+    return r2 % 1 === 0 ? r2.toFixed(0) : r2.toFixed(2).replace(/0$/, '');
+  };
+
+  if (abs >= 999_500_000_000_000) return `${sign}${sym}${abs.toExponential(1)}`;
+  if (abs >= 999_500_000_000) return `${sign}${sym}${formatMajorScaled(abs / 1_000_000_000_000)}T`;
+  if (abs >= 999_500_000) return `${sign}${sym}${formatMajorScaled(abs / 1_000_000_000)}B`;
+  if (abs >= 999_500) return `${sign}${sym}${formatMajorScaled(abs / 1_000_000)}M`;
   if (abs >= 999.5) {
-    const k = Math.round((abs / 1_000) * 10) / 10;
-    return `${sign}${sym}${k >= 100 || k % 1 === 0 ? Math.round(k) : k.toFixed(1)}k`;
+    const k = abs / 1_000;
+    if (k >= 99.95) return `${sign}${sym}${Math.round(k)}k`;
+    const r1 = Math.round(k * 10) / 10;
+    return `${sign}${sym}${r1 % 1 === 0 ? r1.toFixed(0) : r1.toFixed(1)}k`;
   }
   return `${sign}${sym}${Math.round(abs)}`;
 };
@@ -117,12 +91,23 @@ export const formatSignedCompactMoney = (
 };
 
 export const wlthFormatMonthYear = (date: Date | null, currency: CurrencyCode = 'USD'): string => {
-  if (!date) return '—';
+  if (!date || Number.isNaN(date.getTime())) return '—';
   let fmt = wlthMonthYearFormatters.get(currency);
   if (!fmt) {
     const cfg = WLTH_CURRENCIES[currency] || WLTH_CURRENCIES.USD;
     fmt = new Intl.DateTimeFormat(cfg.locale, { month: 'short', year: 'numeric' });
     wlthMonthYearFormatters.set(currency, fmt);
+  }
+  return fmt.format(date);
+};
+
+export const wlthFormatMediumDate = (date: Date | null, currency: CurrencyCode = 'USD'): string => {
+  if (!date || Number.isNaN(date.getTime())) return '—';
+  let fmt = wlthMediumDateFormatters.get(currency);
+  if (!fmt) {
+    const cfg = WLTH_CURRENCIES[currency] || WLTH_CURRENCIES.USD;
+    fmt = new Intl.DateTimeFormat(cfg.locale, { month: 'short', day: 'numeric', year: 'numeric' });
+    wlthMediumDateFormatters.set(currency, fmt);
   }
   return fmt.format(date);
 };
@@ -261,55 +246,60 @@ export const wlthBuildCsvFilename = (a: WealthAnalysis, view: 'yearly' | 'period
   const inp = a.inputs;
   const horizonSlug =
     inp.mode === 'age'
-      ? `age${Math.round(inp.startAge)}-${Math.round(inp.endAge)}`
-      : `${Math.round(a.plan.horizonYears)}yrs`;
+      ? `age${Math.round(inp.startAge)}-${Math.round(inp.startAge + a.plan.horizonYears)}`
+      : a.plan.horizonYears < 1
+        ? `${Math.max(1, Math.round(a.plan.horizonMonths))}mos`
+        : `${Math.round(a.plan.horizonYears)}yrs`;
   const rateSlug = `${Math.round(inp.annualReturn * 100) / 100}pct`;
   return `truewealth-${inp.currency}-${horizonSlug}-${rateSlug}-${view}.csv`;
 };
 
 export const wlthBuildScheduleCsv = (a: WealthAnalysis, view: 'yearly' | 'period' = 'yearly'): string => {
+  const includeAge = a.inputs.mode === 'age';
   if (view === 'period') {
     const lines = [
-      'Period #,Year,Date,Age,Contribution,Growth,Fee Drag,Balance (Nominal),Balance (Todays Dollars),Cumulative Invested,Cumulative Growth'
+      includeAge
+        ? 'Period #,Year,Date,Age,Contribution (Nominal),Growth (Nominal),Fee Drag (Nominal),Balance (Nominal),Balance (Todays Dollars),Cumulative Invested (Nominal),Cumulative Growth (Nominal)'
+        : 'Period #,Year,Date,Contribution (Nominal),Growth (Nominal),Fee Drag (Nominal),Balance (Nominal),Balance (Todays Dollars),Cumulative Invested (Nominal),Cumulative Growth (Nominal)'
     ];
     for (const r of a.plan.rows) {
-      lines.push(
-        [
-          r.n,
-          r.year,
-          wlthIsoDate(r.date),
-          r.age.toFixed(1),
-          r.contribution.toFixed(2),
-          r.growth.toFixed(2),
-          r.feeDrag.toFixed(2),
-          r.balance.toFixed(2),
-          r.realBalance.toFixed(2),
-          r.cumulativeContributed.toFixed(2),
-          r.cumulativeGrowth.toFixed(2)
-        ].join(',')
-      );
+      const cols = [
+        r.n,
+        r.year,
+        wlthIsoDate(r.date),
+        ...(includeAge ? [r.age.toFixed(1)] : []),
+        r.contribution.toFixed(2),
+        r.growth.toFixed(2),
+        r.feeDrag.toFixed(2),
+        r.balance.toFixed(2),
+        r.realBalance.toFixed(2),
+        r.cumulativeContributed.toFixed(2),
+        r.cumulativeGrowth.toFixed(2)
+      ];
+      lines.push(cols.join(','));
     }
     return lines.join('\n');
   }
 
   const lines = [
-    'Year,Calendar Year,Age,Contributed,Growth,Fee Drag,Ending Balance (Nominal),Ending Balance (Todays Dollars),Cumulative Invested,Cumulative Growth'
+    includeAge
+      ? 'Year,Calendar Year,Age,Contributed (Nominal),Growth (Nominal),Fee Drag (Nominal),Ending Balance (Nominal),Ending Balance (Todays Dollars),Cumulative Invested (Nominal),Cumulative Growth (Nominal)'
+      : 'Year,Calendar Year,Contributed (Nominal),Growth (Nominal),Fee Drag (Nominal),Ending Balance (Nominal),Ending Balance (Todays Dollars),Cumulative Invested (Nominal),Cumulative Growth (Nominal)'
   ];
   for (const y of a.plan.years) {
-    lines.push(
-      [
-        y.year,
-        y.calendarYear,
-        y.age.toFixed(1),
-        y.contributed.toFixed(2),
-        y.growth.toFixed(2),
-        y.feeDrag.toFixed(2),
-        y.endBalance.toFixed(2),
-        y.realEndBalance.toFixed(2),
-        y.cumulativeContributed.toFixed(2),
-        y.cumulativeGrowth.toFixed(2)
-      ].join(',')
-    );
+    const cols = [
+      y.year,
+      y.calendarYear,
+      ...(includeAge ? [y.age.toFixed(1)] : []),
+      y.contributed.toFixed(2),
+      y.growth.toFixed(2),
+      y.feeDrag.toFixed(2),
+      y.endBalance.toFixed(2),
+      y.realEndBalance.toFixed(2),
+      y.cumulativeContributed.toFixed(2),
+      y.cumulativeGrowth.toFixed(2)
+    ];
+    lines.push(cols.join(','));
   }
   return lines.join('\n');
 };
@@ -318,13 +308,15 @@ export const wlthBuildExecutiveSummary = (a: WealthAnalysis, pinned?: WealthAnal
   const inp = a.inputs;
   const cur = inp.currency;
   const money = (x: number, cents = false) => wlthFormatMoney(x, cur, cents);
+  const depositMoney = (x: number) => money(x, Math.abs(x - Math.round(x)) >= 0.005);
   const freq = WLTH_FREQUENCIES[inp.frequency];
   const lines: string[] = [];
 
   lines.push(`TrueWealth — Executive Wealth Projection (${cur})`);
   if (inp.mode === 'age') {
+    const effectiveEndAge = Math.round((inp.startAge + a.plan.horizonYears) * 10) / 10;
     lines.push(
-      `Horizon: Age ${inp.startAge} → Age ${inp.endAge} (${formatYearsShort(a.plan.horizonYears)} · ${a.plan.startDate.getFullYear()}–${a.plan.endDate.getFullYear()})`
+      `Horizon: Age ${inp.startAge} → Age ${effectiveEndAge} (${formatYearsShort(a.plan.horizonYears)} · ${a.plan.startDate.getFullYear()}–${a.plan.endDate.getFullYear()})`
     );
   } else {
     lines.push(
@@ -342,17 +334,26 @@ export const wlthBuildExecutiveSummary = (a: WealthAnalysis, pinned?: WealthAnal
     extras.push(`Age step-ups (${stepsText})`);
   }
   if (inp.intervalStepEnabled && inp.intervalStepAmount > 0) {
-    extras.push(`+${money(inp.intervalStepAmount)}${freq.shortLabel} every ${inp.intervalStepYears} yr${inp.intervalStepYears === 1 ? '' : 's'}`);
+    extras.push(`+${depositMoney(inp.intervalStepAmount)}${freq.shortLabel} every ${inp.intervalStepYears} yr${inp.intervalStepYears === 1 ? '' : 's'}`);
   }
   if (inp.annualEscalation > 0) extras.push(`+${inp.annualEscalation}%/yr raise`);
-  if (inp.annualLumpSum > 0) extras.push(`+${money(inp.annualLumpSum)}/yr lump sum`);
-  if (inp.oneTimeBoost > 0 && (!inp.oneTimeBoostDate || inp.oneTimeBoostDate <= wlthIsoDate(a.plan.endDate))) {
-    extras.push(`+${money(inp.oneTimeBoost)} boost`);
+  if (inp.annualLumpSum > 0) extras.push(`+${depositMoney(inp.annualLumpSum)}/yr lump sum`);
+  const boostDateValid =
+    !!inp.oneTimeBoostDate &&
+    /^\d{4}-\d{2}-\d{2}$/.test(inp.oneTimeBoostDate) &&
+    (() => {
+      const [y, m, d] = inp.oneTimeBoostDate.split('-').map(Number);
+      if (!y || !m || !d || y < 1900 || y > 2200 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+      const dt = new Date(y, m - 1, d);
+      return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+    })();
+  if (inp.oneTimeBoost > 0 && (!boostDateValid || inp.oneTimeBoostDate <= wlthIsoDate(a.plan.endDate))) {
+    extras.push(`+${depositMoney(inp.oneTimeBoost)} boost`);
   }
   const extraStr = extras.length ? ` | ${extras.join(', ')}` : '';
 
   lines.push(
-    `Deposits: ${money(inp.startingSum)} start + ${money(inp.contributionAmount)} ${freq.noun} (${money(a.annualContribution)}/yr)${extraStr}`
+    `Deposits: ${depositMoney(inp.startingSum)} start + ${depositMoney(inp.contributionAmount)} ${freq.noun} (${depositMoney(a.annualContribution)}/yr)${extraStr}`
   );
   lines.push(
     `Assumptions: ${inp.annualReturn}% annual return | ${inp.feeRate}% fee | ${inp.inflationRate}% inflation | ${inp.safeWithdrawalRate}% SWR`

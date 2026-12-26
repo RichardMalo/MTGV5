@@ -21,7 +21,8 @@ const cadCentsFmt = new Intl.NumberFormat('en-CA', {
 export const taxFormatMoney = (amount: number, cents = false): string => {
   const threshold = cents ? 0.005 : 0.5;
   const clean = !Number.isFinite(amount) || Math.abs(amount) < threshold ? 0 : amount;
-  return (cents ? cadCentsFmt : cadWholeFmt).format(clean);
+  const formatted = (cents ? cadCentsFmt : cadWholeFmt).format(Math.abs(clean));
+  return clean < 0 ? `−${formatted}` : formatted;
 };
 
 export const taxFormatSignedMoney = (delta: number, cents = false, suffix = ''): string => {

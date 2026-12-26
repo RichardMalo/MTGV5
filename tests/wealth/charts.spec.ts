@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WLTH_DEFAULT_INPUTS } from '../../wealth/src/core/presets.js';
 import { analyzeWealth } from '../../wealth/src/core/wealth.js';
 import { wlthGetNiceTicks, wlthGetThemeColors } from '../../wealth/src/charts/chart-utils.js';
-import { WLTH_INSIGHT_CHARTS, wlthComputeInsights } from '../../wealth/src/charts/insight-charts.js';
+import { WLTH_INSIGHT_CHARTS, wlthComputeInsights, wlthComputeSignedAxisScale } from '../../wealth/src/charts/insight-charts.js';
 
 describe('TrueWealth Chart Utilities & Insight Definitions', () => {
   const analysis = analyzeWealth(WLTH_DEFAULT_INPUTS);
@@ -58,5 +58,50 @@ describe('TrueWealth Chart Utilities & Insight Definitions', () => {
     const contribAction = WLTH_INSIGHT_CHARTS.contribution.apply!(otherContribIdx, analysis, insights);
     expect(contribAction).not.toBeNull();
     expect(contribAction!.patch.contributionAmount).toBe(insights.sweep!.points[otherContribIdx]!.amount);
+  });
+
+  it('generates distinct negative Y-axis ticks without $0/$1 overlap on negative-return $0-contribution portfolios and discloses flat Deposits sweep under active Age Step-Ups', () => {
+    const bearZeroContrib = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startingSum: 100_000,
+      contributionAmount: 0,
+      annualReturn: -10,
+      feeRate: 0,
+      inflationRate: 0
+    });
+    const years = bearZeroContrib.plan.years;
+    const rawPos = Math.max(0, ...years.map((y) => Math.max(0, y.contributed) + Math.max(0, y.growth)));
+    const minNeg = Math.min(0, ...years.map((y) => Math.min(0, y.growth)));
+    expect(rawPos).toBe(0);
+    expect(minNeg).toBeLessThan(-1000);
+
+    const scale = wlthComputeSignedAxisScale(rawPos, minNeg);
+    expect(scale.hasNeg).toBe(true);
+    expect(scale.maxY).toBe(0);
+    expect(scale.minY).toBeLessThanOrEqual(minNeg);
+    expect(scale.ticks).not.toContain(1);
+    expect(scale.ticks[scale.ticks.length - 1]).toBe(0);
+    expect(scale.ticks.length).toBeGreaterThanOrEqual(3);
+    // Strictly increasing with zero duplicate ticks
+    for (let i = 1; i < scale.ticks.length; i++) {
+      expect(scale.ticks[i]!).toBeGreaterThan(scale.ticks[i - 1]!);
+    }
+
+    // Also verify P1-14 caption & toast disclose flat deposits when Age Step-Ups override startAge
+    const steppedAtStart = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 30,
+      endAge: 65,
+      contributionAmount: 250,
+      ageStepEnabled: true,
+      ageStepMilestones: [{ age: 25, amount: 600 }, { age: 40, amount: 1500 }]
+    });
+    const steppedInsights = wlthComputeInsights(steppedAtStart);
+    const caption = WLTH_INSIGHT_CHARTS.contribution.caption(steppedAtStart, steppedInsights);
+    expect(caption).toContain('without age step-ups');
+    const clickIdx = steppedInsights.sweep!.points.findIndex((p) => !p.isCurrent);
+    const action = WLTH_INSIGHT_CHARTS.contribution.apply!(clickIdx, steppedAtStart, steppedInsights)!;
+    expect(action.patch.ageStepEnabled).toBe(false);
+    expect(action.message).toContain('age step-ups turned off');
   });
 });

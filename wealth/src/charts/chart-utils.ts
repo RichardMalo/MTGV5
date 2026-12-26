@@ -122,7 +122,7 @@ const WLTH_THEME_PALETTES: Record<WlthThemeLevel, WlthChartThemeColors> = {
     mutedColor: '#64748b',
     gridColor: 'rgba(15, 23, 42, 0.065)',
     cardBg: '#ffffff',
-    growthColor: '#059669',
+    growthColor: '#047857',
     growthHover: '#10b981',
     growthSoft: 'rgba(5, 150, 105, 0.16)',
     growthTop: 'rgba(5, 150, 105, 0.26)',
@@ -141,8 +141,8 @@ const WLTH_THEME_PALETTES: Record<WlthThemeLevel, WlthChartThemeColors> = {
     accentColor: '#2563eb',
     baselineColor: '#64748b',
     pinnedColor: '#7c3aed',
-    cyanColor: '#0891b2',
-    warnColor: '#d97706',
+    cyanColor: '#0e7490',
+    warnColor: '#b45309',
     warnSoft: 'rgba(217, 119, 6, 0.1)',
     histBandFill: 'rgba(5, 150, 105, 0.09)',
     histBandStroke: 'rgba(5, 150, 105, 0.28)'
@@ -481,10 +481,20 @@ export const drawHorizonAxis = (
   ctx.textAlign = 'center';
 
   const startDate = a.plan.startDate;
-  const startYear = startDate.getFullYear();
+  const endDate = a.plan.endDate;
+  const startUtc = Date.UTC(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+  const endUtc = Date.UTC(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
   const isAge = a.inputs.mode === 'age';
   const baseAge = a.inputs.startAge;
   const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  const dateAt = (t: number): Date => {
+    if (Math.abs(t - maxYears) < 1e-6) return endDate;
+    if (t <= 1e-6 || maxYears <= 0) return startDate;
+    const frac = Math.max(0, Math.min(1, t / maxYears));
+    const utc = new Date(Math.round(startUtc + frac * (endUtc - startUtc)));
+    return new Date(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate());
+  };
 
   const formatTick = (t: number): string => {
     if (isAge) {
@@ -492,33 +502,43 @@ export const drawHorizonAxis = (
       const ageStr = ageVal % 1 === 0 ? ageVal.toFixed(0) : ageVal.toFixed(1);
       return t === 0 || dims.width >= 480 ? `Age ${ageStr}` : ageStr;
     }
+    const d = dateAt(t);
+    if (maxYears < 0.33) {
+      return `${shortMonths[d.getMonth()]} ${d.getDate()}`;
+    }
     if (maxYears < 2) {
-      const d = new Date(startDate.getFullYear(), startDate.getMonth() + Math.round(t * 12), 1);
       return `${shortMonths[d.getMonth()]} '${String(d.getFullYear()).slice(-2)}`;
     }
-    const calYr = Math.round(startYear + t);
+    const calYr = d.getFullYear();
     return dims.width < 420 && t > 0 ? `'${String(calYr).slice(-2)}` : String(calYr);
   };
 
   let lastDrawnX = -Infinity;
+  let lastDrawnLabel = '';
   const minGap = dims.width < 460 ? 44 : 56;
   const endX = getX(maxYears);
+  const endLabel = formatTick(maxYears);
 
   for (let t = 0; t <= maxYears + 1e-9; t += step) {
     const x = getX(t);
-    const tooCloseToEnd = t < maxYears - 1e-6 && endX - x < minGap * 0.85;
+    const isFinal = Math.abs(t - maxYears) < 1e-6;
+    const tooCloseToEnd = !isFinal && endX - x < minGap * 0.85;
     if (tooCloseToEnd) continue;
+    const label = formatTick(t);
+    if (label === lastDrawnLabel) continue;
+    if (!isFinal && label === endLabel) continue;
     if (x - lastDrawnX >= minGap || t === 0) {
-      ctx.fillText(formatTick(t), x, dims.padding.top + dims.plotHeight + 22);
+      ctx.fillText(label, x, dims.padding.top + dims.plotHeight + 22);
       lastDrawnX = x;
+      lastDrawnLabel = label;
     }
   }
 
-  // Always draw exact final horizon tick
-  if (endX - lastDrawnX >= minGap * 0.65) {
+  // Always draw exact final horizon tick (unless already drawn with the same label)
+  if (endX - lastDrawnX >= minGap * 0.65 && endLabel !== lastDrawnLabel) {
     ctx.fillStyle = colors.textColor;
     ctx.font = wlthFont(11, 600);
-    ctx.fillText(formatTick(maxYears), endX, dims.padding.top + dims.plotHeight + 22);
+    ctx.fillText(endLabel, endX, dims.padding.top + dims.plotHeight + 22);
   }
 
   ctx.restore();

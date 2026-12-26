@@ -400,7 +400,7 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    target: ['es2020', 'safari14'],
+    target: ['es2020', 'safari14.1'],
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),

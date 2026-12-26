@@ -322,7 +322,13 @@ const describeStrategy = (
     );
   }
 
-  const entryLumps = collectOneTimeLumpSums(entry);
+  const entryLumps = evaluateScheduledLumpSums(
+    a.inputs.startDate,
+    collectOneTimeLumpSums(entry),
+    entry.frequency,
+    a.inputs.amortizationYears,
+    schedule.numPayments
+  ).applied;
   if (entryLumps.length === 1) {
     parts.push(`+${money(entryLumps[0]!.amount)} one-time`);
   } else if (entryLumps.length > 1) {
@@ -607,7 +613,7 @@ export const mtgStrategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs
         customPayment: entry.customPayment ?? 0
       };
 
-  const entryOneTimeTotal = collectOneTimeLumpSums(entry).reduce((sum, item) => sum + item.amount, 0);
+  const entryOneTimeTotal = entryLumpEval.applied.reduce((sum, item) => sum + item.amount, 0);
   list.push(
     build(
       'current',
@@ -964,13 +970,14 @@ export const mtgBuildMilestones = (a: Analysis): MtgMilestoneData[] => {
   const milestones: MtgMilestoneData[] = [];
 
   // 1. Configurable Fixed-Term Renewal Checkpoint (e.g. 2-Yr, 3-Yr, 5-Yr; omitted when termYears = 0 / Full)
+  const region = MTG_REGIONS[c];
   const termYears = inp.termYears;
   if (termYears > 0 && a.years.length > termYears) {
     const yTerm = a.years.find((y) => y.year === termYears);
     if (yTerm) {
       const paidDown = Math.max(0, initialPrincipal - yTerm.endBalance);
       const pctPaid = Math.round((paidDown / initialPrincipal) * 100);
-      const termLabel = `${termYears}-Yr Term`;
+      const termLabel = `${termYears}-Yr ${region.termLabel}`;
       milestones.push({
         key: 'term',
         title: termLabel,
@@ -981,7 +988,7 @@ export const mtgBuildMilestones = (a: Analysis): MtgMilestoneData[] => {
         dateStr: mtgFormatMonthYear(yTerm.endDate, c),
         mainMetric: money(yTerm.endBalance),
         subMetric: 'Remaining balance',
-        descText: `${pctPaid}% of loan paid down · Fixed term concludes; renew or refinance checkpoint.`,
+        descText: `${pctPaid}% of loan paid down · ${region.termLabel} concludes; ${region.renewalTitleNoun.toLowerCase()} or refinance checkpoint.`,
         badgeDesktop: `<span class="milestone-badge milestone-renewal">${termYears}-Yr</span>`,
         pipMobile: `<span class="milestone-pip pip-renewal" title="${termLabel}">↺</span>`
       });
@@ -1300,10 +1307,10 @@ export const computeRenewalStressTest = (
   const balanceReduction = mtgRound2(Math.max(0, baselineBalanceAtTerm - planBalanceAtTerm));
   const monthlyCushion = mtgRound2(Math.max(0, baselineRenewalMonthly - planRenewalMonthlyApples));
 
-  // Hypothetical preview cushion (when user has no active strategy yet)
+  // Hypothetical preview cushion (whenever no active $1+/mo cushion is displayed, incl. regular weekly schedules)
   let previewBalanceReduction = 0;
   let previewMonthlyCushion = 0;
-  if (!paidOffBeforeRenewal && balanceReduction < 1 && previewExtraMonthly > 0) {
+  if (!paidOffBeforeRenewal && (balanceReduction < 1 || monthlyCushion < 1) && previewExtraMonthly > 0) {
     const previewBal = simulateBalanceAtYear(
       {
         ...baseParams(a),
@@ -1371,6 +1378,8 @@ export interface MtgGoalSeekResult {
   projectedPayoffDate: Date | null;
   projectedMonths: number;
   exceedsCap: boolean;
+  /** False when even the maximum allowable monthly extra cannot hit `targetMonths`. */
+  targetReachable: boolean;
 }
 
 /**
@@ -1406,14 +1415,14 @@ export const solveExtraForTarget = (a: Analysis, targetMonthsRaw: number): MtgGo
 
   if (!alreadyMetWithoutExtra) {
     let lo = 0;
-    const maxCap = Math.min(1e7, Math.max(250, Math.ceil(a.loanAmount * 1.2)));
+    const maxCap = Math.min(1e9, Math.max(250, Math.ceil(a.loanAmount * 1.2)));
     let hi = Math.min(maxCap, Math.max(250, Math.round(a.monthlyEquivalent)));
     while (hi < maxCap && scheduleMonths(evalExtra(hi)) > targetMonths + 0.25) {
       hi = Math.min(maxCap, hi * 2);
     }
 
     // Binary search down to $1 precision
-    for (let iter = 0; iter < 32 && hi - lo > 0.5; iter++) {
+    for (let iter = 0; iter < 36 && hi - lo > 0.5; iter++) {
       const mid = (lo + hi) / 2;
       if (scheduleMonths(evalExtra(mid)) <= targetMonths + 0.25) {
         hi = mid;
@@ -1422,13 +1431,14 @@ export const solveExtraForTarget = (a: Analysis, targetMonthsRaw: number): MtgGo
       }
     }
 
-    requiredExtraMonthly = Math.min(1e7, Math.ceil(hi));
+    requiredExtraMonthly = Math.min(1e9, Math.ceil(hi));
     // Verify we don't over-round by $1 if Math.floor already meets target
     if (requiredExtraMonthly > 1 && scheduleMonths(evalExtra(requiredExtraMonthly - 1)) <= targetMonths + 0.25) {
       requiredExtraMonthly -= 1;
     }
     finalSim = evalExtra(requiredExtraMonthly);
   }
+  const targetReachable = alreadyMetWithoutExtra || scheduleMonths(finalSim) <= targetMonths + 0.25;
 
   const region = MTG_REGIONS[a.inputs.country];
   const goalLumpEval = evaluateScheduledLumpSums(
@@ -1458,7 +1468,8 @@ export const solveExtraForTarget = (a: Analysis, targetMonthsRaw: number): MtgGo
     interestSavedVsBaseline: mtgRound2(Math.max(0, a.baseline.totalInterest - finalSim.totalInterest)),
     projectedPayoffDate: finalSim.payoffDate,
     projectedMonths: Math.round(scheduleMonths(finalSim)),
-    exceedsCap
+    exceedsCap,
+    targetReachable
   };
 };
 
