@@ -131,6 +131,13 @@ export class WealthChartsManager {
   private hoverBreakdownCol: 'nominal' | 'real' | null = null;
   private hoverBreakdownSeg: 'start' | 'contrib' | 'growth' | 'fee' | null = null;
   private insightHover: Record<string, number | null> = {};
+  private insightTouchTap: Record<string, number | null> = {};
+
+  private clearInsightTouchTap() {
+    for (const key of Object.keys(this.insightTouchTap)) {
+      this.insightTouchTap[key] = null;
+    }
+  }
 
   constructor(options: WlthChartsManagerOptions = {}) {
     this.options = options;
@@ -414,7 +421,7 @@ export class WealthChartsManager {
     const pinned = this.pinnedAnalysis;
     const pinnedYears =
       pinned && pinned.inputs.currency === a.inputs.currency ? pinned.plan.horizonYears : 0;
-    return Math.max(a.plan.horizonYears, pinnedYears, 0.08);
+    return Math.max(a.plan.horizonYears, pinnedYears, 1 / 365);
   }
 
   private drawGrowthChart() {
@@ -1066,6 +1073,7 @@ export class WealthChartsManager {
     const alreadyAligned = !this.viewport || Math.abs(this.viewport.scrollLeft - targetLeft) < 2;
     if (this.activeIndex === bounded && (!scrollViewport || alreadyAligned)) return;
     this.activeIndex = bounded;
+    this.clearInsightTouchTap();
 
     const currentSlide = this.slides[this.activeIndex];
     this.slides.forEach((s, idx) => {
@@ -1210,6 +1218,7 @@ export class WealthChartsManager {
   private hideTooltip(redraw = false) {
     this.tooltipEl.hidden = true;
     this.isTouchScrubbing = false;
+    this.clearInsightTouchTap();
     if (!redraw) return;
     let changed = false;
     if (this.hoverGrowthYearIdx !== null || this.hoverGrowthMilestone !== null) {
@@ -1276,6 +1285,7 @@ export class WealthChartsManager {
 
     this.onDocumentKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || !this.isExpanded) return;
+      if (document.querySelector('.suite-popover:not([hidden]), .theme-popover:not([hidden])')) return;
       if (!this.tooltipEl.hidden) {
         this.hideTooltip(true);
         return;
@@ -1367,6 +1377,11 @@ export class WealthChartsManager {
           this.hoverAnnualYearIdx = next;
           this.drawAnnualChart();
           const yr = a.plan.years[next]!;
+          const prevYr = next > 0 ? a.plan.years[next - 1]! : null;
+          const yrDur = prevYr ? yr.elapsedYears - prevYr.elapsedYears : yr.elapsedYears;
+          const isPartialYr = yrDur < 0.96;
+          const partialMos = Math.max(1, Math.round(yrDur * 12));
+          const partialSuffix = isPartialYr ? ` <span class="tip-sub">(${partialMos} mo partial yr)</span>` : '';
           const curCode = a.inputs.currency;
           const real = a.inputs.showRealDollars;
           const contribVal = real ? yr.realContributed : yr.contributed;
@@ -1375,15 +1390,15 @@ export class WealthChartsManager {
           const totalAdded = contribVal + growthVal;
           const header =
             a.inputs.mode === 'age'
-              ? `${formatAge(yr.age)} · ${yr.calendarYear} <span class="tip-sub">Yr ${yr.year}</span>`
-              : `${yr.calendarYear} · Year ${yr.year}`;
+              ? `${formatAge(yr.age)} · ${yr.calendarYear} <span class="tip-sub">Yr ${yr.year}</span>${partialSuffix}`
+              : `${yr.calendarYear} · Year ${yr.year}${partialSuffix}`;
           const html = `
             <div class="tip-header">${header}</div>
             <div class="tip-row ${growthVal < 0 ? 'interest' : 'good'}"><span><i class="swatch growth"></i>Investment ${growthVal < 0 ? 'loss' : 'growth'}${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatSignedMoney(growthVal, curCode)}</strong></div>
             <div class="tip-row plan"><span><i class="swatch contrib"></i>Your contributions:</span> <strong>${wlthFormatMoney(contribVal, curCode)}</strong></div>
             <div class="tip-divider"></div>
             <div class="tip-row total"><span>Total wealth ${totalAdded < 0 ? 'change' : 'added'}:</span> <strong>${wlthFormatSignedMoney(totalAdded, curCode)}</strong></div>
-            <div class="tip-row muted"><span>Year-end balance${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatMoney(balVal, curCode)}</strong></div>
+            <div class="tip-row muted"><span>${isPartialYr ? 'Period-end' : 'Year-end'} balance${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatMoney(balVal, curCode)}</strong></div>
           `;
           this.showTooltip(cx, cy, html);
           announce(html);
@@ -1524,7 +1539,7 @@ export class WealthChartsManager {
     canvas.addEventListener('mouseleave', clear);
     let touchMoved = false;
     let lastTouchTime = 0;
-    let lastTouchTapIdx: number | null = null;
+    this.insightTouchTap[chart.id] = null;
     canvas.addEventListener('click', (e) => {
       if (!chart.apply || !this.currentAnalysis || !this.insightData) return;
       const idx = locate(e.clientX, e.clientY);
@@ -1537,12 +1552,12 @@ export class WealthChartsManager {
       }
       const isTouchClick =
         Date.now() - lastTouchTime < 750 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
-      if (isTouchClick && lastTouchTapIdx !== idx) {
-        lastTouchTapIdx = idx;
+      if (isTouchClick && this.insightTouchTap[chart.id] !== idx) {
+        this.insightTouchTap[chart.id] = idx;
         handleMove(e.clientX, e.clientY);
         return;
       }
-      lastTouchTapIdx = null;
+      this.insightTouchTap[chart.id] = null;
       const action = chart.apply(idx, this.currentAnalysis, this.insightData);
       if (action) {
         this.hideTooltip(true);
@@ -1568,7 +1583,7 @@ export class WealthChartsManager {
       (e) => {
         touchMoved = true;
         lastTouchTime = Date.now();
-        lastTouchTapIdx = null;
+        this.insightTouchTap[chart.id] = null;
         clearTimeout(this.touchHideTimer);
         this.isTouchScrubbing = true;
         if (e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
@@ -1586,7 +1601,7 @@ export class WealthChartsManager {
       'touchcancel',
       () => {
         this.isTouchScrubbing = false;
-        lastTouchTapIdx = null;
+        this.insightTouchTap[chart.id] = null;
         clear();
       },
       { passive: true }
@@ -1698,10 +1713,14 @@ export class WealthChartsManager {
       ${pinnedHtml}
       <div class="tip-divider"></div>
       <div class="tip-row plan"><span>Total invested${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatMoney(investedDisplay, cur)}</strong></div>
-      <div class="tip-row ${growthDisplay >= 0 ? 'good' : 'interest'}"><span>Compound growth${real ? ' (real)' : ''}:</span> <strong>${wlthFormatSignedMoney(
+      <div class="tip-row ${growthDisplay >= 0 ? 'good' : 'interest'}"><span>${growthDisplay < 0 ? 'Net market loss' : 'Compound growth'}${real ? ' (real)' : ''}:</span> <strong>${wlthFormatSignedMoney(
         growthDisplay,
         cur
-      )} <span class="tip-pct">(${growthPct.toFixed(0)}%)</span></strong></div>
+      )} <span class="tip-pct">${
+        growthDisplay < 0
+          ? `(${(investedDisplay > 0 ? Math.abs((growthDisplay / investedDisplay) * 100) : 0).toFixed(0)}% of invested)`
+          : `(${growthPct.toFixed(0)}%)`
+      }</span></strong></div>
       ${ctaHtml}
     `;
   }
@@ -1859,6 +1878,11 @@ export class WealthChartsManager {
       this.hoverAnnualYearIdx = idx;
       this.drawAnnualChart();
       const yr = years[idx]!;
+      const prevYr = idx > 0 ? years[idx - 1]! : null;
+      const yrDur = prevYr ? yr.elapsedYears - prevYr.elapsedYears : yr.elapsedYears;
+      const isPartialYr = yrDur < 0.96;
+      const partialMos = Math.max(1, Math.round(yrDur * 12));
+      const partialSuffix = isPartialYr ? ` <span class="tip-sub">(${partialMos} mo partial yr)</span>` : '';
       const cur = a.inputs.currency;
       const real = a.inputs.showRealDollars;
       const contribVal = real ? yr.realContributed : yr.contributed;
@@ -1867,8 +1891,8 @@ export class WealthChartsManager {
       const totalAdded = contribVal + growthVal;
       const header =
         a.inputs.mode === 'age'
-          ? `${formatAge(yr.age)} · ${yr.calendarYear} <span class="tip-sub">Yr ${yr.year}</span>`
-          : `${yr.calendarYear} · Year ${yr.year}`;
+          ? `${formatAge(yr.age)} · ${yr.calendarYear} <span class="tip-sub">Yr ${yr.year}</span>${partialSuffix}`
+          : `${yr.calendarYear} · Year ${yr.year}${partialSuffix}`;
       this.showTooltip(
         clientX,
         clientY,
@@ -1878,7 +1902,7 @@ export class WealthChartsManager {
           <div class="tip-row plan"><span><i class="swatch contrib"></i>Your contributions:</span> <strong>${wlthFormatMoney(contribVal, cur)}</strong></div>
           <div class="tip-divider"></div>
           <div class="tip-row total"><span>Total wealth ${totalAdded < 0 ? 'change' : 'added'}:</span> <strong>${wlthFormatSignedMoney(totalAdded, cur)}</strong></div>
-          <div class="tip-row muted"><span>Year-end balance${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatMoney(balVal, cur)}</strong></div>
+          <div class="tip-row muted"><span>${isPartialYr ? 'Period-end' : 'Year-end'} balance${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatMoney(balVal, cur)}</strong></div>
         `
       );
     };

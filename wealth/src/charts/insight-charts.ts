@@ -489,7 +489,7 @@ export const wlthTippingChart: WlthInsightChart = {
     const real = a.inputs.showRealDollars;
     const gOf = (y: (typeof years)[number]) => (real ? y.realGrowth : y.growth);
     const cOf = (y: (typeof years)[number]) => (real ? y.realContributed : y.contributed);
-    const maxYears = Math.max(a.plan.horizonYears, 0.08);
+    const maxYears = Math.max(a.plan.horizonYears, 1 / 365);
     const rawPos = Math.max(0, ...years.map((y) => Math.max(gOf(y), cOf(y), 0)));
     const minNeg = Math.min(0, ...years.map((y) => Math.min(gOf(y), 0)));
     const { hasNeg, ticks: axisTicks, maxY, minY, totalSpan } = wlthComputeSignedAxisScale(rawPos, minNeg);
@@ -524,17 +524,20 @@ export const wlthTippingChart: WlthInsightChart = {
     }
     drawHorizonAxis(ctx, dims, colors, a, maxYears);
 
-    const growthPts: Array<[number, number]> = years.map((y) => [getX(y.elapsedYears), getY(gOf(y))]);
-    const contribPts: Array<[number, number]> = years.map((y) => [getX(y.elapsedYears), getY(cOf(y))]);
+    const hasTinyStub =
+      years.length >= 2 && years[years.length - 1]!.elapsedYears - years[years.length - 2]!.elapsedYears < 0.5;
+    const solidYears = hasTinyStub ? years.slice(0, -1) : years;
+    const growthPts: Array<[number, number]> = solidYears.map((y) => [getX(y.elapsedYears), getY(gOf(y))]);
+    const contribPts: Array<[number, number]> = solidYears.map((y) => [getX(y.elapsedYears), getY(cOf(y))]);
 
-    // Shaded surplus where annual growth exceeds annual contributions
+    // Shaded surplus where annual growth exceeds annual contributions (full-year pace)
     ctx.save();
     ctx.beginPath();
     let started = false;
-    const startIdx = years.findIndex((y) => gOf(y) >= cOf(y) && gOf(y) > 0);
+    const startIdx = solidYears.findIndex((y) => gOf(y) >= cOf(y) && gOf(y) > 0);
     if (startIdx >= 0) {
-      for (let i = startIdx; i < years.length; i++) {
-        const y = years[i]!;
+      for (let i = startIdx; i < solidYears.length; i++) {
+        const y = solidYears[i]!;
         const x = getX(y.elapsedYears);
         const yg = getY(Math.max(gOf(y), cOf(y)));
         if (!started) {
@@ -544,8 +547,8 @@ export const wlthTippingChart: WlthInsightChart = {
           ctx.lineTo(x, yg);
         }
       }
-      for (let i = years.length - 1; i >= startIdx; i--) {
-        const y = years[i]!;
+      for (let i = solidYears.length - 1; i >= startIdx; i--) {
+        const y = solidYears[i]!;
         ctx.lineTo(getX(y.elapsedYears), getY(cOf(y)));
       }
       ctx.closePath();
@@ -557,9 +560,37 @@ export const wlthTippingChart: WlthInsightChart = {
     }
     ctx.restore();
 
-    // Curves
+    // Curves (dashed trailing segment for <0.5yr partial stub so full-year pace never appears to crash)
+    const growthLineColor = hasNeg && gOf(wlthLastOf(solidYears)) < 0 ? colors.lossColor : colors.growthColor;
     strokePolyline(ctx, contribPts, colors.contribColor, 2.2);
-    strokePolyline(ctx, growthPts, hasNeg && gOf(wlthLastOf(years)) < 0 ? colors.lossColor : colors.growthColor, 2.8);
+    strokePolyline(ctx, growthPts, growthLineColor, 2.8);
+    if (hasTinyStub) {
+      const prevY = years[years.length - 2]!;
+      const stubY = years[years.length - 1]!;
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      strokePolyline(
+        ctx,
+        [
+          [getX(prevY.elapsedYears), getY(cOf(prevY))],
+          [getX(stubY.elapsedYears), getY(cOf(stubY))]
+        ],
+        colors.contribColor,
+        1.8,
+        [4, 4]
+      );
+      strokePolyline(
+        ctx,
+        [
+          [getX(prevY.elapsedYears), getY(gOf(prevY))],
+          [getX(stubY.elapsedYears), getY(gOf(stubY))]
+        ],
+        gOf(stubY) < 0 ? colors.lossColor : colors.growthColor,
+        2.0,
+        [4, 4]
+      );
+      ctx.restore();
+    }
 
     // Crossover jewel & pill
     const cross = d.tipping.crossoverYear;
@@ -598,7 +629,7 @@ export const wlthTippingChart: WlthInsightChart = {
     const r = wlthRelX(x, dims);
     if (r === null) return null;
     const ratio = r / dims.plotWidth;
-    const targetElapsed = ratio * Math.max(a.plan.horizonYears, 0.08);
+    const targetElapsed = ratio * Math.max(a.plan.horizonYears, 1 / 365);
     let best = 0;
     let bestDist = Infinity;
     for (let i = 0; i < years.length; i++) {
@@ -614,19 +645,25 @@ export const wlthTippingChart: WlthInsightChart = {
   tooltip(i, a, d) {
     const yr = d.tipping.years[i];
     if (!yr) return '';
+    const prevYr = i > 0 ? d.tipping.years[i - 1]! : null;
+    const yrDur = prevYr ? yr.elapsedYears - prevYr.elapsedYears : yr.elapsedYears;
+    const isPartialYr = yrDur < 0.96;
+    const partialMos = Math.max(1, Math.round(yrDur * 12));
+    const partialSuffix = isPartialYr ? ` <span class="tip-sub">(${partialMos} mo partial yr)</span>` : '';
+    const periodNoun = isPartialYr ? `(${partialMos} mo)` : 'that year';
     const real = a.inputs.showRealDollars;
     const gVal = real ? yr.realGrowth : yr.growth;
     const cVal = real ? yr.realContributed : yr.contributed;
     const bVal = real ? yr.realEndBalance : yr.endBalance;
     const header =
       a.inputs.mode === 'age'
-        ? `${formatAge(yr.age)} · ${yr.calendarYear} <span class="tip-sub">Yr ${yr.year}</span>`
-        : `${yr.calendarYear} · Year ${yr.year}`;
+        ? `${formatAge(yr.age)} · ${yr.calendarYear} <span class="tip-sub">Yr ${yr.year}</span>${partialSuffix}`
+        : `${yr.calendarYear} · Year ${yr.year}${partialSuffix}`;
     const ratio = cVal > 0 ? gVal / cVal : 0;
     return `
       <div class="tip-header">${header}</div>
-      <div class="tip-row ${gVal >= 0 ? 'good' : 'interest'}"><span>Market ${gVal < 0 ? 'loss' : 'growth'} that year${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatSignedMoney(gVal, a.inputs.currency)}</strong></div>
-      <div class="tip-row plan"><span>Your deposits that year:</span> <strong>${fmtM(a, cVal)}</strong></div>
+      <div class="tip-row ${gVal >= 0 ? 'good' : 'interest'}"><span>Market ${gVal < 0 ? 'loss' : 'growth'} ${periodNoun}${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatSignedMoney(gVal, a.inputs.currency)}</strong></div>
+      <div class="tip-row plan"><span>Your deposits ${periodNoun}:</span> <strong>${fmtM(a, cVal)}</strong></div>
       ${
         cVal > 0
           ? `<div class="tip-divider"></div><div class="tip-row ${ratio >= 1 ? 'good' : 'muted'}"><span>Growth ÷ Deposits:</span> <strong>${ratio.toFixed(
@@ -634,7 +671,7 @@ export const wlthTippingChart: WlthInsightChart = {
             )}×</strong></div>`
           : ''
       }
-      <div class="tip-row muted"><span>Year-end balance${real ? " (today's $)" : ''}:</span> <strong>${fmtM(a, bVal)}</strong></div>
+      <div class="tip-row muted"><span>${isPartialYr ? 'Period-end' : 'Year-end'} balance${real ? " (today's $)" : ''}:</span> <strong>${fmtM(a, bVal)}</strong></div>
     `;
   },
 

@@ -18,6 +18,7 @@ import {
   mtgRound2,
   mtgSanitizeInputs,
   mtgSerializeUrlInputs,
+  resolveEffectiveTermYears,
   simulateScheduleSummary
 } from './core/mortgage.js';
 import {
@@ -119,6 +120,7 @@ const mtgClearUrlQueryIfPresent = () => {
 
 const mtgInitialUrlPatch = mtgLoadFromUrl();
 let mtgHydratedFromUrl = mtgInitialUrlPatch !== null;
+let mtgCountryPresetTitleActive = false;
 
 const cloneState = (s: MortgageInputs): MortgageInputs => ({
   ...s,
@@ -878,12 +880,13 @@ const syncAmortPills = () => {
 };
 
 const syncTermPills = () => {
+  const effectiveTerm = resolveEffectiveTermYears(mtgState.termYears, mtgState.amortizationYears);
   for (const pill of getTermPills()) {
     const tVal = parseInt(pill.dataset.term || '0', 10);
     const exceedsAmort = tVal > 0 && tVal > mtgState.amortizationYears + 1e-6;
     pill.disabled = exceedsAmort;
     pill.setAttribute('aria-disabled', String(exceedsAmort));
-    const active = !exceedsAmort && mtgState.termYears === tVal;
+    const active = !exceedsAmort && effectiveTerm === tVal;
     pill.classList.toggle('active', active);
     pill.setAttribute('aria-pressed', String(active));
   }
@@ -1552,10 +1555,15 @@ const renderRenewalCard = (a: Analysis, hasLoan: boolean) => {
   const money = (x: number, cents = false) => mtgFormatMoney(x, c, cents);
   const freqNoun = MTG_FREQUENCIES[a.inputs.frequency].noun;
 
+  const paidOffAtTerm =
+    res.paidOffBeforeRenewal && a.plan.numPayments === res.termYears * a.plan.periodsPerYear;
+  const remUnit = res.remainingAmortYears === 1 ? 'yr' : 'yrs';
   mtgEl('renewal-title').textContent = `Year-${res.termYears} ${MTG_REGIONS[c].renewalTitleNoun} Stress-Test`;
   mtgEl('renewal-meta').textContent = res.paidOffBeforeRenewal
-    ? `Retired before Year ${res.termYears}`
-    : `${mtgFormatMonthYear(res.renewalDate, c)} · ${res.remainingAmortYears} yrs remaining`;
+    ? paidOffAtTerm
+      ? `Paid off at Year ${res.termYears}`
+      : `Retired before Year ${res.termYears}`
+    : `${mtgFormatMonthYear(res.renewalDate, c)} · ${res.remainingAmortYears} ${remUnit} remaining`;
 
   for (const pill of getRenewalShockPills()) {
     const shockVal = parseFloat(pill.dataset.shock || '0');
@@ -1784,7 +1792,7 @@ const renderScheduleRows = (a: Analysis, milestones: MtgMilestoneData[]) => {
           const milestoneAttr = primaryMilestone ? ` data-milestone="${primaryMilestone.key}"` : '';
           return `<tr class="${rowClass}" id="schedule-row-month-${r.n}" data-period="${r.n}"${milestoneAttr} tabindex="${idx === 0 ? '0' : '-1'}" title="${mtgEscapeHtml(rowTitle)}" aria-label="${mtgEscapeHtml(`${rowTitle}, balance ${money(r.balance, false)}`)}">
             <td class="col-num">${r.n}</td>
-            <td class="col-date">${m} <span class="date-yr-full">${y}</span><span class="date-yr-short" aria-hidden="true">'${y2}</span>${badges ? `<span class="milestone-badge-desktop">${badges}</span>` : ''}${pips ? `<span class="milestone-pip-mobile" aria-hidden="true">${pips}</span>` : ''}</td>
+            <td class="col-date">${m} <span class="date-yr-full">${y}</span><span class="date-yr-short" aria-hidden="true">'${y2}</span>${badges ? `<span class="milestone-badge-desktop">${badges}</span>` : ''}${pips ? `<span class="milestone-pip-mobile">${pips}</span>` : ''}</td>
             <td class="col-payment">${money(r.scheduled + r.extra, false)}</td>
             <td class="col-interest">${money(r.interest, false)}</td>
             <td class="col-principal">${money(r.principal, false)}</td>
@@ -1815,7 +1823,7 @@ const renderScheduleRows = (a: Analysis, milestones: MtgMilestoneData[]) => {
               <span class="year-num">${y.year}</span>
               <span class="year-date muted"><span class="date-yr-full">${y.endDate.getFullYear()}</span><span class="date-yr-short" aria-hidden="true">'${y2}</span></span>
               ${badges ? `<span class="milestone-badge-desktop">${badges}</span>` : ''}
-              ${pips ? `<span class="milestone-pip-mobile" aria-hidden="true">${pips}</span>` : ''}
+              ${pips ? `<span class="milestone-pip-mobile">${pips}</span>` : ''}
             </td>
             <td class="col-interest">${money(y.interest)}</td>
             <td class="col-principal">${money(y.principal)}</td>
@@ -2345,8 +2353,10 @@ const mtgRender = (forceInputs = false) => {
     }
     metaParts.push(
       `Rate: ${inp.annualRate}% (${region.compounding})`,
-      `${region.amortizationLabel}: ${inp.amortizationYears} yrs`,
-      ...(inp.termYears > 0 && inp.termYears <= inp.amortizationYears ? [`${region.termLabel}: ${inp.termYears} yrs`] : []),
+      `${region.amortizationLabel}: ${inp.amortizationYears} ${inp.amortizationYears === 1 ? 'yr' : 'yrs'}`,
+      ...(inp.termYears > 0 && inp.termYears <= inp.amortizationYears
+        ? [`${region.termLabel}: ${inp.termYears} ${inp.termYears === 1 ? 'yr' : 'yrs'}`]
+        : []),
       `Frequency: ${MTG_FREQUENCIES[inp.frequency].label}`,
       `Start: ${inp.startDate}`
     );
@@ -2737,8 +2747,10 @@ const mtgRender = (forceInputs = false) => {
 // ---------- CSV, Copy Summary & Native Share ----------
 
 const legacyCopyText = (text: string): boolean => {
+  const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  let ta: HTMLTextAreaElement | null = null;
   try {
-    const ta = document.createElement('textarea');
+    ta = document.createElement('textarea');
     ta.value = text;
     ta.setAttribute('readonly', '');
     ta.style.position = 'fixed';
@@ -2754,11 +2766,18 @@ const legacyCopyText = (text: string): boolean => {
     } catch {
       /* ignore */
     }
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return ok;
+    return document.execCommand('copy');
   } catch {
     return false;
+  } finally {
+    ta?.remove();
+    if (prevFocus && document.contains(prevFocus)) {
+      try {
+        prevFocus.focus({ preventScroll: true });
+      } catch {
+        /* ignore */
+      }
+    }
   }
 };
 
@@ -2933,12 +2952,16 @@ const bind = () => {
           const nextCountry = el.value as Country;
           const patch: Partial<MortgageInputs> = { country: nextCountry };
           if (hasOwn(MTG_REGIONS, nextCountry)) {
-            patch.termYears = MTG_REGIONS[nextCountry].defaultTermYears;
             if (mtgState.amortizationYears === MTG_REGIONS[mtgState.country].defaultAmortizationYears) {
               patch.amortizationYears = MTG_REGIONS[nextCountry].defaultAmortizationYears;
             }
+            const nextAmort = patch.amortizationYears ?? mtgState.amortizationYears;
+            patch.termYears = resolveEffectiveTermYears(MTG_REGIONS[nextCountry].defaultTermYears, nextAmort);
           }
           mtgUpdate(patch);
+          if (hasOwn(MTG_REGIONS, nextCountry) && mtgCountryPresetTitleActive) {
+            document.title = `True Mortgage Math — ${MTG_REGIONS[nextCountry].name} Mortgage & Prepayment Calculator`;
+          }
           syncForm(true);
           mtgTriggerKineticPulse();
           return;
@@ -2962,7 +2985,10 @@ const bind = () => {
         mtgUpdate({ [key]: Number.isFinite(n) ? n : 0 } as Partial<MortgageInputs>);
       }
       if (key === 'homePrice' || key === 'downPayment') syncDownPct();
-      if (key === 'amortizationYears') syncAmortPills();
+      if (key === 'amortizationYears') {
+        syncAmortPills();
+        syncTermPills();
+      }
     };
     el.addEventListener(el.tagName === 'SELECT' || el.getAttribute('type') === 'date' ? 'change' : 'input', handler);
     el.addEventListener('keydown', (e) => {
@@ -3640,10 +3666,15 @@ const bind = () => {
   });
 
   const goalYearsInput = mtgEl<HTMLInputElement>('in-goal-years');
+  let goalYearsDirty = false;
+  goalYearsInput?.addEventListener('focus', () => {
+    goalYearsDirty = false;
+  });
   goalYearsInput?.addEventListener('input', () => {
+    goalYearsDirty = true;
     const yrs = parseFloat(goalYearsInput.value);
-    if (Number.isFinite(yrs) && yrs >= 0.5 && yrs <= 40) {
-      mtgGoalTargetMonths = Math.max(1, Math.round(yrs * 12));
+    if (Number.isFinite(yrs) && yrs >= 0.1 && yrs <= 40) {
+      mtgGoalTargetMonths = mtgClamp(Math.round(yrs * 12), 1, 480);
       if (mtgLastAnalysis) mtgRenderGoalSeeker(mtgLastAnalysis, true);
     }
   });
@@ -3654,14 +3685,15 @@ const bind = () => {
     }
   });
   goalYearsInput?.addEventListener('blur', () => {
-    if (mtgLastAnalysis) {
+    if (mtgLastAnalysis && goalYearsDirty) {
       const yrs = parseFloat(goalYearsInput.value);
       if (Number.isFinite(yrs)) {
-        mtgGoalTargetMonths = mtgClamp(Math.round(mtgClamp(yrs, 0.5, 40) * 12), 1, 480);
+        mtgGoalTargetMonths = mtgClamp(Math.round(mtgClamp(yrs, 0.1, 40) * 12), 1, 480);
       }
       mtgRenderGoalSeeker(mtgLastAnalysis, mtgLastAnalysis.loanAmount > 0 && mtgLastAnalysis.plan.numPayments > 0);
       mtgSetField(goalYearsInput, String(Math.round((mtgGoalTargetMonths / 12) * 10) / 10), true);
     }
+    goalYearsDirty = false;
     resetMobileViewportOffset();
   });
 
@@ -4016,7 +4048,7 @@ const bind = () => {
       if (!row) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        activateScheduleRow(row, null);
+        activateScheduleRow(row, (e.target as HTMLElement).closest<HTMLElement>('.milestone-chip-link'));
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
         e.preventDefault();
         let next: HTMLTableRowElement | null = null;
@@ -4092,6 +4124,7 @@ window.addEventListener('DOMContentLoaded', () => {
   } else if (mtgInitialUrlPatch?.country && Object.keys(mtgInitialUrlPatch).length === 1) {
     const region = MTG_REGIONS[mtgState.country];
     document.title = `True Mortgage Math — ${region.name} Mortgage & Prepayment Calculator`;
+    mtgCountryPresetTitleActive = true;
   }
   syncForm();
   syncCostsSectionOpen();

@@ -107,6 +107,25 @@ export const taxSanitizeInputs = (raw: Partial<TaxInputs> | null | undefined): T
   };
 };
 
+/**
+ * Safely parses a persisted pinned Plan A JSON blob, rejecting corrupted primitives
+ * (`"null"`, `"123"`, arrays, or empty `{}`) instead of silently hydrating defaults.
+ */
+export const taxParsePinnedJson = (raw: string | null | undefined): TaxInputs | null => {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const obj = parsed as Record<string, unknown>;
+    const hasProvince = typeof obj.province === 'string' && VALID_PROVINCES.has(obj.province.toUpperCase());
+    const hasIncome = typeof obj.income === 'number' && Number.isFinite(obj.income);
+    if (!hasProvince && !hasIncome) return null;
+    return taxSanitizeInputs(obj as Partial<TaxInputs>);
+  } catch {
+    return null;
+  }
+};
+
 /** Evaluates a progressive bracket table and returns gross tax + per-bracket slices. */
 export const evaluateBrackets = (
   taxableIncome: number,
@@ -566,9 +585,11 @@ export const calculateProvinceTax = (
       prevTax = endCore.totalIncomeTaxExclOhp;
       const keptInSlice = Math.max(0, span - taxInSlice);
 
-      // Merge adjacent slices with virtually identical combined rate (e.g. <0.02% diff) or degenerate <$2 slivers (e.g. NU $181,439–$181,440)
+      // Merge adjacent slices with virtually identical combined rate (e.g. <0.02% diff) or internal degenerate <$2 slivers (e.g. NU $181,439–$181,440).
+      // Preserve the final active slice even when span < $2 so breakpoint + $1 stays faithful to the user's top marginal bracket.
       const prevSlice = combinedSlices[combinedSlices.length - 1];
-      if (prevSlice && (Math.abs(prevSlice.combinedRate - sliceMarg.ordinary) < 0.0002 || span < 2)) {
+      const isInternalSliver = i < activePts.length - 2 && span < 2;
+      if (prevSlice && (Math.abs(prevSlice.combinedRate - sliceMarg.ordinary) < 0.0002 || isInternalSliver)) {
         prevSlice.max = hi;
         prevSlice.incomeInSlice += span;
         prevSlice.taxInSlice += taxInSlice;
@@ -867,7 +888,7 @@ export const analyzeTax = (rawInputs: Partial<TaxInputs>): TaxAnalysis => {
       ? selected
       : calculateProvinceTax(code, inputs.year, inputs.income, {
           rrspContribution: inputs.rrspContribution,
-          includeOhp: code === 'ON' && inputs.includeOhp,
+          includeOhp: code === 'ON' && effectiveOhp,
           includeEmploymentAmount: inputs.includeEmploymentAmount
         })
   );
@@ -910,7 +931,7 @@ export const taxSerializeUrlInputs = (inputs: TaxInputs): string => {
   params.set('year', String(inputs.year));
   params.set('income', String(Math.round(inputs.income)));
   if (inputs.rrspContribution > 0) params.set('rrsp', String(Math.round(inputs.rrspContribution)));
-  if (inputs.includeOhp) params.set('ohp', '1');
+  if (inputs.province === 'ON' && inputs.includeOhp) params.set('ohp', '1');
   if (inputs.includeEmploymentAmount) params.set('emp', '1');
   if (inputs.payMode !== 'annual') params.set('pay', inputs.payMode);
   return `?${params.toString()}`;

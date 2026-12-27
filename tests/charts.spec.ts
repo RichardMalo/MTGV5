@@ -729,4 +729,62 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
     expect(MTG_INSIGHT_CHARTS.strategies.caption(uk, insights)).toContain('Best value per pound:');
     expect(MTG_INSIGHT_CHARTS.extra.caption(uk, insights)).toContain('£');
   });
+
+  it('suppresses floating mid-air Tipping Point dot on Year-1 lump-sum crossover and qualifies annualized lump-sum caption (P1-7)', () => {
+    const annualLump = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      frequency: 'monthly',
+      annualLumpSum: 20_000,
+      lumpSumTiming: 'end',
+      startDate: '2026-06-01'
+    });
+    const lumpInsights = mtgComputeInsights(annualLump);
+    expect(lumpInsights.planTip.crossYear).toBe(1);
+    expect(lumpInsights.planTip.crossYears!).toBeGreaterThan(0);
+    expect(lumpInsights.planTip.visualCrossYears).toBe(0);
+
+    const lumpCaption = MTG_INSIGHT_CHARTS.tipping.caption(annualLump, lumpInsights);
+    expect(lumpCaption).toContain('more of your annualized payments (including lump sums) go');
+    expect(lumpCaption).not.toContain('more of every payment goes');
+
+    // Pure recurring extraMonthly (without lump sums) preserves per-payment wording
+    const recurringOnly = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      frequency: 'monthly',
+      extraMonthly: 500,
+      startDate: '2026-06-01'
+    });
+    const recCaption = MTG_INSIGHT_CHARTS.tipping.caption(recurringOnly, mtgComputeInsights(recurringOnly));
+    expect(recCaption).toContain('more of every payment goes');
+  });
+
+  it('evaluates Extra Impact tooltip prepayment-cap warning per hovered sweep point payoff (P2-3)', () => {
+    const fastPayoff = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 500_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      startDate: '2026-01-01',
+      extraMonthly: 5_000,
+      oneTimeLumpSum: 120_000,
+      oneTimeLumpSumDate: '2035-06-01'
+    });
+    const insights = mtgComputeInsights(fastPayoff);
+    const tipAtZero = MTG_INSIGHT_CHARTS.extra.tooltip(0, fastPayoff, insights);
+    expect(tipAtZero).toContain('May exceed');
+
+    const curIdx = insights.sweep!.points.findIndex((pt) => Math.abs(pt.extraMonthly - 5_000) < 1);
+    expect(curIdx).toBeGreaterThan(0);
+    const tipAtCur = MTG_INSIGHT_CHARTS.extra.tooltip(curIdx, fastPayoff, insights);
+    expect(tipAtCur).not.toContain('May exceed');
+  });
 });

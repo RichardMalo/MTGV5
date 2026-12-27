@@ -185,6 +185,7 @@
     <link rel="stylesheet" href="./src/styles/main.css" />
   </head>
   <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="app-header">
       <div class="app-header-top">
       <div class="brand-switcher" id="brand-switcher">
@@ -399,7 +400,7 @@
       </p>
     </header>
 
-    <main class="layout">
+    <main id="main-content" class="layout" tabindex="-1">
       <!-- ================= INPUTS ================= -->
       <form class="inputs" id="mortgage-form" autocomplete="off" novalidate>
         <div class="card input-bubble input-core">
@@ -452,7 +453,7 @@
                 <span class="prefix" data-currency>$</span>
                 <input id="in-down" data-key="downPayment" data-format="currency" type="text" inputmode="decimal" />
               </div>
-              <div class="input-wrap pct">
+              <div class="input-wrap pct has-suffix">
                 <input id="in-down-pct" type="number" inputmode="decimal" min="0" max="100" step="0.5" aria-label="Down payment percent" />
                 <span class="suffix">%</span>
               </div>
@@ -490,7 +491,7 @@
                 <button type="button" class="stepper-btn" id="btn-rate-plus" title="Rate +0.25%" aria-label="Increase rate 0.25%">+</button>
               </div>
             </div>
-            <div class="input-wrap">
+            <div class="input-wrap has-suffix">
               <input id="in-rate" data-key="annualRate" type="number" inputmode="decimal" min="0" max="30" step="0.05" />
               <span class="suffix">%</span>
             </div>
@@ -502,7 +503,7 @@
             <div class="field-header">
               <label for="in-amort"><span data-show="purchase" data-label="amort">Amortization</span><span data-show="existing">Years left</span></label>
             </div>
-            <div class="input-wrap">
+            <div class="input-wrap has-suffix">
               <input id="in-amort" data-key="amortizationYears" type="number" inputmode="decimal" min="0.5" max="40" step="any" />
               <span class="suffix">years</span>
             </div>
@@ -723,7 +724,7 @@
             </div>
             <div class="field grow" data-show-country="US" data-show="purchase" hidden>
               <label for="in-pmi">PMI rate / year</label>
-              <div class="input-wrap">
+              <div class="input-wrap has-suffix">
                 <input id="in-pmi" data-key="pmiRate" type="number" inputmode="decimal" min="0" max="5" step="0.05" />
                 <span class="suffix">%</span>
               </div>
@@ -736,7 +737,7 @@
             </div>
             <div class="field grow" data-show-country="AU" data-show="purchase" hidden>
               <label for="in-lmi">LMI rate (one-time)</label>
-              <div class="input-wrap" title="Lenders Mortgage Insurance — one-time premium added to your loan when deposit is under 20% (>80% LVR). Set to 0% if waived.">
+              <div class="input-wrap has-suffix" title="Lenders Mortgage Insurance — one-time premium added to your loan when deposit is under 20% (>80% LVR). Set to 0% if waived.">
                 <input id="in-lmi" data-key="lmiRate" type="number" inputmode="decimal" min="0" max="10" step="0.1" />
                 <span class="suffix">%</span>
               </div>
@@ -954,8 +955,8 @@
             <div class="goal-inputs">
               <div class="field goal-field-sm">
                 <label for="in-goal-years">In years</label>
-                <div class="input-wrap goal-input-wrap">
-                  <input id="in-goal-years" type="number" inputmode="decimal" min="0.5" max="40" step="any" value="15" />
+                <div class="input-wrap goal-input-wrap has-suffix">
+                  <input id="in-goal-years" type="number" inputmode="decimal" min="0.1" max="40" step="any" value="15" />
                   <span class="suffix">yrs</span>
                 </div>
               </div>
@@ -977,7 +978,7 @@
                     <option value="10">Nov</option>
                     <option value="11">Dec</option>
                   </select>
-                  <input id="in-goal-year" type="number" inputmode="numeric" min="1990" max="2100" step="1" aria-label="Target payoff year" />
+                  <input id="in-goal-year" type="number" inputmode="numeric" min="1990" max="2150" step="1" aria-label="Target payoff year" />
                 </div>
               </div>
             </div>
@@ -1017,7 +1018,7 @@
                 <button type="button" class="micro-pill active" data-shock="1">+1%</button>
                 <button type="button" class="micro-pill" data-shock="2">+2%</button>
               </div>
-              <div class="input-wrap renewal-rate-wrap">
+              <div class="input-wrap renewal-rate-wrap has-suffix">
                 <input id="in-renewal-rate" type="number" inputmode="decimal" min="0" max="30" step="0.1" aria-label="Custom renewal interest rate" />
                 <span class="suffix">%</span>
               </div>

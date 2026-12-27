@@ -1231,7 +1231,8 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     const ren = computeRenewalStressTest(tinyRem, 5)!;
     expect(ren.remainingAmortYears).toBe(0.08);
 
-    // Year-1 mid-year crossover keeps visualCrossYears > 0 (aligned with crossYears), whereas Payment #1 crossover uses 0
+    // Year-1 annual-average crossover already starts crossed on series[0], so visualCrossYears is 0 (no floating mid-air dot)
+    // while exact crossYears remains aligned to the mid-year crossover payment row.
     const midYr1 = analyzeMortgage({
       country: 'CA',
       mode: 'existing',
@@ -1245,8 +1246,8 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     const midYr1Tip = tippingPoint(midYr1.plan, midYr1.inputs.startDate);
     expect(midYr1Tip.crossYear).toBe(1);
     expect(midYr1Tip.crossRowIndex).toBeGreaterThan(1);
-    expect(midYr1Tip.visualCrossYears).toBeCloseTo(midYr1Tip.crossYears!, 6);
-    expect(midYr1Tip.visualCrossYears!).toBeGreaterThan(0);
+    expect(midYr1Tip.crossYears!).toBeGreaterThan(0);
+    expect(midYr1Tip.visualCrossYears).toBe(0);
 
     // Fractional amortization rounding to <= termYears * 12 (5.04y -> 60 months with 5y term) suppresses renewal stress test
     const roundsToTerm = analyzeMortgage({
@@ -1316,5 +1317,72 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     const impossibleGoal = solveExtraForTarget(billionLoan, 1);
     expect(impossibleGoal).not.toBeNull();
     expect(impossibleGoal!.targetReachable).toBe(false);
+  });
+
+  it('reconciles accelerated bi-weekly and accelerated weekly renewal cushion identically with monthlyDelta at 0% shock (P0-10)', () => {
+    for (const frequency of ['accelerated-bi-weekly', 'accelerated-weekly'] as const) {
+      const accel = analyzeMortgage({
+        country: 'CA',
+        homePrice: 770_000,
+        downPayment: 154_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        termYears: 5,
+        frequency,
+        startDate: '2026-01-01'
+      });
+
+      // At 0% rate shock (renewalRate === 5%), monthlyDelta is negative and monthlyCushion matches Math.abs(monthlyDelta) exactly
+      const zeroShock = computeRenewalStressTest(accel, 5)!;
+      expect(zeroShock.monthlyDelta).toBeLessThan(0);
+      expect(zeroShock.monthlyCushion).toBeCloseTo(Math.abs(zeroShock.monthlyDelta), 2);
+
+      // At +1% shock, cushion scales on the same accelerated cadence (13/12 vs monthly)
+      const upShock = computeRenewalStressTest(accel, 6)!;
+      expect(upShock.monthlyCushion).toBeGreaterThan(zeroShock.monthlyCushion);
+    }
+
+    // Preview cushion on regular bi-weekly uses the active cadence consistently
+    const regBiweekly = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      termYears: 5,
+      frequency: 'bi-weekly',
+      startDate: '2026-01-01'
+    });
+    const preview = computeRenewalStressTest(regBiweekly, 6, 250)!;
+    const withExtra = analyzeMortgage({ ...regBiweekly.inputs, extraMonthly: 250 });
+    const withExtraStress = computeRenewalStressTest(withExtra, 6)!;
+    expect(preview.previewMonthlyCushion).toBeCloseTo(preview.renewalMonthly - withExtraStress.renewalMonthly, 2);
+  });
+
+  it('evaluates scheduled lump sums against each sweep point payoff for accurate cap detection (P2-3)', () => {
+    // CA $500k loan (20% cap = $100k/yr) + $120k Year-10 lump sum + $5,000/mo extra (pays off ~Year 7, before Year 10)
+    const fastPayoff = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 500_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      startDate: '2026-01-01',
+      extraMonthly: 5_000,
+      oneTimeLumpSum: 120_000,
+      oneTimeLumpSumDate: '2035-06-01'
+    });
+    expect(fastPayoff.plan.numPayments).toBeLessThan(100); // Paid off before Year 10
+
+    const sweep = extraPaymentSweep(fastPayoff, 20)!;
+    // Current $5,000/mo point pays off before Year 10 ($60k/yr <= $100k/yr cap -> not over cap)
+    expect(sweep.current.overCap).toBe(false);
+    // $0/mo sweep point lasts past Year 10, so the $120k lump sum applies and exceeds the $100k cap!
+    expect(sweep.points[0]!.numPayments).toBeGreaterThan(120);
+    expect(sweep.points[0]!.overCap).toBe(true);
+
+    // Tooltip at $0/mo warns about exceeding the prepayment limit while $5,000/mo does not
+    const insights = mtgComputeInsights(fastPayoff);
+    expect(insights.sweep?.points[0]?.overCap).toBe(true);
   });
 });

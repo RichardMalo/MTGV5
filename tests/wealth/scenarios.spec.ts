@@ -389,4 +389,74 @@ describe('TrueWealth Scenarios, Milestones & Analytical Solvers', () => {
     expect(crossover!.mainMetric).not.toContain('/yr');
     expect(crossover!.explainNumbers).toContain('over those 7 months');
   });
+
+  it('caps delayed Date-mode Cost of Waiting to the 90-year effective end date instead of reporting $0 lost wealth (P0-6)', () => {
+    const cappedDate = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2136-01-01', // 110 years raw -> capped to 90 years (2116-01-01)
+      startingSum: 10_000,
+      contributionAmount: 250,
+      annualReturn: 8
+    });
+    expect(cappedDate.plan.horizonYears).toBe(90);
+
+    const pts = wlthCostOfWaiting(cappedDate);
+    expect(pts.length).toBeGreaterThanOrEqual(4);
+    expect(pts[0]!.lostWealth).toBe(0);
+    for (let i = 1; i < pts.length; i++) {
+      expect(pts[i]!.lostWealth).toBeGreaterThan(pts[i - 1]!.lostWealth);
+      expect(pts[i]!.endingBalance).toBeLessThan(pts[i - 1]!.endingBalance);
+    }
+  });
+
+  it('uses Year-1 active contribution as Reverse Goal-Seeker baseline under Age Step-Ups and labels negative-return horizons as net loss (P2-11, P2-13)', () => {
+    // P2-11: startAge = 30 with pre-plan Age Step-Up { age: 25, amount: 1000 } overrides base $250/mo -> Year 1 is $1,000/mo
+    const stepped = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 30,
+      endAge: 50,
+      startingSum: 0,
+      contributionAmount: 250,
+      frequency: 'monthly',
+      annualReturn: 8,
+      ageStepEnabled: true,
+      ageStepMilestones: [{ age: 25, amount: 1_000 }]
+    });
+    const goal = solveContributionForGoal(stepped, 1_000_000);
+    expect(goal.feasible).toBe(true);
+    expect(goal.overridesAgeSteps).toBe(true);
+    expect(goal.deltaContribution).toBe(goal.requiredContribution - 1_000);
+
+    // P2-13: Negative net returns label milestone copy as net loss instead of "0% market gains" / "created purely by market growth"
+    const bear = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 30,
+      endAge: 40,
+      startingSum: 50_000,
+      contributionAmount: 1_000,
+      annualReturn: -5,
+      feeRate: 0,
+      inflationRate: 0
+    });
+    const bearMs = wlthBuildMilestones(bear);
+    const horizon = bearMs.find((m) => m.key === 'horizon')!;
+    expect(horizon.description).toContain('net loss');
+    expect(horizon.description).not.toContain('market gains');
+    expect(horizon.explainNumbers).toContain('net market loss');
+    expect(horizon.explainNumbers).not.toContain('created purely by market growth');
+  });
+
+  it('preserves fractional endAge (e.g., Age 18.5) in Horizon milestone title and shortLabel (P3-14)', () => {
+    const frac = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'age',
+      startAge: 18,
+      endAge: 18.5
+    });
+    const horizon = wlthBuildMilestones(frac).find((m) => m.key === 'horizon')!;
+    expect(horizon.title).toBe('Age 18.5');
+    expect(horizon.shortLabel).toBe('Age 18.5');
+  });
 });

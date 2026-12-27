@@ -182,7 +182,7 @@ export const recurringContributionAt = (
     for (const m of sorted) {
       if (m.age <= currentAge + 1e-6) {
         activeBase = m.amount;
-        yearsSinceBase = Math.max(0, currentAge - m.age);
+        yearsSinceBase = Math.min(elapsedStart, Math.max(0, currentAge - m.age));
       }
     }
   }
@@ -472,10 +472,10 @@ export const runSimulation = (
     const regularContrib = isStub ? 0 : recurringContributionAt(inp, yearIdx, baseAge);
 
     let lumpContrib = 0;
-    if (inp.annualLumpSum > 0 && !isStub) {
+    if (inp.annualLumpSum > 0) {
       if (inp.lumpSumTiming === 'start' && periodInYear === 1) {
         lumpContrib += inp.annualLumpSum;
-      } else if (inp.lumpSumTiming === 'end' && periodInYear === p) {
+      } else if (inp.lumpSumTiming === 'end' && !isStub && periodInYear === p) {
         lumpContrib += inp.annualLumpSum;
       }
     }
@@ -672,9 +672,10 @@ export const analyzeWealth = (rawInputs: Partial<WealthInputs>): WealthAnalysis 
     : null;
   const stepUpAdvantage = flatBaseline ? plan.endingBalance - flatBaseline.endingBalance : 0;
   const realStepUpAdvantage = flatBaseline ? plan.realEndingBalance - flatBaseline.realEndingBalance : 0;
-  const lastYearIdx = Math.max(1, plan.years.length || Math.ceil(plan.horizonYears));
+  const fullPeriods = Math.floor(plan.horizonYears * plan.periodsPerYear + 1e-9);
+  const lastActiveYearIdx = fullPeriods > 0 ? Math.floor((fullPeriods - 1) / plan.periodsPerYear) + 1 : 1;
   const finalRecurringAmount = hasPlan
-    ? recurringContributionAt(inputs, lastYearIdx, resolveHorizon(inputs).baseAge)
+    ? recurringContributionAt(inputs, lastActiveYearIdx, baseAgeResolved)
     : inputs.contributionAmount;
 
   const notes: WlthNote[] = [];

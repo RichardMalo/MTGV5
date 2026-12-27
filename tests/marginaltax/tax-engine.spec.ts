@@ -11,6 +11,7 @@ import {
   computeIncrementalIncomeTypeTax,
   computeOntarioHealthPremium,
   computeOverviewMaxIncome,
+  taxParsePinnedJson,
   taxParseUrlInputs,
   taxSanitizeInputs,
   taxSerializeUrlInputs
@@ -18,14 +19,16 @@ import {
 import {
   taxBuildComparisonCsv,
   taxBuildCsvFilename,
+  taxBuildExecutiveSummary,
+  taxCsvCell,
   taxFormatCompactMoney,
   taxFormatLiveCurrencyInput,
   taxFormatMoney,
   taxFormatPercent,
   taxParseCurrencyInput
 } from '../../MarginalTax/src/core/format.js';
-import { computeNext1kTaxImpact, computeNextDollarCents } from '../../MarginalTax/src/main.js';
-import { TaxChartsManager, buildRateCurveApplyAction } from '../../MarginalTax/src/charts/tax-charts.js';
+import { computeHeroScopeCue, computeNext1kTaxImpact, computeNextDollarCents } from '../../MarginalTax/src/main.js';
+import { TaxChartsManager, buildRateCurveApplyAction, buildTaxBracketsCaption } from '../../MarginalTax/src/charts/tax-charts.js';
 import type { ProvinceCode } from '../../MarginalTax/src/core/types.js';
 
 describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () => {
@@ -291,7 +294,7 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
     }
     expect(nu.combinedSlices.reduce((s, sl) => s + sl.taxInSlice, 0)).toBeCloseTo(nu.totalTax, 2);
 
-    // 5. &ohp=1 is preserved consistently in serialized URLs even when viewing another province
+    // 5. &ohp=1 is Ontario-scoped: omitted in serialized URLs for non-Ontario provinces, included for Ontario (P0-8)
     const bcUrl = taxSerializeUrlInputs({
       province: 'BC',
       year: 2026,
@@ -301,7 +304,17 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
       includeEmploymentAmount: false,
       payMode: 'annual'
     });
-    expect(bcUrl).toContain('ohp=1');
+    expect(bcUrl).not.toContain('ohp=');
+    const onUrl = taxSerializeUrlInputs({
+      province: 'ON',
+      year: 2026,
+      income: 75_000,
+      rrspContribution: 0,
+      includeOhp: true,
+      includeEmploymentAmount: false,
+      payMode: 'annual'
+    });
+    expect(onUrl).toContain('ohp=1');
 
     // 6. fr-CA decimal comma parses without breaking English Backspace
     expect(taxParseCurrencyInput('75 000,50 $')).toBe(75_000.5);
@@ -317,11 +330,14 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
     expect(excessAnalysis.selected.taxableIncome).toBe(0);
     expect(excessAnalysis.notes.some((n) => n.text.includes('capped at your $8,000 earned income'))).toBe(true);
 
-    // 2. Ontario row in allProvinces stays consistent with includeOhp: true when viewing another province, while non-ON rows stay $0 OHP
+    // 2. Ontario-scoped OHP: viewing BC omits OHP across selected, allProvinces ON row, and CSV even if includeOhp is stale true (P0-8)
     const bcWithOhp = analyzeTax({ province: 'BC', year: 2026, income: 75_000, includeOhp: true, rrspContribution: 5_000 });
     const onRowInBc = bcWithOhp.allProvinces.find((p) => p.province === 'ON')!;
-    expect(onRowInBc.ontarioHealthPremium).toBe(600);
+    expect(onRowInBc.ontarioHealthPremium).toBe(0);
     expect(bcWithOhp.selected.ontarioHealthPremium).toBe(0);
+    const onWithOhp = analyzeTax({ province: 'ON', year: 2026, income: 75_000, includeOhp: true, rrspContribution: 5_000 });
+    expect(onWithOhp.selected.ontarioHealthPremium).toBe(600);
+    expect(onWithOhp.allProvinces.find((p) => p.province === 'ON')!.ontarioHealthPremium).toBe(600);
     const csv = taxBuildComparisonCsv(bcWithOhp);
     expect(csv.split('\n')[0]).not.toContain('Incl. ON Health Premium');
     expect(csv.split('\n')[1]).toContain('Gross Income,RRSP Deduction,Taxable Income');
@@ -404,20 +420,57 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
     ]);
   });
 
-  it('keeps Ontario Health Premium consistent across allProvinces and serialized URLs when another province is active', () => {
-    const onPinned = analyzeTax({ province: 'ON', year: 2026, income: 75_000, includeOhp: true });
+  it('scopes Ontario Health Premium strictly to Ontario across allProvinces, CSV, and serialized URLs (P0-8)', () => {
+    const onWithoutOhp = analyzeTax({ province: 'ON', year: 2026, income: 75_000, includeOhp: false });
+    const onWithOhp = analyzeTax({ province: 'ON', year: 2026, income: 75_000, includeOhp: true });
     const abActive = analyzeTax({ province: 'AB', year: 2026, income: 75_000, includeOhp: true });
 
     const onRowWhileAbActive = abActive.allProvinces.find((p) => p.province === 'ON')!;
-    expect(onRowWhileAbActive.ontarioHealthPremium).toBe(750);
-    expect(onRowWhileAbActive.totalTax).toBeCloseTo(onPinned.selected.totalTax, 6);
-    expect(onRowWhileAbActive.afterTaxIncome).toBeCloseTo(onPinned.selected.afterTaxIncome, 6);
+    expect(onRowWhileAbActive.ontarioHealthPremium).toBe(0);
+    expect(onRowWhileAbActive.totalTax).toBeCloseTo(onWithoutOhp.selected.totalTax, 6);
+    expect(onRowWhileAbActive.afterTaxIncome).toBeCloseTo(onWithoutOhp.selected.afterTaxIncome, 6);
     expect(abActive.selected.ontarioHealthPremium).toBe(0);
 
     const abShareUrl = taxSerializeUrlInputs(abActive.inputs);
     expect(abShareUrl).toContain('prov=AB');
-    expect(abShareUrl).toContain('ohp=1');
-    expect(taxParseUrlInputs(abShareUrl)?.includeOhp).toBe(true);
+    expect(abShareUrl).not.toContain('ohp=');
+    expect(taxParseUrlInputs(abShareUrl)?.includeOhp).toBeUndefined();
+
+    // Viewing Ontario with OHP enabled keeps OHP across selected, allProvinces, CSV, and URL
+    expect(onWithOhp.selected.ontarioHealthPremium).toBe(750);
+    expect(onWithOhp.allProvinces.find((p) => p.province === 'ON')!.ontarioHealthPremium).toBe(750);
+    expect(taxBuildComparisonCsv(onWithOhp).split('\n')[0]).toContain('Incl. ON Health Premium');
+    const onShareUrl = taxSerializeUrlInputs(onWithOhp.inputs);
+    expect(onShareUrl).toContain('prov=ON');
+    expect(onShareUrl).toContain('ohp=1');
+    expect(taxParseUrlInputs(onShareUrl)?.includeOhp).toBe(true);
+  });
+
+  it('preserves <$2 active top-bracket slices in combinedSlices while still merging internal Nunavut slivers (P0-7)', () => {
+    // ON 2026 @ $258,483 = federal top bracket ($258,482) + $1
+    const onTop = calculateProvinceTax('ON', 2026, 258_483);
+    const lastTopSlice = onTop.combinedSlices[onTop.combinedSlices.length - 1]!;
+    expect(lastTopSlice.min).toBe(258_482);
+    expect(lastTopSlice.max).toBe(258_483);
+    expect(lastTopSlice.incomeInSlice).toBe(1);
+    expect(lastTopSlice.combinedRate * 100).toBeCloseTo(53.53, 2);
+    expect(lastTopSlice.combinedRate).toBeCloseTo(onTop.marginal.ordinary, 4);
+    expect(lastTopSlice.isCurrent).toBe(true);
+    expect(onTop.combinedSlices.reduce((s, sl) => s + sl.taxInSlice, 0)).toBeCloseTo(onTop.totalTax, 2);
+
+    // ON 2026 @ $58,524 = federal 20.5% bracket ($58,523) + $1
+    const onMid = calculateProvinceTax('ON', 2026, 58_524);
+    const lastMidSlice = onMid.combinedSlices[onMid.combinedSlices.length - 1]!;
+    expect(lastMidSlice.min).toBe(58_523);
+    expect(lastMidSlice.max).toBe(58_524);
+    expect(lastMidSlice.combinedRate * 100).toBeCloseTo(29.65, 2);
+    expect(lastMidSlice.isCurrent).toBe(true);
+
+    // Internal NU $1 sliver ($181,439–$181,440) remains merged when income is above it
+    const nu = calculateProvinceTax('NU', 2026, 275_000);
+    for (const sl of nu.combinedSlices) {
+      expect(sl.incomeInSlice).toBeGreaterThanOrEqual(2);
+    }
   });
 
   it('skips degenerate <$2 Nunavut bracket slivers in nextBracketThreshold (2026 & 2027) while keeping valid ON surtax boundaries', () => {
@@ -435,5 +488,74 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
     const on94901 = calculateProvinceTax('ON', 2026, 94_901);
     expect(on94901.nextBracketThreshold!).toBeCloseTo(94_901.37, 1);
     expect(on94901.nextBracketRate! * 100).toBeCloseTo(31.48, 2);
+  });
+
+  it('reports net abated and non-refundable-capped Canada Employment Amount credit in Hero Scope Cue (P1-8)', () => {
+    const opts = { includeOhp: false, includeEmploymentAmount: true };
+
+    // Quebec 2026 @ $75,000: 16.5% federal abatement lowers $210.14 credit to $175 net federal tax saved
+    const qc75 = calculateProvinceTax('QC', 2026, 75_000, { includeEmploymentAmount: true });
+    const qcCue = computeHeroScopeCue(qc75, opts);
+    expect(qcCue).toContain('includes Canada Employment Amount ($175 fed credit)');
+    expect(qcCue).not.toContain('$210');
+
+    // Ontario 2026 @ $75,000: full $210 credit applies
+    const on75 = calculateProvinceTax('ON', 2026, 75_000, { includeEmploymentAmount: true });
+    expect(computeHeroScopeCue(on75, opts)).toContain('includes Canada Employment Amount ($210 fed credit)');
+
+    // Ontario 2026 @ $16,000 (below $16,452 federal BPA): $0 net federal tax saved -> omitted from cue
+    const onLow = calculateProvinceTax('ON', 2026, 16_000, { includeEmploymentAmount: true });
+    expect(computeHeroScopeCue(onLow, opts)).not.toContain('Canada Employment Amount');
+
+    // Ontario 2026 @ $17,000: partial non-refundable credit capped at remaining federal tax (~$77)
+    const onPartial = calculateProvinceTax('ON', 2026, 17_000, { includeEmploymentAmount: true });
+    const partialCue = computeHeroScopeCue(onPartial, opts);
+    expect(partialCue).toContain('includes Canada Employment Amount ($77 fed credit)');
+    expect(partialCue).not.toContain('$210');
+  });
+
+  it('produces accurate Slide 0 brackets captions at <= BPA income and when RRSP deductions apply (P2-26)', () => {
+    // ON 2026 @ $10,000 (<= BPA): must not say "Only the $10,000 in your top tier is taxed at 0.00%"
+    const onLow = calculateProvinceTax('ON', 2026, 10_000);
+    const lowCap = buildTaxBracketsCaption(onLow);
+    expect(lowCap).toContain('basic personal amount');
+    expect(lowCap).toContain('$0');
+    expect(lowCap).not.toContain('top tier is taxed at');
+
+    // ON 2026 @ $100,000 + $20,000 RRSP: tax-free note must explicitly acknowledge the $20,000 RRSP deduction
+    const onRrsp = calculateProvinceTax('ON', 2026, 100_000, { rrspContribution: 20_000 });
+    const rrspCap = buildTaxBracketsCaption(onRrsp);
+    expect(rrspCap).toContain('of taxable income');
+    expect(rrspCap).toContain('$20,000');
+    expect(rrspCap).toContain('RRSP deduction');
+  });
+
+  it('omits bogus Jan 1 Tax Freedom Day at $0 income, rejects corrupted pinned JSON, and hardens CSV cells (P3-22)', () => {
+    const zeroAnalysis = analyzeTax({ province: 'ON', year: 2026, income: 0 });
+    const summary = taxBuildExecutiveSummary(zeroAnalysis);
+    expect(summary).toContain('Tax Freedom Day: N/A (no earned income)');
+    expect(summary).not.toContain('Jan 1, 2026');
+
+    const positiveAnalysis = analyzeTax({ province: 'ON', year: 2026, income: 100_000 });
+    expect(taxBuildExecutiveSummary(positiveAnalysis)).toContain('Tax Freedom Day:');
+    expect(taxBuildExecutiveSummary(positiveAnalysis)).not.toContain('N/A (no earned income)');
+
+    // Corrupted / primitive / empty pinned storage blobs return null instead of hydrating default Plan A
+    expect(taxParsePinnedJson(null)).toBeNull();
+    expect(taxParsePinnedJson('')).toBeNull();
+    expect(taxParsePinnedJson('null')).toBeNull();
+    expect(taxParsePinnedJson('123')).toBeNull();
+    expect(taxParsePinnedJson('[]')).toBeNull();
+    expect(taxParsePinnedJson('{}')).toBeNull();
+    expect(taxParsePinnedJson('{invalid')).toBeNull();
+    expect(taxParsePinnedJson(JSON.stringify({ province: 'BC', year: 2027, income: 120_000 }))).toMatchObject({
+      province: 'BC',
+      year: 2027,
+      income: 120_000
+    });
+
+    // CSV formula-injection hardening with leading spaces / newlines
+    expect(taxCsvCell(' =CMD()')).toBe("' =CMD()");
+    expect(taxCsvCell('\n+1+1')).toBe('"\'\n+1+1"');
   });
 });

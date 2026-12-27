@@ -21,17 +21,25 @@
       content="Compare 2026 and 2027 Canadian income tax, take-home pay, marginal vs. average rates, and all 13 provinces &amp; territories — 100% private in your browser."
     />
     <meta property="og:url" content="https://truemortgagemath.com/MarginalTax/" />
-    <meta property="og:image" content="https://truemortgagemath.com/assets/og-image.png" />
+    <meta property="og:image" content="https://truemortgagemath.com/MarginalTax/og-image.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="True Marginal Tax — Canadian 2026 &amp; 2027 marginal tax rate and take-home calculator"
+    />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="True Marginal Tax — Canadian Marginal Tax Rate Calculator (2026 &amp; 2027)" />
     <meta
       name="twitter:description"
       content="Instant Canadian federal + provincial marginal tax rate, take-home pay, and interactive keep-vs-tax visualization across all 13 provinces &amp; territories."
     />
-    <meta name="twitter:image" content="https://truemortgagemath.com/assets/og-image.png" />
+    <meta name="twitter:image" content="https://truemortgagemath.com/MarginalTax/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="True Marginal Tax — Canadian 2026 &amp; 2027 marginal tax rate and take-home calculator"
+    />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -97,8 +105,8 @@
     <meta name="theme-color" content="#090b10" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#ccced2" media="(prefers-color-scheme: light)" />
     <link rel="icon" type="image/svg+xml" href="/MarginalTax/favicon.svg" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/MarginalTax/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/MarginalTax/apple-touch-icon.png" />
     <link rel="manifest" href="/MarginalTax/manifest.json" />
     <script>
       (function () {
@@ -137,6 +145,7 @@
     <link rel="stylesheet" href="./src/styles/main.css" />
   </head>
   <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="app-header">
       <div class="app-header-top">
         <div class="brand-switcher" id="brand-switcher">
@@ -364,7 +373,7 @@
       </p>
     </header>
 
-    <main class="layout">
+    <main id="main-content" class="layout" tabindex="-1">
       <!-- ================= LEFT RAIL: INPUTS + DYNAMIC MINI OVERVIEW ================= -->
       <div class="sidebar">
         <form class="inputs" id="tax-form" autocomplete="off" novalidate>
@@ -842,13 +851,13 @@
                   <strong class="bracket-subtable-total" id="fed-brackets-total">—</strong>
                 </div>
                 <div class="table-wrap">
-                  <table class="bracket-detail-table">
+                  <table class="bracket-detail-table" aria-labelledby="fed-brackets-title">
                     <thead>
                       <tr>
-                        <th>Taxable Income Tier</th>
-                        <th class="col-num">Rate</th>
-                        <th class="col-num">Amount Taxed</th>
-                        <th class="col-num">Tax</th>
+                        <th scope="col">Taxable Income Tier</th>
+                        <th scope="col" class="col-num">Rate</th>
+                        <th scope="col" class="col-num">Amount Taxed</th>
+                        <th scope="col" class="col-num">Tax</th>
                       </tr>
                     </thead>
                     <tbody id="fed-brackets-tbody"></tbody>
@@ -862,13 +871,13 @@
                   <strong class="bracket-subtable-total" id="prov-brackets-total">—</strong>
                 </div>
                 <div class="table-wrap">
-                  <table class="bracket-detail-table">
+                  <table class="bracket-detail-table" aria-labelledby="prov-brackets-title">
                     <thead>
                       <tr>
-                        <th>Taxable Income Tier</th>
-                        <th class="col-num">Rate</th>
-                        <th class="col-num">Amount Taxed</th>
-                        <th class="col-num">Tax</th>
+                        <th scope="col">Taxable Income Tier</th>
+                        <th scope="col" class="col-num">Rate</th>
+                        <th scope="col" class="col-num">Amount Taxed</th>
+                        <th scope="col" class="col-num">Tax</th>
                       </tr>
                     </thead>
                     <tbody id="prov-brackets-tbody"></tbody>

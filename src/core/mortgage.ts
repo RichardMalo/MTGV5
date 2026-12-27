@@ -36,6 +36,10 @@ import {
 } from './regions.js';
 import { mtgFormatMoney, mtgFormatMonthYear } from './format.js';
 
+/** Returns effective term years clamped to 0 ("Full") whenever term exceeds amortization. */
+export const resolveEffectiveTermYears = (termYears: number, amortizationYears: number): number =>
+  termYears > 0 && termYears <= amortizationYears + 1e-6 ? termYears : 0;
+
 export const mtgRound2 = (x: number): number => {
   if (!Number.isFinite(x) || x === 0) return 0;
   const sign = x < 0 ? -1 : 1;
@@ -495,7 +499,9 @@ export const evaluateScheduledLumpSums = (
   entries: readonly LumpSumEntry[],
   frequency: Frequency,
   amortizationYears: number,
-  numPayments: number
+  numPayments: number,
+  rows?: readonly PaymentRow[],
+  basePayment?: number
 ): {
   anyApplied: boolean;
   peakYearAmount: number;
@@ -518,7 +524,13 @@ export const evaluateScheduledLumpSums = (
   for (const e of entries) {
     if (e.amount <= 0) continue;
     const period = numPayments > 0 ? findPeriodForDate(start, e.date, frequency, maxPeriods) : null;
-    if (period !== null && period <= numPayments) {
+    const row = rows && period !== null ? rows[period - 1] : undefined;
+    const appliedOnPeriod =
+      !row ||
+      period === null ||
+      period < numPayments ||
+      (row.extra > 0.005 && (basePayment === undefined || row.scheduled >= basePayment - 0.005));
+    if (period !== null && period <= numPayments && appliedOnPeriod) {
       anyApplied = true;
       applied.push(e);
       const loanYear = Math.ceil(period / perYear);
@@ -553,7 +565,9 @@ export const getAppliedLumpSums = (a: Analysis): LumpSumEntry[] =>
     collectOneTimeLumpSums(a.inputs),
     a.inputs.frequency,
     a.inputs.amortizationYears,
-    a.plan.numPayments
+    a.plan.numPayments,
+    a.plan.rows,
+    a.plan.basePayment
   ).applied;
 
 export interface ScheduleParams {
@@ -587,48 +601,55 @@ export const regularPayment = (p: Omit<ScheduleParams, 'startDate'>): number => 
   const period1Interest = mtgRound2(bal0 * r);
   const minAmortizing = mtgRound2(period1Interest + 0.01);
 
+  const applyBalloonGuard = (cand: number, exactVal: number, maxPeriods: number): number => {
+    let pmt = cand;
+    if (pmt < minAmortizing) {
+      return minAmortizing;
+    }
+    if (maxPeriods > 1) {
+      // Only check for compounded cent-rounding balloons when worst-case per-period rounding drift could exceed half a payment.
+      const fvFactor = r > 0 ? (Math.pow(1 + r, maxPeriods) - 1) / r : maxPeriods;
+      const maxPotentialDrift = Math.max(0, exactVal - pmt) + (r > 0 ? 0.005 : 0);
+      if (maxPotentialDrift * fvFactor > pmt * 0.5) {
+        if (r <= 0) {
+          pmt = mtgRound2(pmt + 0.01);
+        } else {
+          const finalPaymentRatio = (testPmt: number): number => {
+            let bal = bal0;
+            for (let k = 1; k < maxPeriods && bal > 0; k++) {
+              const intr = mtgRound2(bal * r);
+              const prin = mtgRound2(testPmt - intr);
+              bal = mtgRound2(bal - prin);
+              if (bal < 0.005) return 0;
+            }
+            if (bal <= 0) return 0;
+            return mtgRound2(bal + mtgRound2(bal * r)) / testPmt;
+          };
+          let bumps = 0;
+          while (bumps < 5 && finalPaymentRatio(pmt) > 1.5) {
+            pmt = mtgRound2(pmt + 0.01);
+            bumps++;
+          }
+        }
+      }
+    }
+    return pmt;
+  };
+
   if (p.frequency === 'accelerated-bi-weekly' || p.frequency === 'accelerated-weekly') {
     const monthly = annuityPayment(
       p.principal,
       periodicRate(p.annualRate, p.compounding, 12),
       Math.max(1, Math.round(p.years * 12))
     );
-    return Math.max(mtgRound2(monthly / (f.perYear === 26 ? 2 : 4)), minAmortizing);
+    const exactAccel = monthly / (f.perYear === 26 ? 2 : 4);
+    const maxN = Math.max(1, Math.round(p.years * f.perYear));
+    return applyBalloonGuard(mtgRound2(exactAccel), exactAccel, maxN);
   }
 
   const n = Math.max(1, Math.round(p.years * f.perYear));
   const exact = annuityPayment(p.principal, r, n);
-  let pmt = mtgRound2(exact);
-  if (pmt < minAmortizing) {
-    pmt = minAmortizing;
-  } else if (n > 1) {
-    // Only check for compounded cent-rounding balloons when worst-case per-period rounding drift could exceed half a payment.
-    const fvFactor = r > 0 ? (Math.pow(1 + r, n) - 1) / r : n;
-    const maxPotentialDrift = Math.max(0, exact - pmt) + (r > 0 ? 0.005 : 0);
-    if (maxPotentialDrift * fvFactor > pmt * 0.5) {
-      if (r <= 0) {
-        pmt = mtgRound2(pmt + 0.01);
-      } else {
-        const finalPaymentRatio = (cand: number): number => {
-          let bal = bal0;
-          for (let k = 1; k < n && bal > 0; k++) {
-            const intr = mtgRound2(bal * r);
-            const prin = mtgRound2(cand - intr);
-            bal = mtgRound2(bal - prin);
-            if (bal < 0.005) return 0;
-          }
-          if (bal <= 0) return 0;
-          return mtgRound2(bal + mtgRound2(bal * r)) / cand;
-        };
-        let bumps = 0;
-        while (bumps < 5 && finalPaymentRatio(pmt) > 1.5) {
-          pmt = mtgRound2(pmt + 0.01);
-          bumps++;
-        }
-      }
-    }
-  }
-  return pmt;
+  return applyBalloonGuard(mtgRound2(exact), exact, n);
 };
 
 /** Full payment-by-payment schedule. */
@@ -919,7 +940,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
   const inputs = mtgSanitizeInputs(raw);
   const region = MTG_REGIONS[inputs.country];
   const notes: MtgNote[] = [];
-  const money = (x: number) => mtgFormatMoney(x, inputs.country);
+  const money = (x: number, cents = false) => mtgFormatMoney(x, inputs.country, cents);
 
   const insurance: MortgageInsurance = {
     kind: 'none',
@@ -993,8 +1014,11 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     }
 
     if (region.insurance === 'pmi' && purchaseLtv > 0.8 + 1e-9 && inputs.pmiRate > 0) {
-      insurance.kind = 'pmi';
-      insurance.pmiMonthly = mtgRound2((loanAmount * inputs.pmiRate) / 100 / 12);
+      const pmiMonthly = mtgRound2((loanAmount * inputs.pmiRate) / 100 / 12);
+      if (pmiMonthly > 0) {
+        insurance.kind = 'pmi';
+        insurance.pmiMonthly = pmiMonthly;
+      }
     }
 
     if (region.insurance === 'lmi' && homePrice > 0 && base > 0 && purchaseLtv > 0.8 + 1e-9 && inputs.lmiRate > 0) {
@@ -1260,8 +1284,9 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
       inputs.country === 'CA' ? 'TD Payment Increase / RBC Double-Up privilege' : 'regular payment increase privilege';
     notes.push({
       level: 'info',
-      text: `Payment increase active: paying an extra ${money(paymentIncrease)} each payment (${money(
-        paymentIncrease * plan.periodsPerYear
+      text: `Payment increase active: paying an extra ${money(paymentIncrease, true)} each payment (${money(
+        paymentIncrease * plan.periodsPerYear,
+        true
       )}/year) directly toward principal (${privilegeLabel}).`
     });
   }
@@ -1279,7 +1304,9 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
           activeLumps,
           inputs.frequency,
           inputs.amortizationYears,
-          plan.numPayments
+          plan.numPayments,
+          plan.rows,
+          plan.basePayment
         )
       : { anyApplied: false, peakYearAmount: 0, peakYear: null, peakYearCount: 0, unapplied: [] };
 
@@ -1307,14 +1334,14 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     const capDollars = loanAmount * region.prepaymentCap;
     const basis = inputs.mode === 'existing' ? 'the original loan (estimated here from your current balance)' : 'the original loan';
     const countryAdj = region.lenderAdjective ?? region.name;
-    if (yearlyPrepay > capDollars) {
+    if (yearlyPrepay > capDollars + 0.5) {
       notes.push({
         level: 'warn',
         text: `You're prepaying ${money(yearlyPrepay)}/year. Many ${countryAdj} lenders limit penalty-free prepayments to about ${
           region.prepaymentCap * 100
         }% of ${basis} per year (${money(capDollars)}). Check your mortgage terms.`
       });
-    } else if (lumpEval.anyApplied && yearlyPrepay + lumpEval.peakYearAmount > capDollars) {
+    } else if (lumpEval.anyApplied && yearlyPrepay + lumpEval.peakYearAmount > capDollars + 0.5) {
       const peakLead =
         !isMultiLump && lumpEval.peakYearCount === 1
           ? `Your ${money(lumpEval.peakYearAmount)} one-time lump sum brings`

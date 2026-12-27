@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { WLTH_DEFAULT_INPUTS } from '../../wealth/src/core/presets.js';
 import { analyzeWealth } from '../../wealth/src/core/wealth.js';
-import { wlthGetNiceTicks, wlthGetThemeColors } from '../../wealth/src/charts/chart-utils.js';
+import { drawHorizonAxis, wlthGetNiceTicks, wlthGetThemeColors } from '../../wealth/src/charts/chart-utils.js';
 import { WLTH_INSIGHT_CHARTS, wlthComputeInsights, wlthComputeSignedAxisScale } from '../../wealth/src/charts/insight-charts.js';
 
 describe('TrueWealth Chart Utilities & Insight Definitions', () => {
@@ -103,5 +103,50 @@ describe('TrueWealth Chart Utilities & Insight Definitions', () => {
     const action = WLTH_INSIGHT_CHARTS.contribution.apply!(clickIdx, steppedAtStart, steppedInsights)!;
     expect(action.patch.ageStepEnabled).toBe(false);
     expect(action.message).toContain('age step-ups turned off');
+  });
+
+  it('scales Date-mode Growth X-axis labels cleanly across maxYears when Pinned Plan A has a longer horizon (P1-6)', () => {
+    const planB = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2036-01-01' // 10-year Plan B compared against a 30-year pinned Plan A (2056)
+    });
+    const dims = {
+      width: 640,
+      height: 264,
+      padding: { top: 22, right: 20, bottom: 38, left: 66 },
+      plotWidth: 554,
+      plotHeight: 204
+    };
+    const colors = wlthGetThemeColors();
+
+    const recordTicks = (maxYears: number) => {
+      const labels: Array<{ text: string; x: number }> = [];
+      const mockCtx = {
+        save() {},
+        restore() {},
+        fillStyle: '',
+        font: '',
+        textAlign: 'center',
+        fillText(text: string, x: number) {
+          labels.push({ text, x });
+        }
+      } as unknown as CanvasRenderingContext2D;
+      drawHorizonAxis(mockCtx, dims, colors, planB, maxYears);
+      return labels;
+    };
+
+    const pinnedTicks = recordTicks(30);
+    const texts30 = pinnedTicks.map((l) => l.text);
+    expect(texts30[0]).toBe('2026');
+    expect(texts30[texts30.length - 1]).toBe('2056');
+    expect(texts30).toContain('2036');
+    expect(texts30).not.toContain('2029');
+
+    // Without a longer pinned plan (maxYears === planB.plan.horizonYears), axis still ends cleanly at 2036
+    const unpinnedTicks = recordTicks(planB.plan.horizonYears);
+    expect(unpinnedTicks[0]!.text).toBe('2026');
+    expect(unpinnedTicks[unpinnedTicks.length - 1]!.text).toBe('2036');
   });
 });

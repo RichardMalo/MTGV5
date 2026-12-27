@@ -1833,6 +1833,7 @@ export class MortgageChartsManager {
         const width = this.viewport.clientWidth;
         if (width === this.lastViewportWidth) return;
         this.lastViewportWidth = width;
+        this.hideTooltip();
         const isPrint = Boolean(window.matchMedia?.('print')?.matches);
         const activeSlide = this.slides[this.activeIndex];
         this.slides.forEach((s) => {
@@ -1946,22 +1947,24 @@ export class MortgageChartsManager {
     let pinnedHtml = '';
     if (this.pinnedAnalysis && this.pinnedAnalysis.plan.rows.length > 0) {
       const pinC = this.pinnedAnalysis.inputs.country;
-      const pinBal = scheduleBalanceAtYears(this.pinnedAnalysis.plan, this.pinnedAnalysis.loanAmount, elapsedYears);
-      const delta = row.balance - pinBal;
       const sameCurrency = MTG_REGIONS[pinC].currency === MTG_REGIONS[c].currency;
-      pinnedHtml = `
-        <div class="tip-row pinned">
-          <span>Pinned Plan A:</span> <strong>${mtgFormatMoney(pinBal, pinC)}</strong>
-        </div>
-        ${
-          sameCurrency && Math.abs(delta) >= 50
-            ? `<div class="tip-row ${delta < 0 ? 'good' : 'interest'}"><span>vs. Plan A:</span> <strong>${mtgFormatSignedMoney(
-                delta,
-                c
-              )}</strong></div>`
-            : ''
-        }
-      `;
+      if (sameCurrency) {
+        const pinBal = scheduleBalanceAtYears(this.pinnedAnalysis.plan, this.pinnedAnalysis.loanAmount, elapsedYears);
+        const delta = row.balance - pinBal;
+        pinnedHtml = `
+          <div class="tip-row pinned">
+            <span>Pinned Plan A:</span> <strong>${mtgFormatMoney(pinBal, pinC)}</strong>
+          </div>
+          ${
+            Math.abs(delta) >= 50
+              ? `<div class="tip-row ${delta < 0 ? 'good' : 'interest'}"><span>vs. Plan A:</span> <strong>${mtgFormatSignedMoney(
+                  delta,
+                  c
+                )}</strong></div>`
+              : ''
+          }
+        `;
+      }
     }
 
     const ctaHtml = milestone

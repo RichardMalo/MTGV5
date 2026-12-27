@@ -588,4 +588,98 @@ describe('TrueWealth Core Financial Engine', () => {
     expect(wlthBuildScheduleCsv(realFee, 'yearly').split('\n')[0]).toContain('Contributed (Nominal)');
     expect(wlthBuildScheduleCsv(realFee, 'period').split('\n')[0]).toContain('Contribution (Nominal)');
   });
+
+  it('clamps yearsSinceBase on pre-plan Age Step-Up milestones so Year 1 never applies retroactive raises or interval steps (P0-5)', () => {
+    const prePlan = wlthSanitizeInputs({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'age',
+      startAge: 35,
+      endAge: 45,
+      startingSum: 0,
+      contributionAmount: 250,
+      frequency: 'monthly',
+      ageStepEnabled: true,
+      ageStepMilestones: [{ age: 25, amount: 1000 }],
+      intervalStepEnabled: true,
+      intervalStepYears: 2,
+      intervalStepAmount: 100,
+      annualEscalation: 5
+    });
+
+    // Year 1 (Age 35): starts cleanly at $1,000 (not 10 years of retroactive 5% raises + 5 interval steps)
+    expect(recurringContributionAt(prePlan, 1, 35)).toBeCloseTo(1000, 4);
+    // Year 2 (Age 36): 1 year of 5% escalation, 0 interval steps
+    expect(recurringContributionAt(prePlan, 2, 35)).toBeCloseTo(1000 * 1.05, 4);
+    // Year 3 (Age 37): 1 interval step (+$100) and 2 years of 5% escalation
+    expect(recurringContributionAt(prePlan, 3, 35)).toBeCloseTo(1100 * Math.pow(1.05, 2), 4);
+
+    const analysis = analyzeWealth(prePlan);
+    expect(analysis.plan.years[0]!.contributed).toBeCloseTo(1000 * 12, 2);
+  });
+
+  it('applies start-of-year annualLumpSum on fractional yearly horizons and derives finalRecurringAmount from active deposit years (P2-7, P2-8)', () => {
+    // P2-7: 10.5yr horizon, $0 regular, $10k start-of-year lump sum, 0% return -> both monthly and yearly invest $110k (11 bonuses)
+    const monthlyBonus = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2036-07-01',
+      startingSum: 0,
+      contributionAmount: 0,
+      frequency: 'monthly',
+      annualReturn: 0,
+      feeRate: 0,
+      inflationRate: 0,
+      annualLumpSum: 10_000,
+      lumpSumTiming: 'start'
+    });
+    const yearlyBonus = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2036-07-01',
+      startingSum: 0,
+      contributionAmount: 0,
+      frequency: 'yearly',
+      annualReturn: 0,
+      feeRate: 0,
+      inflationRate: 0,
+      annualLumpSum: 10_000,
+      lumpSumTiming: 'start'
+    });
+    expect(monthlyBonus.totalInvested).toBeCloseTo(110_000, 2);
+    expect(yearlyBonus.totalInvested).toBeCloseTo(110_000, 2);
+
+    // End-of-year bonus still excludes incomplete stub year cleanly
+    const yearlyEndBonus = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2036-07-01',
+      startingSum: 0,
+      contributionAmount: 0,
+      frequency: 'yearly',
+      annualReturn: 0,
+      feeRate: 0,
+      inflationRate: 0,
+      annualLumpSum: 10_000,
+      lumpSumTiming: 'end'
+    });
+    expect(yearlyEndBonus.totalInvested).toBeCloseTo(100_000, 2);
+
+    // P2-8: 10.25yr yearly plan with +$500 every 5 yrs -> Year 11 has 0 deposits, so finalRecurringAmount is Year 10 ($1,500, not $2,000)
+    const stubInterval = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2036-04-01',
+      startingSum: 0,
+      contributionAmount: 1_000,
+      frequency: 'yearly',
+      intervalStepEnabled: true,
+      intervalStepYears: 5,
+      intervalStepAmount: 500
+    });
+    expect(stubInterval.finalRecurringAmount).toBe(1_500);
+  });
 });

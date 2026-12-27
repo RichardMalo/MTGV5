@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   STK_MAX_AVG_COST,
+  STK_MAX_HOLDINGS_PER_TAB,
   STK_MAX_SHARES,
+  STK_MAX_SHARED_TABS,
   STK_MIN_SHARES,
   computePortfolioSummary,
   createPortfolioTab,
@@ -16,13 +18,18 @@ import {
   getFxMultiplier,
   mergeHoldingsForSummary,
   mutateHoldings,
+  normalizeGicsSector,
+  restoreTabHoldingsSnapshot,
   serializeHoldings,
-  serializeWorkspace
+  serializeWorkspace,
+  updateHoldingGrahamGrowthRate
 } from '../../stocks/src/core/portfolio.js';
 import {
   addQuickShareQty,
+  csvEscape,
   currencySymbolPrefix,
   formatCompactNumber,
+  formatPercent,
   formatPrice,
   formatWithCurrencyCode,
   isSubUnitCurrency,
@@ -32,6 +39,9 @@ import {
   stkFormatMoney
 } from '../../stocks/src/core/format.js';
 import {
+  clearMarketCaches,
+  fetchDirectChart,
+  fetchStockChart,
   matchTradingViewRowsByExchange,
   normalizeSubUnitPriceTarget,
   normalizeYahooDividendYield,
@@ -46,6 +56,7 @@ import {
   normalizeEnteredTicker,
   parseStoredUiPrefs,
   renderExistingHoldingNoteHtml,
+  validateComposerCostInput,
   validateCustomApiBaseUrl
 } from '../../stocks/src/main.js';
 import type { PortfolioHolding, PortfolioWorkspace, StockQuote } from '../../stocks/src/core/types.js';
@@ -678,19 +689,22 @@ describe('Portfolio Position Math & Valuation', () => {
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
   });
 
-  it('maps international Yahoo ticker suffixes to CNBC chart symbols including .NE, .L, .DE, .T, and .HK', () => {
+  it('maps international Yahoo ticker suffixes to CNBC chart symbols including .V, .NE, .L, .DE, .T, and .HK', () => {
     expect(toCnbcChartSymbol('AAPL')).toBe('AAPL');
     expect(toCnbcChartSymbol('BRK-B')).toBe('BRK.B');
     expect(toCnbcChartSymbol('RY.TO')).toBe('RY-CA');
     expect(toCnbcChartSymbol('TECK-B.TO')).toBe('TECK.B-CA');
-    expect(toCnbcChartSymbol('ABC.V')).toBe('ABC-VN');
-    expect(toCnbcChartSymbol('NVDA.NE')).toBe('NVDA-NE');
+    expect(toCnbcChartSymbol('TOI.V')).toBe('TOI-CA');
+    expect(toCnbcChartSymbol('ABC.V')).toBe('ABC-CA');
+    expect(toCnbcChartSymbol('AAPL.NE')).toBe('AAPL-CA');
+    expect(toCnbcChartSymbol('NVDA.NE')).toBe('NVDA-CA');
     expect(toCnbcChartSymbol('XYZ.CN')).toBe('XYZ-CN');
     expect(toCnbcChartSymbol('SHEL.L')).toBe('SHEL-GB');
     expect(toCnbcChartSymbol('SAP.DE')).toBe('SAP-DE');
     expect(toCnbcChartSymbol('MC.PA')).toBe('MC-FR');
-    expect(toCnbcChartSymbol('7203.T')).toBe('7203-JP');
-    expect(toCnbcChartSymbol('0700.HK')).toBe('0700-HK');
+    expect(toCnbcChartSymbol('7203.T')).toBe('7203.T-JP');
+    expect(toCnbcChartSymbol('0700.HK')).toBe('700-HK');
+    expect(toCnbcChartSymbol('0005.HK')).toBe('5-HK');
     expect(toCnbcChartSymbol('BHP.AX')).toBe('BHP-AU');
     expect(toCnbcChartSymbol('NPN.JO')).toBe('NPN-ZA');
     expect(toCnbcChartSymbol('TEVA.TA')).toBe('TEVA-IL');
@@ -841,5 +855,322 @@ describe('Portfolio Position Math & Valuation', () => {
     expect(merged).toHaveLength(1);
     expect(merged[0].shares).toBe(15);
     expect(merged[0].avgCost).toBeCloseTo(210, 4);
+  });
+
+  it('isolates Undo restoration to the originating tab after tab switches, shared previews, or tab deletion (P0-1)', () => {
+    const tab1Initial = mutateHoldings([], { symbol: 'AAPL', shares: 10, avgCost: 200, mode: 'add' }).holdings;
+    const tab2Initial = mutateHoldings([], { symbol: 'MSFT', shares: 25, avgCost: 400, mode: 'add' }).holdings;
+    const tabs = [
+      createPortfolioTab({ id: 'pt-1', name: 'Core', holdings: [] }),
+      createPortfolioTab({ id: 'pt-2', name: 'TFSA', holdings: tab2Initial })
+    ];
+
+    // User cleared Tab 1, switched to Tab 2, then clicked Undo: Tab 1 restores, Tab 2 stays untouched
+    const crossTab = restoreTabHoldingsSnapshot(tabs, 'pt-1', tab1Initial, 'pt-2', false);
+    expect(crossTab.restored).toBe(true);
+    expect(crossTab.nextActiveHoldings).toBeNull();
+    expect(tabs[0].holdings.map((h) => h.symbol)).toEqual(['AAPL']);
+    expect(tabs[1].holdings.map((h) => h.symbol)).toEqual(['MSFT']);
+
+    // Same-tab Undo restores both tab storage and active view holdings
+    tabs[0].holdings = [];
+    const sameTab = restoreTabHoldingsSnapshot(tabs, 'pt-1', tab1Initial, 'pt-1', false);
+    expect(sameTab.restored).toBe(true);
+    expect(sameTab.nextActiveHoldings?.map((h) => h.symbol)).toEqual(['AAPL']);
+
+    // Undo while inspecting a shared link preview restores underlying tab without replacing preview state
+    tabs[0].holdings = [];
+    const duringPreview = restoreTabHoldingsSnapshot(tabs, 'pt-1', tab1Initial, 'pt-1', true);
+    expect(duringPreview.restored).toBe(true);
+    expect(duringPreview.nextActiveHoldings).toBeNull();
+    expect(tabs[0].holdings.map((h) => h.symbol)).toEqual(['AAPL']);
+
+    // Undo after original tab was deleted is a safe no-op
+    const missingTab = restoreTabHoldingsSnapshot([tabs[1]], 'pt-1', tab1Initial, 'pt-2', false);
+    expect(missingTab).toEqual({ restored: false, nextActiveHoldings: null });
+    expect(tabs[1].holdings.map((h) => h.symbol)).toEqual(['MSFT']);
+  });
+
+  it('clamps Infinity/NaN URL hash & storage holdings, caps counts, and sanitizes entered tickers (P0-2)', () => {
+    const hashDecoded = decodeSharedHash(
+      '#p=AAPL:1e308:1e308,MSFT:10:1e308,NVDA:0.00001:100,BAD%20SYM:10:50,<XSS>:5:10,GOOGL:5:180'
+    );
+    expect(hashDecoded).not.toBeNull();
+    expect(hashDecoded!.tabs[0].holdings.map((h) => h.symbol)).toEqual(['MSFT', 'GOOGL']);
+    expect(hashDecoded!.tabs[0].holdings[0].avgCost).toBeNull();
+    expect(hashDecoded!.tabs[0].holdings[1]).toMatchObject({ symbol: 'GOOGL', shares: 5, avgCost: 180 });
+
+    // Pure overflow hash returns null instead of poisoning portfolio summary with NaN/Infinity
+    expect(decodeSharedHash('#p=AAPL:1e308:1e308')).toBeNull();
+
+    // Multi-tab workspace hash caps tabs at STK_MAX_SHARED_TABS
+    const manyTabs = Array.from({ length: STK_MAX_SHARED_TABS + 5 }, (_, i) => `T${i}~USD~AAPL:1:200`).join('|');
+    const cappedWs = decodeSharedHash(`#ws=1&t=${manyTabs}`);
+    expect(cappedWs?.tabs).toHaveLength(STK_MAX_SHARED_TABS);
+
+    // localStorage deserialization applies identical bounds & per-tab holding cap
+    const rawItems = [
+      { symbol: 'AAPL', shares: 1e308, avgCost: 1e308 },
+      { symbol: 'BAD<SCRIPT>', shares: 10, avgCost: 100 },
+      { symbol: 'MSFT', shares: 10, avgCost: STK_MAX_AVG_COST + 1, manualPrice: 1e308 },
+      ...Array.from({ length: STK_MAX_HOLDINGS_PER_TAB + 10 }, (_, i) => ({
+        symbol: `S${i}`,
+        shares: 1,
+        avgCost: 10
+      }))
+    ];
+    const restored = deserializeHoldings(JSON.stringify(rawItems))!;
+    expect(restored).toHaveLength(STK_MAX_HOLDINGS_PER_TAB);
+    expect(restored[0]).toMatchObject({ symbol: 'MSFT', shares: 10, avgCost: null, manualPrice: undefined });
+
+    // Ticker input sanitization strips unsafe characters and limits length
+    expect(normalizeEnteredTicker('  brk.b ')).toBe('BRK-B');
+    expect(normalizeEnteredTicker('TECK.B.TO')).toBe('TECK-B.TO');
+    expect(normalizeEnteredTicker('!!!@@@###')).toBe('');
+    expect(normalizeEnteredTicker('<script>alert(1)</script>').length).toBeLessThanOrEqual(16);
+    expect(mutateHoldings([], { symbol: 'BAD SYM!', shares: 10, avgCost: 50, mode: 'add' }).action).toBe('noop');
+  });
+
+  it('never fabricates book cost when merging or adding mixed costed and uncosted lots (P0-3)', () => {
+    const costed = mutateHoldings([], { symbol: 'AAPL', shares: 10, avgCost: 200, mode: 'add' }).holdings;
+    const uncosted = mutateHoldings([], { symbol: 'AAPL', shares: 10, avgCost: null, mode: 'add' }).holdings;
+
+    // Cross-tab merge (either order): mixed costed + uncosted -> null avgCost
+    const mergedA = mergeHoldingsForSummary([...costed, ...uncosted]);
+    expect(mergedA).toHaveLength(1);
+    expect(mergedA[0].shares).toBe(20);
+    expect(mergedA[0].avgCost).toBeNull();
+
+    const mergedB = mergeHoldingsForSummary([...uncosted, ...costed]);
+    expect(mergedB).toHaveLength(1);
+    expect(mergedB[0].shares).toBe(20);
+    expect(mergedB[0].avgCost).toBeNull();
+
+    // mutateHoldings('add'): adding uncosted shares onto a costed position clears avgCost to null
+    const addUncostedToCosted = mutateHoldings(costed, { symbol: 'AAPL', shares: 10, avgCost: null, mode: 'add' });
+    expect(addUncostedToCosted.holdings[0].shares).toBe(20);
+    expect(addUncostedToCosted.holdings[0].avgCost).toBeNull();
+
+    // mutateHoldings('add'): adding costed shares onto an uncosted position keeps avgCost null
+    const addCostedToUncosted = mutateHoldings(uncosted, { symbol: 'AAPL', shares: 10, avgCost: 250, mode: 'add' });
+    expect(addCostedToUncosted.holdings[0].shares).toBe(20);
+    expect(addCostedToUncosted.holdings[0].avgCost).toBeNull();
+
+    // Both costed still computes exact weighted average
+    const addBothCosted = mutateHoldings(costed, { symbol: 'AAPL', shares: 10, avgCost: 250, mode: 'add' });
+    expect(addBothCosted.holdings[0].shares).toBe(20);
+    expect(addBothCosted.holdings[0].avgCost).toBeCloseTo(225, 4);
+  });
+
+  it('falls back from empty weekend/holiday CNBC 1D bars to the final trading session in 5D (P0-4)', async () => {
+    const origFetch = globalThis.fetch;
+    const requestedUrls: string[] = [];
+    // Thursday close at 20:00 UTC, Friday session 13:30–20:00 UTC (17.5h overnight gap)
+    const thu1 = Date.UTC(2026, 4, 14, 19, 45, 0);
+    const thu2 = Date.UTC(2026, 4, 14, 20, 0, 0);
+    const fri1 = Date.UTC(2026, 4, 15, 13, 30, 0);
+    const fri2 = Date.UTC(2026, 4, 15, 16, 45, 0);
+    const fri3 = Date.UTC(2026, 4, 15, 20, 0, 0);
+
+    // Sydney session crossing UTC midnight (23:00 UTC Thu -> 05:00 UTC Fri)
+    const sydPrev = Date.UTC(2026, 4, 14, 5, 0, 0);
+    const syd1 = Date.UTC(2026, 4, 14, 23, 0, 0);
+    const syd2 = Date.UTC(2026, 4, 15, 1, 0, 0);
+    const syd3 = Date.UTC(2026, 4, 15, 5, 0, 0);
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+      if (url.includes('/1D.json')) {
+        return new Response(JSON.stringify({ barData: { priceBars: [] } }), { status: 200 });
+      }
+      if (url.includes('symbol=BHP-AU')) {
+        return new Response(
+          JSON.stringify({
+            barData: {
+              priceBars: [
+                { open: 40, high: 41, low: 39.5, close: 40.5, volume: 100, tradeTimeinMills: sydPrev },
+                { open: 40.6, high: 41.2, low: 40.4, close: 41.0, volume: 120, tradeTimeinMills: syd1 },
+                { open: 41.0, high: 41.5, low: 40.9, close: 41.3, volume: 130, tradeTimeinMills: syd2 },
+                { open: 41.3, high: 41.8, low: 41.1, close: 41.6, volume: 140, tradeTimeinMills: syd3 }
+              ]
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          barData: {
+            priceBars: [
+              { open: 198, high: 199, low: 197, close: 198.5, volume: 1000, tradeTimeinMills: thu1 },
+              { open: 198.5, high: 200, low: 198, close: 200.0, volume: 1200, tradeTimeinMills: thu2 },
+              { open: 201, high: 202, low: 200.5, close: 201.5, volume: 1500, tradeTimeinMills: fri1 },
+              { open: 201.5, high: 203, low: 201, close: 202.5, volume: 1600, tradeTimeinMills: fri2 },
+              { open: 202.5, high: 204, low: 202, close: 203.5, volume: 1800, tradeTimeinMills: fri3 }
+            ]
+          }
+        }),
+        { status: 200 }
+      );
+    }) as typeof fetch;
+
+    try {
+      const series = await fetchDirectChart('AAPL', '1d');
+      expect(requestedUrls.some((u) => u.includes('/1D.json?symbol=AAPL'))).toBe(true);
+      expect(requestedUrls.some((u) => u.includes('/5D.json?symbol=AAPL'))).toBe(true);
+      expect(series.range).toBe('1d');
+      expect(series.points).toHaveLength(3);
+      expect(series.points[0].time).toBe(fri1 / 1000);
+      expect(series.points[2].close).toBe(203.5);
+      expect(series.previousClose).toBe(200.0);
+
+      // Session crossing UTC midnight stays intact rather than splitting at 00:00 UTC
+      const sydSeries = await fetchDirectChart('BHP.AX', '1d');
+      expect(sydSeries.points).toHaveLength(3);
+      expect(sydSeries.points[0].time).toBe(syd1 / 1000);
+      expect(sydSeries.previousClose).toBe(40.5);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('scales LSE/JSE/TASE sub-unit charts without poisoning cache, preserves YTD prior-year close, isolates Shared Preview Graham g, validates cost inputs, and maps global tickers/sectors (P2-16..22)', async () => {
+    const origFetch = globalThis.fetch;
+    clearMarketCaches();
+    let fetchCount = 0;
+
+    const dec31 = Date.UTC(2025, 11, 31, 16, 0, 0);
+    const jan02 = Date.UTC(2026, 0, 2, 16, 0, 0);
+    const jan05 = Date.UTC(2026, 0, 5, 16, 0, 0);
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      fetchCount += 1;
+      if (url.includes('symbol=SHEL-GB')) {
+        return new Response(
+          JSON.stringify({
+            barData: {
+              priceBars: [
+                { open: 3800, high: 3850, low: 3780, close: 3810, volume: 1000, tradeTimeinMills: dec31 },
+                { open: 3820, high: 3860, low: 3810, close: 3840, volume: 1200, tradeTimeinMills: jan02 },
+                { open: 3840, high: 3900, low: 3830, close: 3880, volume: 1300, tradeTimeinMills: jan05 }
+              ]
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          barData: {
+            priceBars: [
+              { open: 100, high: 101, low: 99, close: 100, volume: 1000, tradeTimeinMills: dec31 },
+              { open: 102, high: 105, low: 101, close: 105, volume: 1200, tradeTimeinMills: jan02 },
+              { open: 105, high: 112, low: 104, close: 110, volume: 1300, tradeTimeinMills: jan05 }
+            ]
+          }
+        }),
+        { status: 200 }
+      );
+    }) as typeof fetch;
+
+    try {
+      // P2-16: Fetching SHEL.L without knownPreviousClose must NOT cache raw unscaled pence (3880)
+      const unscaled = await fetchStockChart('SHEL.L', 'ytd', undefined, null);
+      expect(unscaled.points[unscaled.points.length - 1]!.close).toBe(3880);
+      const countAfterFirst = fetchCount;
+
+      // Once a major-unit reference price (£38.36) is supplied, fetchStockChart re-fetches and scales both points and YTD previousClose by 0.01
+      const scaled = await fetchStockChart('SHEL.L', 'ytd', undefined, 38.36);
+      expect(fetchCount).toBeGreaterThan(countAfterFirst);
+      expect(scaled.points[scaled.points.length - 1]!.close).toBeCloseTo(38.8, 2);
+      expect(scaled.previousClose).toBeCloseTo(38.1, 2);
+
+      // P2-17: YTD chart preserves Dec 31 prior-year close (100) as previousClose while displaying Jan bars
+      const aaplYtd = await fetchDirectChart('AAPL', 'ytd');
+      expect(aaplYtd.points).toHaveLength(2);
+      expect(aaplYtd.points[0]!.close).toBe(105);
+      expect(aaplYtd.previousClose).toBe(100);
+    } finally {
+      globalThis.fetch = origFetch;
+      clearMarketCaches();
+    }
+
+    // P2-18: Composer cost validation rejects negative, malformed, and zero (in Add mode) while allowing explicit 0 clear in Set mode
+    expect(validateComposerCostInput('-150', 10, 'add', 'perShare').ok).toBe(false);
+    expect(validateComposerCostInput('200..50', 10, 'add', 'perShare').ok).toBe(false);
+    expect(validateComposerCostInput('abc', 10, 'add', 'perShare').ok).toBe(false);
+    expect(validateComposerCostInput('0', 10, 'add', 'perShare').ok).toBe(false);
+    expect(validateComposerCostInput('0', 10, 'set', 'perShare')).toMatchObject({ ok: true, avgCost: null, clearAvgCost: true });
+    expect(validateComposerCostInput('$215.50', 10, 'add', 'perShare')).toMatchObject({ ok: true, avgCost: 215.5, clearAvgCost: false });
+
+    // P2-19: Extended international TradingView market mappings
+    expect(toTradingViewName('AMXB.MX')).toEqual({ market: 'mexico', tvName: 'AMXB', preferredExchanges: ['BMV', 'BIVA'] });
+    expect(toTradingViewName('600519.SS').market).toBe('china');
+    expect(toTradingViewName('000858.SZ').preferredExchanges).toEqual(['SZSE']);
+    expect(toTradingViewName('PKO.WA').market).toBe('poland');
+    expect(toTradingViewName('ABI.BR').market).toBe('belgium');
+    expect(toTradingViewName('NOKIA.HE').market).toBe('finland');
+    expect(toTradingViewName('EBS.VI').market).toBe('austria');
+
+    // P2-20: Tuning Graham growth rate g in Shared Preview mutates in-memory holding without requesting tab persistence
+    const previewHoldings = mutateHoldings([], { symbol: 'AAPL', shares: 10, avgCost: 200, mode: 'add' }).holdings;
+    const inPreview = updateHoldingGrahamGrowthRate(previewHoldings, 'AAPL', 14.25, true);
+    expect(inPreview).toEqual({ updated: true, shouldPersist: false });
+    expect(previewHoldings[0]!.grahamGrowthRate).toBe(14.3);
+
+    const savedHoldings = mutateHoldings([], { symbol: 'AAPL', shares: 10, avgCost: 200, mode: 'add' }).holdings;
+    const inSaved = updateHoldingGrahamGrowthRate(savedHoldings, 'AAPL', 11.4, false);
+    expect(inSaved).toEqual({ updated: true, shouldPersist: true });
+    expect(savedHoldings[0]!.grahamGrowthRate).toBe(11.4);
+
+    // P2-22: Morningstar/Yahoo sector names normalize to standard GICS labels
+    expect(normalizeGicsSector('Technology')).toBe('Information Technology');
+    expect(normalizeGicsSector('Healthcare')).toBe('Health Care');
+    expect(normalizeGicsSector('Financial Services')).toBe('Financials');
+    expect(normalizeGicsSector('Consumer Cyclical')).toBe('Consumer Discretionary');
+    expect(normalizeGicsSector('Consumer Defensive')).toBe('Consumer Staples');
+    expect(normalizeGicsSector('Basic Materials')).toBe('Materials');
+    expect(normalizeGicsSector('Equity')).toBe('Other');
+  });
+
+  it('eliminates negative-zero formatting, hardens CSV injection with leading whitespace/newlines, and marks unlisted FX book cost unconvertible (P3-18, P3-19)', () => {
+    // P3-19: Negative-zero clamping
+    expect(stkFormatMoney(-0.001, 'USD', 2)).toBe('$0.00');
+    expect(stkFormatMoney(-0.4, 'USD', 0)).toBe('$0');
+    expect(formatPercent(-0.001, 2)).toBe('0.00%');
+    expect(formatPercent(-0.04, 1)).toBe('0.0%');
+    expect(stkFormatCompactMoney(-0.1, 'USD')).toBe('$0');
+
+    // P3-19: CSV formula neutralization with leading spaces / tabs / newlines
+    expect(csvEscape(' =HYPERLINK("http://evil")')).toBe('"\' =HYPERLINK(""http://evil"")"');
+    expect(csvEscape('\n=1+1')).toBe('"\'\n=1+1"');
+    expect(csvEscape('  +SUM(A1:A2)')).toBe("'  +SUM(A1:A2)");
+    expect(csvEscape('\t@cmd')).toBe("'\t@cmd");
+    expect(csvEscape('-12.34')).toBe('-12.34'); // numeric strings stay unprefixed
+
+    // P3-18: Unlisted currency (fxRateToDisplay === 0) does not report $0.00 book cost
+    const exotic = mutateHoldings([], {
+      symbol: 'EXOTIC',
+      name: 'Exotic Corp',
+      currency: 'ZZZ',
+      shares: 10,
+      avgCost: 50,
+      manualPrice: 60,
+      mode: 'add'
+    }).holdings;
+    const summary = computePortfolioSummary(exotic, new Map(), {
+      isDark: false,
+      sortBy: 'marketValue',
+      sortDir: 'desc',
+      displayCurrency: 'USD',
+      usdToCadRate: 1.4
+    });
+    expect(summary.rows[0]!.fxRateToDisplay).toBe(0);
+    expect(summary.rows[0]!.bookCostDisplay).toBeNull();
+    expect(summary.rows[0]!.unrealizedGainLossDisplay).toBeNull();
+    expect(summary.hasAnyBookCost).toBe(false);
+    expect(summary.costedHoldingCount).toBe(0);
   });
 });

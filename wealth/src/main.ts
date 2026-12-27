@@ -746,7 +746,11 @@ const syncFormControls = (a: WealthAnalysis, forceInputs = false) => {
       : 'Set end > start';
   wlthEl('horizon-badge-age').textContent = horizonStr;
   wlthEl('horizon-badge-date').textContent =
-    a.plan.horizonMonths > 0 ? wlthFormatDuration(a.plan.horizonMonths) : 'End must follow start';
+    a.plan.horizonMonths > 0
+      ? wlthFormatDuration(a.plan.horizonMonths)
+      : a.plan.horizonYears > 0
+        ? `${Math.max(1, Math.round(a.plan.horizonYears * 365.25))} days`
+        : 'End must follow start';
 
   // Contribution annualized equivalent badge
   if (inp.contributionAmount > 0) {
@@ -873,6 +877,7 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
   if (ageToggle.checked !== inp.ageStepEnabled) ageToggle.checked = inp.ageStepEnabled;
   agePanel.hidden = !inp.ageStepEnabled;
 
+  const year1Start = recurringContributionAt(inp, 1, inp.startAge);
   if (inp.ageStepEnabled && inp.ageStepMilestones.length > 0) {
     const sorted = inp.ageStepMilestones.slice().sort((x, y) => x.age - y.age);
     const firstAge = sorted[0]!.age;
@@ -880,8 +885,8 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
     const dateAgeRef = inp.mode === 'date' ? ` · from age ${inp.startAge}` : '';
     wlthEl('age-step-summary').textContent = `${sorted.length} step${sorted.length === 1 ? '' : 's'} · Age ${firstAge}→${
       lastStep.age
-    } (${wlthFormatCompactMoney(inp.contributionAmount, cur)} → ${wlthFormatCompactMoney(lastStep.amount, cur)}${freq.shortLabel})${dateAgeRef}`;
-    wlthEl('age-step-trail').textContent = `${wlthFormatCompactMoney(inp.contributionAmount, cur)} → ${wlthFormatCompactMoney(
+    } (${wlthFormatCompactMoney(year1Start, cur)} → ${wlthFormatCompactMoney(lastStep.amount, cur)}${freq.shortLabel})${dateAgeRef}`;
+    wlthEl('age-step-trail').textContent = `${wlthFormatCompactMoney(year1Start, cur)} → ${wlthFormatCompactMoney(
       a.finalRecurringAmount,
       cur
     )}${freq.shortLabel}`;
@@ -932,7 +937,7 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
             <input type="number" class="age-step-age" data-step-idx="${idx}" min="0" max="105" step="1" value="${m.age}" aria-label="Age for step ${idx + 1}" />
           </div>
           <span class="age-step-arrow" aria-hidden="true">→</span>
-          <div class="input-wrap compact-wrap">
+          <div class="input-wrap compact-wrap has-suffix">
             <span class="prefix">${wlthEscapeHtml(sym)}</span>
             <input type="text" class="age-step-amount" data-step-idx="${idx}" data-format="currency" inputmode="decimal" value="${wlthFormatCurrencyInput(
               m.amount,
@@ -1024,7 +1029,7 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
           const curAge = inp.startAge + elapsed;
           let sinceBase = elapsed;
           for (const m of sortedMilestones) {
-            if (m.age <= curAge + 1e-6) sinceBase = Math.max(0, curAge - m.age);
+            if (m.age <= curAge + 1e-6) sinceBase = Math.min(elapsed, Math.max(0, curAge - m.age));
           }
           return Math.floor((sinceBase + 1e-9) / inp.intervalStepYears);
         };
@@ -1045,7 +1050,7 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
         : '';
     previewEl.innerHTML = `${stepCount} step-up${stepCount === 1 ? '' : 's'} over ${formatYearsShort(
       a.plan.horizonYears
-    )}: <strong>${wlthEscapeHtml(wlthFormatMoney(inp.contributionAmount, cur))} → ${wlthEscapeHtml(
+    )}: <strong>${wlthEscapeHtml(wlthFormatMoney(year1Start, cur))} → ${wlthEscapeHtml(
       wlthFormatMoney(endRate, cur)
     )}${wlthEscapeHtml(freq.shortLabel)}</strong>${boostHtml}`;
   } else {
@@ -1211,16 +1216,17 @@ const renderResults = (a: WealthAnalysis) => {
   )}${freq.shortLabel}${printModsStr} · ${inp.annualReturn}% return · ${inp.feeRate}% fee · ${inp.inflationRate}% inflation`;
 
   // Stat 1: Total Invested (reconciles with Hero + Stat 2 in Today's Dollars mode)
+  const year1Start = recurringContributionAt(inp, 1, inp.startAge);
   wlthEl('out-invested').textContent = wlthFormatMoney(investedDisplay, cur);
   wlthEl('out-invested-sub').textContent = real
     ? `Today's $ cost · ${wlthFormatCompactMoney(a.plan.totalInvested, cur)} nominal put in`
-    : a.hasStepUps && a.finalRecurringAmount > inp.contributionAmount + 0.5
-      ? `${wlthFormatCompactMoney(inp.contributionAmount, cur)} → ${wlthFormatCompactMoney(a.finalRecurringAmount, cur)}${freq.shortLabel} stepped`
+    : a.hasStepUps && a.finalRecurringAmount > year1Start + 0.5
+      ? `${wlthFormatCompactMoney(year1Start, cur)} → ${wlthFormatCompactMoney(a.finalRecurringAmount, cur)}${freq.shortLabel} stepped`
       : inp.startingSum > 0 && a.plan.totalContributions > 0
         ? `${wlthFormatCompactMoney(inp.startingSum, cur)} start + ${wlthFormatCompactMoney(a.plan.totalContributions, cur)} deposits`
         : inp.startingSum > 0
           ? 'Lump sum starting capital only'
-          : `${wlthFormatMoney(inp.contributionAmount, cur)}${freq.shortLabel} recurring`;
+          : `${wlthFormatMoney(year1Start, cur)}${freq.shortLabel} recurring`;
 
   // Stat 2: Compound Growth (or Net Loss when returns are negative)
   const outGrowthEl = wlthEl('out-growth');
@@ -1356,7 +1362,17 @@ const renderResults = (a: WealthAnalysis) => {
 
   wlthEl('out-bar-start').textContent = wlthFormatMoney(barStartVal, cur);
   wlthEl('out-bar-contrib').textContent = wlthFormatMoney(barContribVal, cur);
-  wlthEl('out-bar-growth').textContent = wlthFormatMoney(barGrowthVal, cur);
+  const barIsLoss = barGrowthVal < -0.5;
+  wlthEl('out-bar-growth').textContent = barIsLoss
+    ? `−${wlthFormatMoney(Math.abs(barGrowthVal), cur)}`
+    : wlthFormatMoney(barGrowthVal, cur);
+  const barGrowthLabel = document.getElementById('label-bar-growth');
+  if (barGrowthLabel) barGrowthLabel.textContent = barIsLoss ? 'Net loss' : 'Growth';
+  const barGrowthSwatch = document.getElementById('swatch-bar-growth');
+  if (barGrowthSwatch) {
+    barGrowthSwatch.classList.toggle('loss', barIsLoss);
+    barGrowthSwatch.classList.toggle('growth', !barIsLoss);
+  }
   wlthEl('out-wealth-ratio').textContent = `${formatMultiplier(barMult)} ${real ? 'real ' : ''}wealth multiplier`;
   wlthEl('out-real-rate-tag').textContent = `${a.plan.realEffectiveAnnualReturn.toFixed(1)}% real CAGR`;
 
@@ -1475,8 +1491,9 @@ const wlthRenderGoalSeeker = (a: WealthAnalysis) => {
             )} ahead of target)!`
           : ` — hitting it <strong>${formatYearsShort(res.yearsAheadOfTarget)}</strong> early!`
         : '!';
+    const currentYear1 = recurringContributionAt(a.inputs, 1, a.inputs.startAge);
     const minNeededNote =
-      res.requiredContribution < a.inputs.contributionAmount
+      res.requiredContribution < currentYear1
         ? ` You could reach ${wlthEscapeHtml(wlthFormatCompactMoney(res.targetWealth, cur))} with as little as <strong>${wlthEscapeHtml(
             wlthFormatMoney(res.requiredContribution, cur)
           )}${freq.shortLabel}</strong>${ageOverrideNote}.`
@@ -1488,15 +1505,17 @@ const wlthRenderGoalSeeker = (a: WealthAnalysis) => {
     textEl.innerHTML = `You're already on track to exceed <strong>${wlthEscapeHtml(
       wlthFormatMoney(res.targetWealth, cur)
     )}</strong>${lensNote}${earlyNote}${minNeededNote}`;
-    applyBtn.disabled = !res.overridesAgeSteps && res.requiredContribution >= a.inputs.contributionAmount;
+    applyBtn.disabled = !res.overridesAgeSteps && res.requiredContribution >= currentYear1;
     applyBtn.textContent = `Set to ${sym}${wlthFormatCurrencyInput(res.requiredContribution, 0)}${freq.shortLabel}`;
   } else {
     const extraNeeded = Math.max(0, res.deltaContribution);
+    const morePart =
+      !res.overridesAgeSteps && extraNeeded >= 0.5
+        ? ` (${wlthEscapeHtml(wlthFormatMoney(extraNeeded, cur))}${freq.shortLabel} more than today)`
+        : '';
     textEl.innerHTML = `Requires <strong>${wlthEscapeHtml(wlthFormatMoney(res.requiredContribution, cur))}${
       freq.shortLabel
-    }</strong> (${wlthEscapeHtml(wlthFormatMoney(extraNeeded, cur))}${
-      freq.shortLabel
-    } more than today) to reach <strong>${wlthEscapeHtml(wlthFormatMoney(res.targetWealth, cur))}</strong>${lensNote}${ageOverrideNote}.`;
+    }</strong>${morePart} to reach <strong>${wlthEscapeHtml(wlthFormatMoney(res.targetWealth, cur))}</strong>${lensNote}${ageOverrideNote}.`;
     applyBtn.disabled = false;
     applyBtn.textContent = `Apply ${wlthFormatCompactMoney(res.requiredContribution, cur)}${freq.shortLabel}`;
   }
@@ -1710,9 +1729,11 @@ const renderSchedule = (a: WealthAnalysis, milestones: WlthMilestoneData[], forc
               .map((m) => `<span class="milestone-pip milestone-pill-${m.key}">${m.icon}</span>`)
               .join('')}</span>`
           : '';
+        const ageRounded = Math.round(y.age * 10) / 10;
+        const ageDisplay = ageRounded % 1 === 0 ? ageRounded.toFixed(0) : ageRounded.toFixed(1);
         const yrLabel =
           a.inputs.mode === 'age'
-            ? `${Math.round(y.age)} · ${y.calendarYear}`
+            ? `${ageDisplay} · ${y.calendarYear}`
             : `Yr ${y.year} (${y.calendarYear})`;
         const contribVal = real ? y.realContributed : y.contributed;
         const growthVal = real ? y.realGrowth : y.growth;
@@ -1891,7 +1912,7 @@ const wlthBindEvents = () => {
         if (nextFreq !== prevFreq && nextFreq in WLTH_FREQUENCIES) {
           const ratio = WLTH_FREQUENCIES[prevFreq].perYear / WLTH_FREQUENCIES[nextFreq].perYear;
           let scaled = false;
-          if (wlthState.ageStepEnabled && wlthState.ageStepMilestones.length > 0) {
+          if (wlthState.ageStepMilestones.length > 0) {
             const oldPresets = WLTH_AGE_STEP_PRESETS_BY_FREQ[prevFreq];
             const matchedPresetIdx = oldPresets.findIndex(
               (p) =>
@@ -1909,11 +1930,11 @@ const wlthBindEvents = () => {
                     age: m.age,
                     amount: m.amount === 0 ? 0 : Math.max(1, Math.round(m.amount * ratio))
                   }));
-            scaled = true;
+            if (wlthState.ageStepEnabled) scaled = true;
           }
-          if (wlthState.intervalStepEnabled && wlthState.intervalStepAmount > 0) {
+          if (wlthState.intervalStepAmount > 0) {
             patch.intervalStepAmount = Math.max(1, Math.round(wlthState.intervalStepAmount * ratio));
-            scaled = true;
+            if (wlthState.intervalStepEnabled) scaled = true;
           }
           wlthUpdate(patch, true);
           if (scaled) {
@@ -1979,7 +2000,7 @@ const wlthBindEvents = () => {
         }
       }
       const patch: Partial<WealthInputs> = { mode: 'age', endAge: syncedEndAge };
-      if (!wlthState.oneTimeBoostDate) {
+      if (wlthState.oneTimeBoost <= 0 || !wlthState.oneTimeBoostDate) {
         patch.startDate = wlthDefaultStartDate();
       }
       wlthUpdate(patch, true);
@@ -2574,6 +2595,10 @@ const wlthBindEvents = () => {
 
   wlthEl('btn-pin-swap').addEventListener('click', () => {
     if (!wlthPinnedState) return;
+    if (!wlthLastAnalysis?.hasPlan) {
+      wlthShowToast('Enter a valid plan before swapping with Plan A');
+      return;
+    }
     const prevCurrent = wlthCloneInputs(wlthState);
     const nextCurrent = wlthCloneInputs(wlthPinnedState);
     wlthPinnedState = prevCurrent;
@@ -2769,6 +2794,7 @@ const boot = () => {
   wlthInitTheme();
   wlthInitLayout();
   if (!wlthHydratedFromUrl) wlthSaveNow();
+  wlthBindEvents();
   wlthChartsManager = new WealthChartsManager({
     onApply: (action) => {
       const prev = { ...wlthState };
@@ -2781,7 +2807,6 @@ const boot = () => {
     },
     onMilestoneClick: (m) => locateMilestoneRow(m.year, m.periodIndex)
   });
-  wlthBindEvents();
   wlthRender(true);
 };
 

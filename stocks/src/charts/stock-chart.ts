@@ -177,13 +177,22 @@ export class StockChartInstance {
       return;
     }
     this.touchScrubActive = false;
-    this.clearHover();
+    const rect = this.canvas.getBoundingClientRect();
+    const inside =
+      ev.clientX >= rect.left &&
+      ev.clientX <= rect.right &&
+      ev.clientY >= rect.top &&
+      ev.clientY <= rect.bottom;
+    if (!inside) {
+      this.clearHover();
+    }
   };
 
   private onPointerCancel = (): void => {
     this.pointerDownActive = false;
     this.touchScrubActive = false;
     this.touchMovedVertically = false;
+    this.clearHover();
   };
 
   private getPlotGeometry() {
@@ -218,7 +227,9 @@ export class StockChartInstance {
       if (this.options.onHover) {
         const pt = pts[idx];
         const baseline =
-          this.options.series.range === '1d' && this.options.series.previousClose
+          (this.options.series.range === '1d' || this.options.series.range === 'ytd') &&
+          this.options.series.previousClose &&
+          this.options.series.previousClose > 0
             ? this.options.series.previousClose
             : pts[0].close;
         const changeAbs = pt.close - baseline;
@@ -305,7 +316,7 @@ export class StockChartInstance {
 
     const g = this.getPlotGeometry();
     const firstClose =
-      series.range === '1d' && series.previousClose && series.previousClose > 0
+      (series.range === '1d' || series.range === 'ytd') && series.previousClose && series.previousClose > 0
         ? series.previousClose
         : pts[0].close;
     const lastClose = pts[pts.length - 1].close;

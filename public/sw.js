@@ -3,7 +3,7 @@
  * Caches app shell & built assets so the calculator opens reliably anywhere, even with zero signal.
  */
 
-const CACHE_NAME = 'truemortgagemath-v5.17';
+const CACHE_NAME = 'truemortgagemath-v5.18';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -15,14 +15,20 @@ const PRECACHE_URLS = [
   '/wealth/index.html',
   '/wealth/manifest.json',
   '/wealth/favicon.svg',
+  '/wealth/icon-192.png',
+  '/wealth/icon-512.png',
   '/stocks/',
   '/stocks/index.html',
   '/stocks/manifest.json',
   '/stocks/favicon.svg',
+  '/stocks/icon-192.png',
+  '/stocks/icon-512.png',
   '/MarginalTax/',
   '/MarginalTax/index.html',
   '/MarginalTax/manifest.json',
-  '/MarginalTax/favicon.svg'
+  '/MarginalTax/favicon.svg',
+  '/MarginalTax/icon-192.png',
+  '/MarginalTax/icon-512.png'
 ];
 
 const HASHED_ASSET_RE = /\/assets\/.+-[A-Za-z0-9_-]{6,}\.(?:js|css|woff2?)$/;

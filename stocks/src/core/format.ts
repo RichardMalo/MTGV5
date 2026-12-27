@@ -100,7 +100,9 @@ function stkGetMoneyFormatter(currency: string, decimals: 0 | 2 | 4): Intl.Numbe
 export function stkFormatMoney(value: number, currency = 'USD', decimals: 0 | 2 | 4 = 2): string {
   if (!Number.isFinite(value)) return '—';
   const norm = normalizeDisplayCurrency(value, currency);
-  return stkGetMoneyFormatter(norm.code, decimals).format(norm.value);
+  const threshold = Math.pow(10, -decimals) / 2;
+  const clean = Math.abs(norm.value) < threshold ? 0 : norm.value;
+  return stkGetMoneyFormatter(norm.code, decimals).format(clean);
 }
 
 export function stkFormatSignedMoney(value: number, currency = 'USD'): string {
@@ -139,7 +141,9 @@ export function formatSignedPercent(value: number | null | undefined, digits = 2
 
 export function formatPercent(value: number | null | undefined, digits = 2): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-  return `${value.toFixed(digits)}%`;
+  const threshold = Math.pow(10, -digits) / 2;
+  const clean = Math.abs(value) < threshold ? 0 : value;
+  return `${clean.toFixed(digits)}%`;
 }
 
 export function formatShares(shares: number): string {
@@ -181,6 +185,7 @@ export function stkFormatCompactMoney(value: number | null | undefined, currency
   const norm = normalizeDisplayCurrency(value, currency);
   const sym = currencySymbolPrefix(norm.code);
   const abs = Math.abs(norm.value);
+  if (abs < 0.5) return `${sym}0`;
   const sign = norm.value < 0 ? '−' : '';
   if (abs >= 999.995e9) return `${sign}${sym}${(abs / 1e12).toFixed(2)}T`;
   if (abs >= 999.995e6) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
@@ -237,9 +242,13 @@ export function stkEscapeHtml(str: string): string {
 export function csvEscape(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return '';
   const str = String(value);
-  // Neutralize spreadsheet formula triggers on non-numeric text cells (Excel / Sheets / LibreOffice)
+  // Neutralize spreadsheet formula triggers on non-numeric text cells (Excel / Sheets / LibreOffice),
+  // including formulas preceded by leading spaces or control whitespace.
   const isNumericString = /^-?\d+(?:\.\d+)?$/.test(str);
-  const safe = typeof value === 'string' && !isNumericString && /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  const safe =
+    typeof value === 'string' && !isNumericString && (/^\s*[=+\-@]/.test(str) || /^[\t\r\n]/.test(str))
+      ? `'${str}`
+      : str;
   if (/[",\n\r]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }

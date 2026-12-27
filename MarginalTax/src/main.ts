@@ -15,6 +15,7 @@ import {
   analyzeTax,
   calculateProvinceTax,
   computeIncrementalIncomeTypeTax,
+  taxParsePinnedJson,
   taxParseUrlInputs,
   taxSanitizeInputs,
   taxSerializeUrlInputs
@@ -99,8 +100,7 @@ const loadState = (): TaxInputs => {
 
 const loadPinnedState = (): TaxInputs | null => {
   try {
-    const raw = localStorage.getItem(TAX_PINNED_STORAGE_KEY);
-    if (raw) return taxSanitizeInputs(JSON.parse(raw));
+    return taxParsePinnedJson(localStorage.getItem(TAX_PINNED_STORAGE_KEY));
   } catch {
     /* ignore */
   }
@@ -373,6 +373,10 @@ const setThemePopoverOpen = (open: boolean, returnFocus = false) => {
   if (open) {
     ensureThemePopoverDOM();
     setSuitePopoverOpen(false);
+    popover.style.top =
+      window.innerWidth <= 640 ? `${Math.round(trigger.getBoundingClientRect().bottom + 8)}px` : '';
+  } else {
+    popover.style.top = '';
   }
   popover.hidden = !open;
   popover.setAttribute('aria-hidden', String(!open));
@@ -630,7 +634,7 @@ const renderPinnedComparison = (a: TaxAnalysis) => {
 
   deltaTax.hidden = false;
   deltaTax.className = `delta-badge delta-hero ${diffTax <= 0 ? 'good' : 'bad'}`;
-  deltaTax.textContent = `${taxFormatSignedMoney(diffTax)} tax`;
+  deltaTax.textContent = `${taxFormatSignedMoney(diffTax)} tax${state.payMode === 'annual' ? '' : ' / yr'}`;
 
   dStatTax.hidden = false;
   dStatTax.className = `delta-badge ${diffTax <= 0 ? 'good' : 'bad'}`;
@@ -724,15 +728,16 @@ const renderBracketsTables = (a: TaxAnalysis) => {
   const fedCfg = TAX_FEDERAL_CONFIG[s.year];
   const appliedBpaCredit = Math.min(s.federalGrossTax, s.federalBpaCredit);
   const appliedEmpCredit = Math.min(Math.max(0, s.federalGrossTax - appliedBpaCredit), s.federalEmploymentCredit);
+  const fedBpaCapped = s.taxableIncome > 0 && appliedBpaCredit < s.federalBpaCredit - 0.5;
 
   const fedCreditRows = `
     <tr class="tier-credit-row">
-      <td colspan="2">Less Federal Basic Personal Amount (${taxFormatMoney(s.federalBpa)} × ${taxFormatPercent(fedCfg.bpa.creditRate, 0)})</td>
+      <td colspan="2">Less Federal Basic Personal Amount (${taxFormatMoney(s.federalBpa)} × ${taxFormatPercent(fedCfg.bpa.creditRate, 0)})${fedBpaCapped ? ' (capped at tax owed)' : ''}</td>
       <td class="col-num">—</td>
       <td class="col-num good">−${taxFormatMoney(appliedBpaCredit)}</td>
     </tr>
     ${
-      s.federalEmploymentCredit > 0
+      appliedEmpCredit >= 0.5
         ? `<tr class="tier-credit-row">
       <td colspan="2">Less Canada Employment Amount credit${appliedEmpCredit < s.federalEmploymentCredit - 0.5 ? ' (capped at tax owed)' : ''}</td>
       <td class="col-num">—</td>
@@ -741,7 +746,7 @@ const renderBracketsTables = (a: TaxAnalysis) => {
         : ''
     }
     ${
-      s.quebecAbatement > 0
+      s.quebecAbatement >= 0.5
         ? `<tr class="tier-credit-row">
       <td colspan="2">Less Quebec 16.5% Federal Tax Abatement</td>
       <td class="col-num">—</td>
@@ -775,14 +780,16 @@ const renderBracketsTables = (a: TaxAnalysis) => {
     })
     .join('');
 
+  const appliedProvBpaCredit = Math.min(s.provincialGrossTax, s.provincialBpaCredit);
+  const provBpaCapped = s.taxableIncome > 0 && appliedProvBpaCredit < s.provincialBpaCredit - 0.5;
   const provCreditRows = `
     <tr class="tier-credit-row">
-      <td colspan="2">Less ${escapeHtml(s.shortName)} Basic Personal Amount (${taxFormatMoney(s.provincialBpa)} × ${taxFormatPercent(provCfg.bpa.creditRate)})</td>
+      <td colspan="2">Less ${escapeHtml(s.shortName)} Basic Personal Amount (${taxFormatMoney(s.provincialBpa)} × ${taxFormatPercent(provCfg.bpa.creditRate)})${provBpaCapped ? ' (capped at tax owed)' : ''}</td>
       <td class="col-num">—</td>
-      <td class="col-num good">−${taxFormatMoney(Math.min(s.provincialGrossTax, s.provincialBpaCredit))}</td>
+      <td class="col-num good">−${taxFormatMoney(appliedProvBpaCredit)}</td>
     </tr>
     ${
-      s.provincialSurtax > 0
+      s.provincialSurtax >= 0.5
         ? `<tr class="tier-surtax-row">
       <td colspan="2">Plus Ontario Surtax (${s.provincialBasicTax > (provCfg.surtax[1]?.threshold ?? Infinity) ? '20% + 36% tiers / 56% combined' : '20% Tier 1'})</td>
       <td class="col-num">—</td>
@@ -791,7 +798,7 @@ const renderBracketsTables = (a: TaxAnalysis) => {
         : ''
     }
     ${
-      s.ontarioHealthPremium > 0
+      s.ontarioHealthPremium >= 0.5
         ? `<tr class="tier-surtax-row">
       <td colspan="2">Plus Ontario Health Premium (Form ON428)</td>
       <td class="col-num">—</td>
@@ -860,15 +867,13 @@ const render = (forceInputs = false) => {
       `On your next dollar, you keep <strong>${keepCents}¢</strong> and pay <strong>${taxCents}¢</strong>${ohpNote}.`;
   }
 
-  const scopeParts = ['Income tax only — excludes CPP/QPP & EI payroll deductions'];
-  if (s.province === 'ON' && state.includeOhp && s.ontarioHealthPremium > 0) {
-    scopeParts.push('includes Ontario Health Premium');
-  }
-  if (state.includeEmploymentAmount && s.federalEmploymentCredit > 0) {
-    scopeParts.push(`includes Canada Employment Amount (${taxFormatMoney(s.federalEmploymentCredit)} fed credit)`);
-  }
   const scopeCueEl = el('out-hero-scope-cue');
-  if (scopeCueEl) scopeCueEl.textContent = scopeParts.join(' · ');
+  if (scopeCueEl) {
+    scopeCueEl.textContent = computeHeroScopeCue(s, {
+      includeOhp: state.includeOhp,
+      includeEmploymentAmount: state.includeEmploymentAmount
+    });
+  }
 
   // 3 Stat cards
   el('out-total-tax').textContent = taxFormatMoney(s.totalTax);
@@ -1152,6 +1157,9 @@ const bindCurrencyInput = (
 };
 
 const bindEvents = () => {
+  // Prevent accidental Enter-key page reload from #tax-form
+  el<HTMLFormElement>('tax-form')?.addEventListener('submit', (e) => e.preventDefault());
+
   // Province select
   el<HTMLSelectElement>('in-province').addEventListener('change', (e) => {
     const prov = (e.target as HTMLSelectElement).value as ProvinceCode;
@@ -1554,6 +1562,24 @@ const bindEvents = () => {
   });
 
   window.addEventListener('pagehide', flushPendingSave);
+};
+
+export const computeHeroScopeCue = (
+  s: ProvinceTaxResult,
+  options: { includeOhp: boolean; includeEmploymentAmount: boolean }
+): string => {
+  const provCfg = TAX_PROVINCE_CONFIG[s.year][s.province];
+  const scopeParts = ['Income tax only — excludes CPP/QPP & EI payroll deductions'];
+  if (s.province === 'ON' && options.includeOhp && s.ontarioHealthPremium > 0) {
+    scopeParts.push('includes Ontario Health Premium');
+  }
+  const appliedFedBpa = Math.min(s.federalGrossTax, s.federalBpaCredit);
+  const appliedFedEmp = Math.min(Math.max(0, s.federalGrossTax - appliedFedBpa), s.federalEmploymentCredit);
+  const netEmpSaving = appliedFedEmp * (1 - provCfg.federalAbatementRate);
+  if (options.includeEmploymentAmount && netEmpSaving >= 0.5) {
+    scopeParts.push(`includes Canada Employment Amount (${taxFormatMoney(netEmpSaving)} fed credit)`);
+  }
+  return scopeParts.join(' · ');
 };
 
 export const computeNextDollarCents = (marginalRate: number): { keepCents: string; taxCents: string } => {

@@ -260,12 +260,14 @@ export const mtgBuildCsvFilename = (a: Analysis): string => {
   return `truemortgagemath-${c}-${loanSlug}-${rateSlug}.csv`;
 };
 
-const csvCell = (val: string | number): string => {
+export const mtgCsvCell = (val: string | number): string => {
   const s = String(val);
-  // Neutralize spreadsheet formula triggers on text cells (Excel / Google Sheets / LibreOffice)
-  const safe = typeof val === 'string' && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  // Neutralize spreadsheet formula triggers on text cells (Excel / Google Sheets / LibreOffice),
+  // including formulas preceded by leading spaces or control whitespace.
+  const safe = typeof val === 'string' && (/^\s*[=+\-@]/.test(s) || /^[\t\r\n]/.test(s)) ? `'${s}` : s;
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
+const csvCell = mtgCsvCell;
 
 /**
  * Builds a self-documenting payment-by-payment CSV:
@@ -273,15 +275,31 @@ const csvCell = (val: string | number): string => {
  * - Blank separator row
  * - Currency-labeled table header + pure numeric payment rows (spreadsheet formula friendly)
  */
+const isValidIsoDateForExport = (s: string): boolean => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(y, mo - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d;
+};
+
 const appliedLumpSumsForExport = (a: Analysis): Array<{ amount: number; date: string }> => {
   const inp = a.inputs;
-  if (a.plan.numPayments <= 0) return [];
-  const payoffIso = a.plan.payoffDate ? mtgIsoDate(a.plan.payoffDate) : '';
+  const rows = a.plan.rows;
+  if (a.plan.numPayments <= 0 || rows.length === 0) return [];
   const all = [
     ...(inp.oneTimeLumpSum > 0 ? [{ amount: inp.oneTimeLumpSum, date: inp.oneTimeLumpSumDate }] : []),
     ...(inp.additionalLumpSums ?? []).filter((e) => e.amount > 0)
   ];
-  return all.filter((e) => !e.date || (payoffIso !== '' && e.date <= payoffIso));
+  const basePmt = a.plan.basePayment ?? a.basePayment;
+  return all.filter((e) => {
+    const hit = isValidIsoDateForExport(e.date) ? rows.find((r) => mtgIsoDate(r.date) >= e.date) : rows[0];
+    if (!hit) return false;
+    if (hit.n < a.plan.numPayments) return true;
+    return hit.extra > 0.005 && hit.scheduled >= basePmt - 0.005;
+  });
 };
 
 export const mtgBuildScheduleCsv = (a: Analysis): string => {
@@ -339,15 +357,16 @@ export const mtgBuildScheduleCsv = (a: Analysis): string => {
     extraParts.push(`${money(inp.offsetBalance)} offset account`);
   }
 
+  const amortUnit = inp.amortizationYears === 1 ? 'yr' : 'yrs';
   const lines = [
     `Country,${csvCell(`${region.name} (${region.currency} · ${sym})`)}`,
     propertyRow,
-    `Loan Amount,${csvCell(`${money(a.loanAmount)} (${inp.amortizationYears} yrs · ${termDesc})`)}`,
+    `Loan Amount,${csvCell(`${money(a.loanAmount)} (${inp.amortizationYears} ${amortUnit} · ${termDesc})`)}`,
     `Rate & Compounding,${csvCell(`${inp.annualRate}% (${region.compounding} compounding · ${a.effectiveAnnualRate.toFixed(2)}% effective annual)`)}`,
     `Payment Frequency,${csvCell(`${freqInfo.label} (${money(a.plan.regularPayment, true)} ${freqInfo.noun} · Start: ${inp.startDate})`)}`,
     `Extra Payments,${csvCell(extraParts.length > 0 ? extraParts.join(' | ') : 'None')}`,
     '',
-    `Payment #,Date,Payment (${sym}),Interest (${sym}),Principal (${sym}),Extra (${sym}),Balance (${sym}),Cumulative Interest (${sym}),Cumulative Principal / Equity (${sym})`
+    `Payment #,Date,Payment (${sym}),Interest (${sym}),Principal (${sym}),Extra (${sym}),Balance (${sym}),Cumulative Interest (${sym}),Cumulative Principal Paid (${sym})`
   ];
   let cumInterest = 0;
   let cumPrincipal = 0;
@@ -408,8 +427,9 @@ export const mtgBuildExecutiveSummary = (
 
   const effectiveTermYears = inp.termYears > 0 && inp.termYears <= inp.amortizationYears ? inp.termYears : 0;
   const termLabel = effectiveTermYears > 0 ? ` | ${effectiveTermYears}-Yr ${region.termLabel}` : '';
+  const amortUnit = inp.amortizationYears === 1 ? 'yr' : 'yrs';
   lines.push(
-    `Loan: ${money(a.loanAmount)} | Rate: ${inp.annualRate}% (${region.compounding}) | ${inp.amortizationYears} yrs${termLabel} | ${MTG_FREQUENCIES[inp.frequency].label}`
+    `Loan: ${money(a.loanAmount)} | Rate: ${inp.annualRate}% (${region.compounding}) | ${inp.amortizationYears} ${amortUnit}${termLabel} | ${MTG_FREQUENCIES[inp.frequency].label}`
   );
 
   const freqNoun = MTG_FREQUENCIES[inp.frequency].noun;

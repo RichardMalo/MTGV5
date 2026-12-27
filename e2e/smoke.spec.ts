@@ -347,6 +347,38 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     await page.keyboard.press('Enter');
     await expect(balanceCanvas).toHaveAttribute('data-highlight-period', '43');
 
+    // P1-9: Secondary milestone chip keyboard activation spotlights the focused chip's milestone,
+    // and mobile milestone pips are never wrapped in aria-hidden="true"
+    await page.click('.schedule-header-switch [data-schedule-view="yearly"]');
+    if ((await page.locator('#payoff-section').getAttribute('open')) === null) {
+      await page.click('#payoff-section > summary');
+    }
+    await page.fill('#in-extra', '2000');
+    const multiChipRow = page.locator('#schedule-body tr').filter({
+      has: page.locator('.milestone-badge-desktop .milestone-chip-link >> nth=1')
+    }).first();
+    await expect(multiChipRow).toBeVisible();
+    const secondChip = multiChipRow.locator('.milestone-badge-desktop .milestone-chip-link').nth(1);
+    const secondMilestoneKey = (await secondChip.getAttribute('data-milestone'))!;
+    expect(secondMilestoneKey).toBeTruthy();
+    await secondChip.focus();
+    await page.keyboard.press('Enter');
+    await expect(balanceCanvas).toHaveAttribute('data-highlight-milestone', secondMilestoneKey);
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    const ariaHiddenFocusableCount = await page.evaluate(() => {
+      const pips = document.querySelectorAll('#schedule-body .milestone-pip-mobile');
+      let violations = 0;
+      pips.forEach((pip) => {
+        if (pip.getAttribute('aria-hidden') === 'true' || pip.closest('[aria-hidden="true"]')) {
+          violations += 1;
+        }
+      });
+      return { pipCount: pips.length, violations };
+    });
+    expect(ariaHiddenFocusableCount.pipCount).toBeGreaterThan(0);
+    expect(ariaHiddenFocusableCount.violations).toBe(0);
+
     // Highlight briefly illuminates then clears automatically
     await expect(balanceCanvas).not.toHaveAttribute('data-highlight-period', /.+/, { timeout: 4500 });
   });
@@ -1333,7 +1365,7 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
     expect(csvLines[4]).toContain('Monthly');
     expect(csvLines[5]).toContain('+£200/mo');
     expect(csvLines[7]).toContain('Payment (£)');
-    expect(csvLines[7]).toContain('Cumulative Principal / Equity (£)');
+    expect(csvLines[7]).toContain('Cumulative Principal Paid (£)');
     expect(csvContent).not.toContain('$');
 
     // 3. Dark luminance theme (Scale 5 Obsidian) + Print Statement audit: clean white background, dark text, zero UI chrome

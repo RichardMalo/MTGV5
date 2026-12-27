@@ -565,8 +565,12 @@ export const mtgTippingChart: MtgInsightChart = {
     if (p.crossYears === null) {
       return `Interest outweighs principal for the life of this loan. Extra payments are the fastest way to flip that.`;
     }
+    const hasLump = a.inputs.annualLumpSum > 0 || getAppliedLumpSums(a).length > 0;
+    const payPhrase = hasLump
+      ? 'more of your annualized payments (including lump sums) go'
+      : 'more of every payment goes';
     if (a.hasStrategy && base.crossYears !== null && base.crossYears - p.crossYears > 0.25) {
-      return `From ${mtgBold(monthYear(a, p.crossDate))}, more of every payment goes to ${mtgBold('you')} than the bank — ${mtgBold(
+      return `From ${mtgBold(monthYear(a, p.crossDate))}, ${payPhrase} to ${mtgBold('you')} than the bank — ${mtgBold(
         mtgFormatDuration((base.crossYears - p.crossYears) * 12)
       )} sooner than without extras.`;
     }
@@ -1306,6 +1310,7 @@ export const mtgExtraChart: MtgInsightChart = {
     const p = d.sweep?.points[i];
     if (!p) return '';
     const regionCap = MTG_REGIONS[a.inputs.country].prepaymentCap;
+    const isCurrentExtra = Math.abs(p.extraMonthly - a.inputs.extraMonthly) < 0.05;
     const peakScheduledLump =
       regionCap !== undefined
         ? evaluateScheduledLumpSums(
@@ -1313,7 +1318,9 @@ export const mtgExtraChart: MtgInsightChart = {
             collectOneTimeLumpSums(a.inputs),
             a.inputs.frequency,
             a.inputs.amortizationYears,
-            a.plan.numPayments
+            p.numPayments,
+            isCurrentExtra ? a.plan.rows : undefined,
+            isCurrentExtra ? a.plan.basePayment : undefined
           ).peakYearAmount
         : 0;
     const overCap =
@@ -1327,7 +1334,6 @@ export const mtgExtraChart: MtgInsightChart = {
       ) +
         peakScheduledLump >
         a.loanAmount * regionCap + 0.5;
-    const isCurrentExtra = Math.abs(p.extraMonthly - a.inputs.extraMonthly) < 0.05;
     return `
       <div class="tip-header">${p.extraMonthly > 0 ? `+${money(a, p.extraMonthly)} / month extra` : 'No extra payment'}</div>
       <div class="tip-row good"><span>Interest saved:</span> <strong>${money(a, p.interestSaved)}</strong></div>

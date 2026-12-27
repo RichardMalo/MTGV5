@@ -15,6 +15,7 @@ import {
   mtgRound2,
   paymentDate,
   periodicRate,
+  resolveEffectiveTermYears,
   mtgSanitizeInputs,
   mtgSerializeUrlInputs,
   simulateScheduleSummary
@@ -24,6 +25,7 @@ import {
   mtgBuildCsvFilename,
   mtgBuildExecutiveSummary,
   mtgBuildScheduleCsv,
+  mtgCsvCell,
   mtgCurrencySymbol,
   mtgFormatCurrencyInput,
   mtgFormatDuration,
@@ -1058,7 +1060,7 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     expect(lines[5]).toBe('Extra Payments,None');
     expect(lines[6]).toBe('');
     expect(lines[7]).toBe(
-      'Payment #,Date,Payment ($),Interest ($),Principal ($),Extra ($),Balance ($),Cumulative Interest ($),Cumulative Principal / Equity ($)'
+      'Payment #,Date,Payment ($),Interest ($),Principal ($),Extra ($),Balance ($),Cumulative Interest ($),Cumulative Principal Paid ($)'
     );
     const lastCols = lines.at(-1)!.split(',');
     expect(parseFloat(lastCols[7]!)).toBeCloseTo(a.plan.totalInterest, 1);
@@ -1107,7 +1109,7 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     expect(ukLines[5]).toContain('£5,000/yr');
     expect(ukLines[5]).toContain('£10,000 one-time');
     expect(ukLines[7]).toBe(
-      'Payment #,Date,Payment (£),Interest (£),Principal (£),Extra (£),Balance (£),Cumulative Interest (£),Cumulative Principal / Equity (£)'
+      'Payment #,Date,Payment (£),Interest (£),Principal (£),Extra (£),Balance (£),Cumulative Interest (£),Cumulative Principal Paid (£)'
     );
 
     const ukBrief = mtgBuildExecutiveSummary(uk);
@@ -1677,5 +1679,152 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     const brief = mtgBuildExecutiveSummary(shortAmort);
     expect(brief).toContain('| 3 yrs |');
     expect(brief).not.toContain('5-Yr Term');
+  });
+
+  it('does not treat a final-payment lump sum with $0 applied extra as an active strategy or export entry (P0-9)', () => {
+    const baseline = analyzeMortgage(
+      base({
+        country: 'CA',
+        homePrice: 770_000,
+        downPayment: 154_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        startDate: '2026-01-01'
+      })
+    );
+    const lastPayoffIso = mtgIsoDate(baseline.plan.payoffDate!);
+
+    // Lump sum dated on final payment (and 10 days before final payment) where scheduled >= owing -> $0 extra applied
+    for (const lumpDate of [lastPayoffIso, '2050-12-20']) {
+      const finalLump = analyzeMortgage(
+        base({
+          country: 'CA',
+          homePrice: 770_000,
+          downPayment: 154_000,
+          annualRate: 5,
+          amortizationYears: 25,
+          startDate: '2026-01-01',
+          oneTimeLumpSum: 200_000,
+          oneTimeLumpSumDate: lumpDate
+        })
+      );
+      expect(finalLump.plan.rows.at(-1)!.extra).toBe(0);
+      expect(finalLump.hasStrategy).toBe(false);
+      expect(finalLump.interestSaved).toBe(0);
+      expect(getAppliedLumpSums(finalLump)).toEqual([]);
+      expect(finalLump.notes.some((n) => n.level === 'warn')).toBe(false);
+      expect(finalLump.notes.some((n) => n.text.includes("isn't applied"))).toBe(true);
+
+      const csvLines = mtgBuildScheduleCsv(finalLump).split('\n');
+      expect(csvLines[5]).toBe('Extra Payments,None');
+      const brief = mtgBuildExecutiveSummary(finalLump);
+      expect(brief).not.toContain('One-Time Lump Sum');
+      expect(brief).not.toContain('200,000');
+    }
+
+    // Conversely, a final-payment lump sum that genuinely pays off remaining principal (extra > 0) stays applied
+    const realFinalPayoff = analyzeMortgage(
+      base({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 200_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        startDate: '2026-01-01',
+        oneTimeLumpSum: 500_000,
+        oneTimeLumpSumDate: '2026-02-01'
+      })
+    );
+    expect(realFinalPayoff.plan.numPayments).toBe(2);
+    expect(realFinalPayoff.plan.rows.at(-1)!.extra).toBeGreaterThan(100_000);
+    expect(realFinalPayoff.hasStrategy).toBe(true);
+    expect(getAppliedLumpSums(realFinalPayoff)).toHaveLength(1);
+    expect(mtgBuildScheduleCsv(realFinalPayoff).split('\n')[5]).toContain('$500,000 one-time');
+    expect(mtgBuildExecutiveSummary(realFinalPayoff)).toContain('$500,000');
+  });
+
+  it('clamps effective term pills to Full (0) whenever term exceeds amortization or after switching countries (P2-1)', () => {
+    expect(resolveEffectiveTermYears(5, 3)).toBe(0);
+    expect(resolveEffectiveTermYears(5, 5)).toBe(5);
+    expect(resolveEffectiveTermYears(2, 3)).toBe(2);
+    expect(resolveEffectiveTermYears(0, 25)).toBe(0);
+    expect(resolveEffectiveTermYears(MTG_REGIONS.UK.defaultTermYears, 1)).toBe(0);
+    expect(resolveEffectiveTermYears(MTG_REGIONS.CA.defaultTermYears, 3)).toBe(0);
+  });
+
+  it('applies +$0.50 prepayment-cap tolerance, formats sub-$1 payment increases with cents, omits $0 US PMI, and hardens CSV cells (P3-1, P3-2, P3-3, P3-7, P3-9)', () => {
+    // P3-1: extraMonthly = 10,266.67 * 12 = 123,200.04 vs $123,200 cap (within $0.50) -> no contradictory cap warning
+    const atCap = analyzeMortgage(
+      base({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 616_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        extraMonthly: 10_266.67
+      })
+    );
+    expect(atCap.notes.some((n) => n.level === 'warn' && n.text.includes('limit penalty-free prepayments'))).toBe(false);
+
+    const overCap = analyzeMortgage(
+      base({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 616_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        extraMonthly: 10_267.5
+      })
+    );
+    expect(overCap.notes.some((n) => n.level === 'warn' && n.text.includes('limit penalty-free prepayments'))).toBe(true);
+
+    // P3-2: Sub-$0.50 payment increase displays exact cents instead of "$0"
+    const basePmt = computeBasePayment(base({ country: 'CA', mode: 'existing', currentBalance: 400_000, annualRate: 5, amortizationYears: 25 })).basePayment;
+    const tinyInc = analyzeMortgage(
+      base({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 400_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        paymentIncreaseEnabled: true,
+        customPayment: mtgRound2(basePmt + 0.25)
+      })
+    );
+    const incNote = tinyInc.notes.find((n) => n.text.includes('Payment increase active'));
+    expect(incNote?.text).toContain('$0.25');
+    expect(incNote?.text).toContain('$3.00/year');
+
+    // P3-3: US PMI rounding to $0.00 on a tiny loan does not set insurance.kind = 'pmi'
+    const tinyUs = analyzeMortgage(
+      base({
+        country: 'US',
+        mode: 'purchase',
+        homePrice: 50,
+        downPayment: 5,
+        annualRate: 5,
+        amortizationYears: 30,
+        pmiRate: 0.1
+      })
+    );
+    expect(tinyUs.insurance.kind).toBe('none');
+    expect(tinyUs.insurance.pmiMonthly).toBe(0);
+
+    // P3-7: Extreme tiny accelerated loan avoids >1.5x balloon
+    const tinyAccel = buildSchedule({
+      principal: 10,
+      annualRate: 25,
+      compounding: 'monthly',
+      years: 30,
+      frequency: 'accelerated-weekly',
+      startDate: '2026-01-01'
+    });
+    expect(tinyAccel.rows.at(-1)!.balance).toBe(0);
+    expect(tinyAccel.rows.at(-1)!.scheduled).toBeLessThanOrEqual(tinyAccel.basePayment! * 1.5 + 0.01);
+
+    // P3-9: CSV formula injection neutralizes leading whitespace & newlines before = + - @
+    expect(mtgCsvCell(' =HYPERLINK("http://evil")')).toBe('"\' =HYPERLINK(""http://evil"")"');
+    expect(mtgCsvCell('\n=1+1')).toBe('"\'\n=1+1"');
+    expect(mtgCsvCell('Normal text')).toBe('Normal text');
   });
 });

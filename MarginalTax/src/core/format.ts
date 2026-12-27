@@ -194,6 +194,12 @@ export const taxBuildCsvFilename = (a: TaxAnalysis): string => {
   return `truemarginaltax-${a.inputs.province}-${a.inputs.year}-${incSlug}.csv`;
 };
 
+export const taxCsvCell = (val: string | number): string => {
+  const s = String(val);
+  const safe = typeof val === 'string' && (/^\s*[=+\-@]/.test(s) || /^[\t\r\n]/.test(s)) ? `'${s}` : s;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+
 export const taxBuildComparisonCsv = (a: TaxAnalysis): string => {
   const optTags: string[] = [];
   if (a.inputs.province === 'ON' && a.inputs.includeOhp) optTags.push('Incl. ON Health Premium');
@@ -201,14 +207,14 @@ export const taxBuildComparisonCsv = (a: TaxAnalysis): string => {
   const scopeNote = `${optTags.length > 0 ? ` · ${optTags.join(', ')}` : ''} · Income tax only (excl. CPP/QPP & EI)`;
   const titleLine = `Canada ${a.inputs.year} Personal Tax Comparison — Gross Income: ${taxFormatMoney(a.inputs.income)}${a.selected.rrspDeduction > 0 ? ` (RRSP Deduction: ${taxFormatMoney(a.selected.rrspDeduction)})` : ''}${scopeNote}`;
   const lines = [
-    `"${titleLine.replace(/"/g, '""')}"`,
+    taxCsvCell(titleLine),
     'Province,Code,Gross Income,RRSP Deduction,Taxable Income,Federal Tax,Provincial/Territorial Tax,Total Tax Payable,After-Tax Income,Average Tax Rate,Marginal Tax Rate,Marginal Capital Gains,Marginal Eligible Dividends,Marginal Ineligible Dividends'
   ];
 
   for (const r of a.allProvinces) {
     lines.push(
       [
-        `"${r.provinceName}"`,
+        taxCsvCell(r.provinceName),
         r.province,
         r.grossIncome.toFixed(2),
         r.rrspDeduction.toFixed(2),
@@ -237,7 +243,9 @@ export const taxBuildExecutiveSummary = (a: TaxAnalysis, pinned?: TaxAnalysis | 
     `Total Tax Payable: ${taxFormatMoney(s.totalTax)} (Federal ${taxFormatMoney(s.federalTax)} + Provincial ${taxFormatMoney(s.provincialTax)})`,
     `Average Tax Rate: ${taxFormatPercent(s.averageRate)} · Keep Rate: ${taxFormatPercent(s.keepRate)}`,
     `Marginal Tax Rates: Ordinary ${taxFormatPercent(s.marginal.ordinary)} | Capital Gains ${taxFormatPercent(s.marginal.capitalGains)} | Eligible Div ${taxFormatPercent(s.marginal.eligibleDividends)} | Ineligible Div ${taxFormatPercent(s.marginal.nonEligibleDividends)}`,
-    `Tax Freedom Day: ${s.taxFreedomDateLabel}, ${s.year}`
+    s.grossIncome > 0
+      ? `Tax Freedom Day: ${s.taxFreedomDateLabel}, ${s.year}`
+      : 'Tax Freedom Day: N/A (no earned income)'
   ];
 
   if (a.rrspTaxSavings >= 1) {

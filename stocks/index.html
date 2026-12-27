@@ -19,23 +19,31 @@
       content="An atelier-grade, private stock portfolio tracker. 500+ S&amp;P 500 stocks and Canadian TSX tickers with micro logos, industry-relative P/E valuation bubbles, live quotes, and interactive charts. 100% client-side."
     />
     <meta property="og:url" content="https://truemortgagemath.com/stocks/" />
-    <meta property="og:image" content="https://truemortgagemath.com/assets/og-image.png" />
+    <meta property="og:image" content="https://truemortgagemath.com/stocks/og-image.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="True Stock Tracker — Private US, TSX, and global portfolio valuation tracker"
+    />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="True Stock Tracker — Atelier Portfolio &amp; Market Valuation Tracker" />
     <meta
       name="twitter:description"
       content="An atelier-grade, private stock portfolio tracker. 500+ S&amp;P 500 stocks and Canadian TSX tickers with micro logos, industry-relative P/E valuation bubbles, live quotes, and interactive charts. 100% client-side."
     />
-    <meta name="twitter:image" content="https://truemortgagemath.com/assets/og-image.png" />
+    <meta name="twitter:image" content="https://truemortgagemath.com/stocks/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="True Stock Tracker — Private US, TSX, and global portfolio valuation tracker"
+    />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#090b10" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#ccced2" media="(prefers-color-scheme: light)" />
     <link rel="icon" type="image/svg+xml" href="/stocks/favicon.svg" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/stocks/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/stocks/apple-touch-icon.png" />
     <link rel="manifest" href="/stocks/manifest.json" />
     <script>
       (function () {
@@ -76,6 +84,7 @@
     <link rel="stylesheet" href="./src/styles/main.css" />
   </head>
   <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="app-header">
       <div class="brand-switcher" id="brand-switcher">
         <div class="brand" id="brand-trigger">
@@ -374,7 +383,7 @@
       </div>
     </div>
 
-    <main class="shell">
+    <main id="main-content" class="shell" tabindex="-1">
       <div id="sr-summary" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
       <!-- ================= CONTINUOUSLY SAVABLE PORTFOLIO TABS BAR ================= -->
@@ -563,7 +572,7 @@
 
             <div class="card stat">
               <div class="stat-label-row">
-                <span class="stat-label">Portfolio P/E</span>
+                <span class="stat-label" id="out-portfolio-pe-label">Portfolio P/E</span>
                 <span class="stat-pe-slot" id="out-portfolio-pe-bubble"></span>
               </div>
               <div class="stat-value" id="out-div-yield">—</div>
@@ -871,8 +880,8 @@
             <!-- Mode Switch: Add / Subtract / Set -->
             <form id="position-form" class="composer-form" autocomplete="off" novalidate>
               <div class="field">
-                <label>Position Adjustment</label>
-                <div class="segmented segmented-3" role="radiogroup" aria-label="Position adjustment mode">
+                <span class="field-label" id="label-pos-mode">Position Adjustment</span>
+                <div class="segmented segmented-3" role="radiogroup" aria-labelledby="label-pos-mode">
                   <button type="button" class="seg-btn active" data-pos-mode="add" role="radio" aria-checked="true" tabindex="0">+ Add Shares</button>
                   <button type="button" class="seg-btn" data-pos-mode="subtract" role="radio" aria-checked="false" tabindex="-1">− Subtract</button>
                   <button type="button" class="seg-btn" data-pos-mode="set" role="radio" aria-checked="false" tabindex="-1">Set Exact</button>
@@ -991,12 +1000,12 @@
                 In local development, Yahoo Finance is proxied automatically at <code>/api/market</code>.
                 On static hosting, direct browser feeds work automatically — or paste your own custom proxy URL below.
               </p>
-              <div class="datasource-row">
+              <form class="datasource-row" id="datasource-form">
                 <div class="input-wrap compact-wrap grow">
-                  <input id="in-api-base" type="url" aria-label="Custom market proxy URL" placeholder="https://your-yahoo-proxy.workers.dev (blank = local proxy)" />
+                  <input id="in-api-base" type="url" aria-label="Custom market proxy URL" placeholder="https://your-yahoo-proxy.workers.dev (blank = automatic feed)" />
                 </div>
-                <button type="button" class="btn-accent-sm" id="btn-save-api-base">Save</button>
-              </div>
+                <button type="submit" class="btn-accent-sm" id="btn-save-api-base">Save</button>
+              </form>
             </div>
           </div>
         </div>
@@ -1005,7 +1014,7 @@
       <footer class="disclaimer">
         <p>
           For informational &amp; personal portfolio tracking only — no order execution or brokerage functionality.
-          Live quotes, fundamentals, and historical prices are retrieved from Yahoo Finance (with TradingView and CNBC direct-feed fallbacks on static deployments); industry P/E bubbles reflect rough GICS sector/sub-industry averages, and Graham's Valuation uses Benjamin Graham's revised formula V = EPS × (8.5 + 2g) × 4.4 ÷ Y with Moody's AAA corporate bond yields via FRED (or a fallback benchmark when offline).
+          Live quotes, fundamentals, and historical prices are retrieved from Yahoo Finance (with TradingView and CNBC direct-feed fallbacks on static deployments); industry P/E bubbles reflect rough GICS sector/sub-industry averages, and Graham's Valuation uses Benjamin Graham's revised formula V = EPS × (8.5 + 2g) × 4.4 ÷ Y with Moody's AAA corporate bond yields via FRED (or a live TradingView US 20Y + 0.65% estimate on static deployments, with an offline fallback benchmark).
           All holdings are stored 100% locally in your browser with zero accounts, tracking, or cloud storage.
         </p>
       </footer>
@@ -1039,8 +1048,8 @@
         <div class="share-modal-body">
           <!-- Scope Switcher (only visible when >1 non-empty tab exists) -->
           <div class="field" id="share-scope-field" hidden>
-            <label>What to share</label>
-            <div class="segmented segmented-2" role="radiogroup" aria-label="Share scope">
+            <span class="field-label" id="label-share-scope">What to share</span>
+            <div class="segmented segmented-2" role="radiogroup" aria-labelledby="label-share-scope">
               <button type="button" class="seg-btn active" data-share-scope="current" role="radio" aria-checked="true" tabindex="0" id="btn-share-scope-current">
                 Active Tab
               </button>
@@ -1052,8 +1061,8 @@
 
           <!-- Privacy Controls -->
           <div class="field">
-            <label>Privacy level</label>
-            <div class="segmented segmented-3" role="radiogroup" aria-label="Share privacy mode">
+            <span class="field-label" id="label-share-privacy">Privacy level</span>
+            <div class="segmented segmented-3" role="radiogroup" aria-labelledby="label-share-privacy">
               <button type="button" class="seg-btn active" data-share-privacy="full" role="radio" aria-checked="true" tabindex="0">
                 Full Details
               </button>

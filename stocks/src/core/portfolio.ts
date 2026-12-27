@@ -47,6 +47,73 @@ import {
 export const STK_HOLDINGS_STORAGE_KEY = 'truestock:holdings:v2';
 export const STK_PORTFOLIOS_STORAGE_KEY = 'truestock:portfolios:v1';
 
+const STK_SECTOR_TO_GICS: Readonly<Record<string, string>> = {
+  technology: 'Information Technology',
+  'information technology': 'Information Technology',
+  'electronic technology': 'Information Technology',
+  'technology services': 'Information Technology',
+  healthcare: 'Health Care',
+  'health care': 'Health Care',
+  'health technology': 'Health Care',
+  'health services': 'Health Care',
+  financials: 'Financials',
+  'financial services': 'Financials',
+  finance: 'Financials',
+  'consumer cyclical': 'Consumer Discretionary',
+  'consumer discretionary': 'Consumer Discretionary',
+  'consumer durables': 'Consumer Discretionary',
+  'consumer services': 'Consumer Discretionary',
+  'retail trade': 'Consumer Discretionary',
+  'consumer defensive': 'Consumer Staples',
+  'consumer staples': 'Consumer Staples',
+  'consumer non-durables': 'Consumer Staples',
+  'communication services': 'Communication Services',
+  communications: 'Communication Services',
+  'basic materials': 'Materials',
+  materials: 'Materials',
+  'non-energy minerals': 'Materials',
+  'process industries': 'Materials',
+  energy: 'Energy',
+  'energy minerals': 'Energy',
+  industrials: 'Industrials',
+  'producer manufacturing': 'Industrials',
+  'industrial services': 'Industrials',
+  transportation: 'Industrials',
+  'commercial services': 'Industrials',
+  'distribution services': 'Industrials',
+  utilities: 'Utilities',
+  'real estate': 'Real Estate',
+  etf: 'ETF',
+  'exchange traded fund': 'ETF',
+  equity: 'Other',
+  other: 'Other'
+};
+
+/** Normalizes Yahoo/Morningstar & TradingView sector strings to standard GICS names. */
+export function normalizeGicsSector(raw: string | null | undefined, fallback = 'Other'): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return fallback;
+  return STK_SECTOR_TO_GICS[trimmed.toLowerCase()] ?? trimmed;
+}
+
+/**
+ * Applies or resets a holding's custom Graham growth rate (g) cleanly.
+ * When `inSharedPreview` is true, mutates only the in-memory preview holding without persisting to saved tabs.
+ */
+export function updateHoldingGrahamGrowthRate(
+  holdings: readonly PortfolioHolding[],
+  symbol: string,
+  growthRate: number | undefined,
+  inSharedPreview: boolean
+): { updated: boolean; shouldPersist: boolean } {
+  const sym = symbol.trim().toUpperCase();
+  const holding = holdings.find((h) => h.symbol.toUpperCase() === sym);
+  if (!holding) return { updated: false, shouldPersist: false };
+  holding.grahamGrowthRate = growthRate !== undefined ? Math.round(growthRate * 10) / 10 : undefined;
+  holding.updatedAt = Date.now();
+  return { updated: true, shouldPersist: !inSharedPreview };
+}
+
 /** Reference FX rates (1 unit of currency → USD) for international tickers when live FX is unavailable */
 const STK_FALLBACK_TO_USD_FX: Readonly<Record<string, number>> = {
   USD: 1,
@@ -173,7 +240,7 @@ export function getFxMultiplier(
 
 /**
  * Merges duplicate tickers across multiple portfolio tabs for combined share/summary rollups
- * (summing shares and computing weighted-average cost across costed lots).
+ * (summing shares and computing weighted-average cost only when every merged lot is costed).
  */
 export function mergeHoldingsForSummary(holdings: readonly PortfolioHolding[]): PortfolioHolding[] {
   const bySym = new Map<string, { holding: PortfolioHolding; costedShares: number; totalBookCost: number }>();
@@ -184,7 +251,7 @@ export function mergeHoldingsForSummary(holdings: readonly PortfolioHolding[]): 
     const hasCost = h.avgCost !== null && Number.isFinite(h.avgCost) && h.avgCost > 0;
     if (!prev) {
       bySym.set(sym, {
-        holding: { ...h, symbol: sym },
+        holding: { ...h, symbol: sym, avgCost: hasCost ? h.avgCost! : null },
         costedShares: hasCost ? h.shares : 0,
         totalBookCost: hasCost ? h.shares * h.avgCost! : 0
       });
@@ -192,10 +259,11 @@ export function mergeHoldingsForSummary(holdings: readonly PortfolioHolding[]): 
       const nextShares = Math.round((prev.holding.shares + h.shares) * 10000) / 10000;
       const nextCostedShares = prev.costedShares + (hasCost ? h.shares : 0);
       const nextBookCost = prev.totalBookCost + (hasCost ? h.shares * h.avgCost! : 0);
+      const allLotsCosted = nextCostedShares > 0 && Math.abs(nextCostedShares - nextShares) < 1e-6;
       prev.holding = {
         ...prev.holding,
         shares: nextShares,
-        avgCost: nextCostedShares > 0 ? Math.round((nextBookCost / nextCostedShares) * 10000) / 10000 : null,
+        avgCost: allLotsCosted ? Math.round((nextBookCost / nextCostedShares) * 10000) / 10000 : null,
         manualPrice: prev.holding.manualPrice ?? h.manualPrice,
         grahamGrowthRate: prev.holding.grahamGrowthRate ?? h.grahamGrowthRate
       };
@@ -204,6 +272,28 @@ export function mergeHoldingsForSummary(holdings: readonly PortfolioHolding[]): 
     }
   }
   return Array.from(bySym.values(), (v) => v.holding);
+}
+
+/**
+ * Restores a holdings snapshot onto the exact portfolio tab it originated from,
+ * preventing Undo callbacks from overwriting a different tab after switching tabs or previews.
+ */
+export function restoreTabHoldingsSnapshot(
+  tabs: readonly PortfolioTab[],
+  targetTabId: string,
+  snapshot: readonly PortfolioHolding[],
+  activeTabId: string,
+  inSharedPreview: boolean
+): { restored: boolean; nextActiveHoldings: PortfolioHolding[] | null } {
+  const targetTab = tabs.find((t) => t.id === targetTabId);
+  if (!targetTab) return { restored: false, nextActiveHoldings: null };
+  const cloned = snapshot.map((h) => ({ ...h }));
+  targetTab.holdings = cloned;
+  targetTab.updatedAt = Date.now();
+  return {
+    restored: true,
+    nextActiveHoldings: !inSharedPreview && activeTabId === targetTabId ? cloned : null
+  };
 }
 
 export function inferAssetType(opts: {
@@ -225,6 +315,9 @@ export type PositionActionMode = 'add' | 'subtract' | 'set';
 export const STK_MIN_SHARES = 0.0001;
 export const STK_MAX_SHARES = 1_000_000_000;
 export const STK_MAX_AVG_COST = 10_000_000;
+export const STK_VALID_SYMBOL_RE = /^[A-Z0-9.\-^=]{1,16}$/;
+export const STK_MAX_HOLDINGS_PER_TAB = 200;
+export const STK_MAX_SHARED_TABS = 20;
 
 export interface PositionMutationInput {
   symbol: string;
@@ -261,7 +354,13 @@ export function mutateHoldings(
   input: PositionMutationInput
 ): PositionMutationResult {
   const symbol = input.symbol.trim().toUpperCase();
-  if (!symbol || !Number.isFinite(input.shares) || input.shares < 0 || input.shares > STK_MAX_SHARES) {
+  if (
+    !symbol ||
+    !STK_VALID_SYMBOL_RE.test(symbol) ||
+    !Number.isFinite(input.shares) ||
+    input.shares < 0 ||
+    input.shares > STK_MAX_SHARES
+  ) {
     return { holdings: [...current], action: 'noop', symbol, resultingShares: 0 };
   }
 
@@ -294,7 +393,7 @@ export function mutateHoldings(
   }
 
   const resolvedName = input.name || existing?.name || catalog?.name || symbol;
-  const resolvedSector = input.sector || existing?.sector || catalog?.sector || 'Other';
+  const resolvedSector = normalizeGicsSector(input.sector || existing?.sector || catalog?.sector, 'Other');
   const resolvedCurrency = inferCurrency(symbol, input.currency || existing?.currency);
   const resolvedAssetType = inferAssetType({
     assetType: input.assetType ?? existing?.assetType,
@@ -361,13 +460,11 @@ export function mutateHoldings(
       return { holdings: next, action: 'noop', symbol, resultingShares: existing.shares };
     }
     const newTotalShares = Math.round((existing.shares + cleanShares) * 10000) / 10000;
-    let newAvgCost: number | null = existing.avgCost;
+    let newAvgCost: number | null = null;
     if (existing.avgCost !== null && cleanCost !== null) {
       const totalCost = existing.shares * existing.avgCost + cleanShares * cleanCost;
       const weighted = Math.round((totalCost / newTotalShares) * 10000) / 10000;
-      newAvgCost = Number.isFinite(weighted) && weighted <= STK_MAX_AVG_COST ? weighted : existing.avgCost;
-    } else if (existing.avgCost === null && cleanCost !== null) {
-      newAvgCost = cleanCost;
+      newAvgCost = Number.isFinite(weighted) && weighted <= STK_MAX_AVG_COST ? weighted : null;
     }
     next[idx] = {
       ...existing,
@@ -504,10 +601,11 @@ export function computePortfolioSummary(
     const marketValueDisplay = marketValue * fxRateToDisplay;
 
     const bookCost = holding.avgCost !== null && holding.avgCost > 0 ? holding.avgCost * holding.shares : null;
-    const bookCostDisplay = bookCost !== null ? bookCost * fxRateToDisplay : null;
+    const hasValidFx = fxRateToDisplay > 0;
+    const bookCostDisplay = bookCost !== null && hasValidFx ? bookCost * fxRateToDisplay : null;
     const unrealizedGainLoss = bookCost !== null && price > 0 ? marketValue - bookCost : null;
     const unrealizedGainLossDisplay =
-      unrealizedGainLoss !== null ? unrealizedGainLoss * fxRateToDisplay : null;
+      unrealizedGainLoss !== null && hasValidFx ? unrealizedGainLoss * fxRateToDisplay : null;
     const unrealizedGainLossPct =
       bookCost !== null && bookCost > 0 && unrealizedGainLoss !== null
         ? (unrealizedGainLoss / bookCost) * 100
@@ -810,17 +908,19 @@ export function deserializeHoldings(raw: string | null): PortfolioHolding[] | nu
     const seen = new Set<string>();
     const out: PortfolioHolding[] = [];
     for (const item of parsed) {
+      if (out.length >= STK_MAX_HOLDINGS_PER_TAB) break;
       if (
         !item ||
         typeof item.symbol !== 'string' ||
         typeof item.shares !== 'number' ||
         !Number.isFinite(item.shares) ||
-        item.shares <= 0
+        item.shares < STK_MIN_SHARES ||
+        item.shares > STK_MAX_SHARES
       ) {
         continue;
       }
       const sym = String(item.symbol).trim().toUpperCase();
-      if (!sym || seen.has(sym)) continue;
+      if (!sym || !STK_VALID_SYMBOL_RE.test(sym) || seen.has(sym)) continue;
       seen.add(sym);
       const cat = STK_CATALOG_BY_SYMBOL.get(sym);
       const name = String(item.name || cat?.name || sym);
@@ -835,13 +935,22 @@ export function deserializeHoldings(raw: string | null): PortfolioHolding[] | nu
         assetType,
         currency: inferCurrency(sym, typeof item.currency === 'string' ? item.currency : undefined),
         shares: Number(item.shares),
-        avgCost: typeof item.avgCost === 'number' && Number.isFinite(item.avgCost) && item.avgCost > 0 ? item.avgCost : null,
+        avgCost:
+          typeof item.avgCost === 'number' &&
+          Number.isFinite(item.avgCost) &&
+          item.avgCost > 0 &&
+          item.avgCost <= STK_MAX_AVG_COST
+            ? item.avgCost
+            : null,
         sector,
         industry: String(item.industry || cat?.industry || 'General'),
         country: String(item.country || cat?.country || 'US'),
         exchange: item.exchange ? String(item.exchange) : cat?.exchange,
         manualPrice:
-          typeof item.manualPrice === 'number' && Number.isFinite(item.manualPrice) && item.manualPrice > 0
+          typeof item.manualPrice === 'number' &&
+          Number.isFinite(item.manualPrice) &&
+          item.manualPrice > 0 &&
+          item.manualPrice <= STK_MAX_AVG_COST
             ? item.manualPrice
             : undefined,
         grahamGrowthRate:
@@ -1026,6 +1135,7 @@ function decodeHoldingsCompact(encoded: string): PortfolioHolding[] {
   const out: PortfolioHolding[] = [];
   const seen = new Set<string>();
   for (const entry of entries) {
+    if (out.length >= STK_MAX_HOLDINGS_PER_TAB) break;
     const [rawSym, rawShares, rawCost] = entry.split(':');
     let symbol = '';
     try {
@@ -1035,7 +1145,16 @@ function decodeHoldingsCompact(encoded: string): PortfolioHolding[] {
     }
     const shares = rawShares !== undefined && rawShares !== '' ? Number(rawShares) : 1;
     const avgCost = rawCost !== undefined && rawCost !== '' ? Number(rawCost) : null;
-    if (!symbol || !Number.isFinite(shares) || shares <= 0 || seen.has(symbol)) continue;
+    if (
+      !symbol ||
+      !STK_VALID_SYMBOL_RE.test(symbol) ||
+      !Number.isFinite(shares) ||
+      shares < STK_MIN_SHARES ||
+      shares > STK_MAX_SHARES ||
+      seen.has(symbol)
+    ) {
+      continue;
+    }
     seen.add(symbol);
     const cat = STK_CATALOG_BY_SYMBOL.get(symbol);
     const name = cat?.name ?? symbol;
@@ -1046,7 +1165,10 @@ function decodeHoldingsCompact(encoded: string): PortfolioHolding[] {
       assetType: inferAssetType({ isEtf: cat?.isEtf, sector, name }),
       currency: inferCurrency(symbol, cat?.currency),
       shares,
-      avgCost: avgCost !== null && Number.isFinite(avgCost) && avgCost > 0 ? avgCost : null,
+      avgCost:
+        avgCost !== null && Number.isFinite(avgCost) && avgCost > 0 && avgCost <= STK_MAX_AVG_COST
+          ? avgCost
+          : null,
       sector,
       industry: cat?.industry ?? 'General',
       country: cat?.country ?? 'US',
@@ -1157,6 +1279,7 @@ export function decodeSharedHash(hash: string): SharedPortfolioPayload | null {
     const rawTabs = (params.get('t') || '').split('|').filter(Boolean);
     const tabs: SharedPortfolioPayload['tabs'] = [];
     for (const chunk of rawTabs) {
+      if (tabs.length >= STK_MAX_SHARED_TABS) break;
       const segs = chunk.split('~');
       if (segs.length < 3) continue;
       const name = decodeSafeSegment(segs[0]).slice(0, 32);

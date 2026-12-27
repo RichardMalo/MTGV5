@@ -23,20 +23,28 @@
       content="An atelier-grade, private stock market wealth calculator. S&amp;P 500 historical modeling, weekly to yearly compounding schedules, real purchasing power, and interactive charts. 100% client-side."
     />
     <meta property="og:url" content="https://truemortgagemath.com/wealth/" />
-    <meta property="og:image" content="https://truemortgagemath.com/assets/og-image.png" />
+    <meta property="og:image" content="https://truemortgagemath.com/wealth/og-image.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="TrueWealth — Private S&amp;P 500 wealth and compounding calculator"
+    />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="TrueWealth — Atelier Wealth &amp; Compounding Calculator" />
     <meta
       name="twitter:description"
       content="Private S&amp;P 500 wealth &amp; compounding calculator with inflation-adjusted real purchasing power — 100% client-side."
     />
-    <meta name="twitter:image" content="https://truemortgagemath.com/assets/og-image.png" />
+    <meta name="twitter:image" content="https://truemortgagemath.com/wealth/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="TrueWealth — Private S&amp;P 500 wealth and compounding calculator"
+    />
     <link rel="icon" type="image/svg+xml" href="/wealth/favicon.svg" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/wealth/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/wealth/apple-touch-icon.png" />
     <link rel="manifest" href="/wealth/manifest.json" />
     <script>
       (function () {
@@ -75,6 +83,7 @@
     <link rel="stylesheet" href="./src/styles/main.css" />
   </head>
   <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="app-header">
       <div class="brand-switcher" id="brand-switcher">
         <div class="brand" id="brand-trigger">
@@ -303,7 +312,7 @@
       </div>
     </header>
 
-    <main class="layout">
+    <main id="main-content" class="layout" tabindex="-1">
       <!-- ================= INPUTS ATELIER ================= -->
       <form class="inputs" id="wealth-form" autocomplete="off" novalidate>
         <div class="card input-bubble input-core">
@@ -336,7 +345,7 @@
           <div class="row-2">
             <div class="field grow">
               <label for="in-start-age">Starting age</label>
-              <div class="input-wrap">
+              <div class="input-wrap has-suffix">
                 <input id="in-start-age" data-key="startAge" type="number" inputmode="numeric" min="0" max="95" step="1" />
                 <span class="suffix">yrs</span>
               </div>
@@ -346,7 +355,7 @@
             </div>
             <div class="field grow">
               <label for="in-end-age">Target age</label>
-              <div class="input-wrap">
+              <div class="input-wrap has-suffix">
                 <input id="in-end-age" data-key="endAge" type="number" inputmode="numeric" min="1" max="110" step="1" />
                 <span class="suffix">yrs</span>
               </div>
@@ -452,7 +461,7 @@
               <button type="button" class="stepper-btn" id="btn-return-plus" title="Return +0.5%" aria-label="Increase return by 0.5%">+</button>
             </div>
           </div>
-          <div class="input-wrap">
+          <div class="input-wrap has-suffix">
             <input id="in-return" data-key="annualReturn" type="number" min="-20" max="40" step="0.1" />
             <span class="suffix">% / yr</span>
           </div>
@@ -519,7 +528,7 @@
             <div class="stepup-body" id="age-step-panel" hidden>
               <div class="field age-step-date-ref" data-show="date" hidden>
                 <label for="in-age-step-start-age">Starting age (for age milestones)</label>
-                <div class="input-wrap compact-wrap">
+                <div class="input-wrap compact-wrap has-suffix">
                   <input id="in-age-step-start-age" data-key="startAge" type="number" inputmode="numeric" min="0" max="95" step="1" />
                   <span class="suffix">yrs</span>
                 </div>
@@ -576,7 +585,7 @@
               <div class="row-2 stepup-custom-row">
                 <div class="field grow">
                   <label for="in-interval-amount">Increase by</label>
-                  <div class="input-wrap compact-wrap">
+                  <div class="input-wrap compact-wrap has-suffix">
                     <span class="prefix">+<span data-currency>$</span></span>
                     <input id="in-interval-amount" data-key="intervalStepAmount" data-format="currency" type="text" inputmode="decimal" placeholder="50" />
                     <span class="suffix" data-freq-short>/mo</span>
@@ -584,7 +593,7 @@
                 </div>
                 <div class="field interval-yrs-field">
                   <label for="in-interval-years">Every</label>
-                  <div class="input-wrap compact-wrap">
+                  <div class="input-wrap compact-wrap has-suffix">
                     <input id="in-interval-years" data-key="intervalStepYears" type="number" inputmode="numeric" min="1" max="30" step="1" />
                     <span class="suffix">yrs</span>
                   </div>
@@ -615,7 +624,7 @@
           <div class="row-2 stepup-extra-divider">
             <div class="field grow">
               <label for="in-escalation">Annual % raise</label>
-              <div class="input-wrap">
+              <div class="input-wrap has-suffix">
                 <input id="in-escalation" data-key="annualEscalation" type="number" inputmode="decimal" min="0" max="25" step="0.5" placeholder="0" />
                 <span class="suffix">% / yr</span>
               </div>
@@ -708,14 +717,14 @@
           <div class="row-2">
             <div class="field grow">
               <label for="in-inflation">Inflation rate</label>
-              <div class="input-wrap">
+              <div class="input-wrap has-suffix">
                 <input id="in-inflation" data-key="inflationRate" type="number" inputmode="decimal" min="0" max="15" step="0.1" />
                 <span class="suffix">%</span>
               </div>
             </div>
             <div class="field grow">
               <label for="in-fee">Expense ratio / fee</label>
-              <div class="input-wrap">
+              <div class="input-wrap has-suffix">
                 <input id="in-fee" data-key="feeRate" type="number" inputmode="decimal" min="0" max="5" step="0.01" />
                 <span class="suffix">%</span>
               </div>
@@ -743,7 +752,7 @@
             </div>
             <div class="field grow">
               <label for="in-swr">Safe withdrawal</label>
-              <div class="input-wrap">
+              <div class="input-wrap has-suffix">
                 <input id="in-swr" data-key="safeWithdrawalRate" type="number" inputmode="decimal" min="1" max="10" step="0.25" />
                 <span class="suffix">%</span>
               </div>
@@ -1049,7 +1058,7 @@
           <div class="bar-legend">
             <span id="legend-bar-start"><i class="swatch start"></i>Starting <strong id="out-bar-start"></strong></span>
             <span><i class="swatch contrib"></i>Deposits <strong id="out-bar-contrib"></strong></span>
-            <span><i class="swatch growth"></i>Growth <strong id="out-bar-growth"></strong></span>
+            <span id="legend-bar-growth"><i class="swatch growth" id="swatch-bar-growth"></i><span id="label-bar-growth">Growth</span> <strong id="out-bar-growth"></strong></span>
           </div>
 
           <div class="ledger-block" id="purchasing-power-ledger">

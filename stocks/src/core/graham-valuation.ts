@@ -355,11 +355,11 @@ function buildPerceptualColors(
   isDark: boolean
 ): { bgColor: string; borderColor: string; textColor: string } {
   const grayBase: RGB = isDark ? [148, 163, 184] : [92, 101, 115];
-  const grayText: RGB = isDark ? [203, 213, 225] : [64, 73, 86];
+  const grayText: RGB = isDark ? [226, 232, 240] : [32, 40, 54];
   const underFill: RGB = isDark ? [52, 211, 153] : [4, 120, 87];
-  const underText: RGB = isDark ? [110, 231, 183] : [3, 84, 63];
+  const underText: RGB = isDark ? [167, 243, 208] : [1, 60, 43];
   const overFill: RGB = isDark ? [251, 113, 133] : [190, 18, 60];
-  const overText: RGB = isDark ? [253, 164, 175] : [159, 18, 57];
+  const overText: RGB = isDark ? [255, 208, 215] : [118, 10, 36];
 
   const t = Math.abs(signedIntensity);
   const fillRgb =
@@ -376,7 +376,7 @@ function buildPerceptualColors(
       ? lerpRgb(grayText, overText, Math.min(1, t * 1.12))
       : grayText;
 
-  const bgAlpha = isDark ? lerp(0.14, 0.22, t) : lerp(0.11, 0.17, t);
+  const bgAlpha = isDark ? lerp(0.14, 0.2, t) : lerp(0.11, 0.16, t);
   const borderAlpha = isDark ? lerp(0.28, 0.46, t) : lerp(0.24, 0.38, t);
 
   return {
