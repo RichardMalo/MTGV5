@@ -1385,4 +1385,67 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     const insights = mtgComputeInsights(fastPayoff);
     expect(insights.sweep?.points[0]?.overCap).toBe(true);
   });
+
+  it('prevents Goal-Seeker calendar month overshoot on weekly/semi-monthly schedules, aligns Term Renewal milestone on fractional amortizations, and plots Tipping Point partial final years within payoff (M1, M5, M6)', () => {
+    // M1a: Weekly schedule starting 2026-05-15 targeting 5 yrs (60 mos -> Apr 2031) must pay off on or before Apr 2031
+    const weeklyPlan = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      frequency: 'weekly',
+      startDate: '2026-05-15'
+    });
+    const wkGoal = solveExtraForTarget(weeklyPlan, 60)!;
+    expect(wkGoal.targetReachable).toBe(true);
+    expect(wkGoal.projectedMonths).toBeLessThanOrEqual(60 + 1e-6);
+    expect(wkGoal.projectedPayoffDate!.getFullYear() * 12 + wkGoal.projectedPayoffDate!.getMonth()).toBeLessThanOrEqual(
+      2031 * 12 + 3 // Apr 2031
+    );
+
+    // M1b: Semi-monthly schedule starting 2026-05-20 targeting 15 yrs (180 mos -> Apr 2041) must pay off on or before Apr 2041
+    const semiPlan = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      frequency: 'semi-monthly',
+      startDate: '2026-05-20'
+    });
+    const smGoal = solveExtraForTarget(semiPlan, 180)!;
+    expect(smGoal.targetReachable).toBe(true);
+    expect(smGoal.projectedPayoffDate!.getFullYear() * 12 + smGoal.projectedPayoffDate!.getMonth()).toBeLessThanOrEqual(
+      2041 * 12 + 3 // Apr 2041
+    );
+
+    // M6: Fractional 5.04y bi-weekly amortization matches computeRenewalStressTest (no orphaned Term milestone)
+    const fracBiweekly = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 300_000,
+      annualRate: 5,
+      amortizationYears: 5.04,
+      termYears: 5,
+      frequency: 'bi-weekly'
+    });
+    expect(computeRenewalStressTest(fracBiweekly, 6)).toBeNull();
+    expect(mtgBuildMilestones(fracBiweekly).some((m) => m.key === 'term')).toBe(false);
+
+    // M5: Partial final year in tippingPoint plots inside actual payoff window (not past payoff)
+    const partialEnd = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 300_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      extraMonthly: 200,
+      startDate: '2026-01-01'
+    });
+    const tip = tippingPoint(partialEnd.plan, partialEnd.inputs.startDate);
+    const lastPt = tip.series[tip.series.length - 1]!;
+    const payoffYrs = partialEnd.plan.numPayments / partialEnd.plan.periodsPerYear;
+    expect(lastPt.x).toBeLessThanOrEqual(payoffYrs);
+  });
 });

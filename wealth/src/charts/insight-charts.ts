@@ -281,7 +281,25 @@ export const wlthWaitingChart: WlthInsightChart = {
       a.inputs.mode === 'age'
         ? ` (age ${Math.round(a.inputs.startAge)} → ${Math.round(pMid.startAge)})`
         : '';
+    const activeRate = real ? a.plan.realEffectiveAnnualReturn : a.plan.effectiveAnnualReturn;
+    if (activeRate < -0.05) {
+      if (lostMid >= 1) {
+        return `At ${wlthBold(`${activeRate.toFixed(1)}%/yr`)} net ${
+          real ? 'real ' : ''
+        }return, waiting ${wlthBold(`${pMid.delayYears} years`)}${ageHint} ends ${wlthBold(
+          fmtM(a, lostMid)
+        )} lower only because fewer deposits are made — negative returns erode rather than compound your balance.`;
+      }
+      return `At ${wlthBold(`${activeRate.toFixed(1)}%/yr`)} net ${
+        real ? 'real ' : ''
+      }return, starting earlier exposes deposits to negative returns longer — delaying does not forfeit compounding gains under these assumptions.`;
+    }
     if (lostMid < 1) {
+      if (Math.abs(activeRate) <= 0.05) {
+        return `At ${wlthBold(`${activeRate.toFixed(1)}%/yr`)} net ${
+          real ? 'real ' : ''
+        }return, compounding adds no net growth — ending wealth depends on total dollars deposited.`;
+      }
       return `At ${wlthBold(`${a.inputs.annualReturn}%`)}, time in the market drives your ending wealth — starting earlier gives every deposit more years to compound.`;
     }
     const extraPart =
@@ -679,33 +697,52 @@ export const wlthTippingChart: WlthInsightChart = {
     const cross = d.tipping.crossoverYear;
     const years = d.tipping.years;
     if (years.length === 0) return '';
-    // Avoid quoting a tiny fractional trailing stub (< 0.5 yr) as a full year when prior full years exist
+    // Avoid quoting any partial final year (< 0.96 yr) as a full single year when prior full years exist
     const rawLast = years[years.length - 1]!;
     const prevYr = years.length >= 2 ? years[years.length - 2]! : null;
-    const isTinyStub = prevYr !== null && rawLast.elapsedYears - prevYr.elapsedYears < 0.5;
-    const lastYr = isTinyStub ? prevYr : rawLast;
+    const rawLastDur = prevYr !== null ? rawLast.elapsedYears - prevYr.elapsedYears : rawLast.elapsedYears;
+    const isPartialFinal = prevYr !== null && rawLastDur < 0.96;
+    const lastYr = isPartialFinal ? prevYr : rawLast;
+    const lastDur = lastYr === rawLast ? rawLastDur : 1;
+    const lastSpanSuffix =
+      lastDur < 0.05
+        ? ` over ${Math.max(1, Math.round(lastDur * 365.25))} days`
+        : lastDur < 0.96
+          ? ` over ${Math.max(1, Math.round(lastDur * 12))} mos`
+          : '/yr';
     const cur = a.inputs.currency;
     const real = a.inputs.showRealDollars;
     const lastG = real ? lastYr.realGrowth : lastYr.growth;
     const lastC = real ? lastYr.realContributed : lastYr.contributed;
+    const activeRate = real ? a.plan.realEffectiveAnnualReturn : a.plan.effectiveAnnualReturn;
     if (cross) {
       const when =
         a.inputs.mode === 'age'
           ? `${formatAge(cross.age)} (${cross.calendarYear})`
           : `${cross.calendarYear} (Year ${cross.year})`;
+      const finalLabel = isPartialFinal ? `Year ${lastYr.year}` : 'the final year';
       const finalRatio =
         lastC > 0
-          ? ` By the final year, your money generates ${wlthBold(`${(lastG / lastC).toFixed(1)}×`)} your yearly deposits (${wlthBold(
-              `${wlthFormatSignedMoney(lastG, cur)}/yr`
+          ? ` By ${finalLabel}, your money generates ${wlthBold(`${(lastG / lastC).toFixed(1)}×`)} your yearly deposits (${wlthBold(
+              `${wlthFormatSignedMoney(lastG, cur)}${lastSpanSuffix}`
             )}).`
           : '';
       return `At ${wlthBold(when)}, your portfolio's annual investment gains overtake your annual contributions.${finalRatio}`;
     }
     const hasOngoingDeposits = a.plan.totalContributions > 0;
     if (!hasOngoingDeposits) {
-      return `With zero ongoing deposits, 100% of each year's change comes purely from compounding your starting sum (${wlthBold(
-        `${wlthFormatSignedMoney(lastG, cur)}/yr`
+      const changePhrase =
+        lastG <= -0.5 ? 'comes from market erosion on your starting sum' : 'comes purely from compounding your starting sum';
+      return `With zero ongoing deposits, 100% of each period's change ${changePhrase} (${wlthBold(
+        `${wlthFormatSignedMoney(lastG, cur)}${lastSpanSuffix}`
       )} in Year ${lastYr.year}).`;
+    }
+    if (lastG <= -0.5 || activeRate <= 0.05) {
+      return `In Year ${lastYr.year}, your portfolio records ${wlthBold(
+        wlthFormatSignedMoney(lastG, cur)
+      )} alongside ${wlthBold(fmtM(a, lastC))} in deposits — a compounding crossover requires a positive net ${
+        real ? 'real ' : ''
+      }return.`;
     }
     return `In Year ${lastYr.year}, your investments earn ${wlthBold(
       wlthFormatSignedMoney(lastG, cur)
@@ -880,20 +917,27 @@ export const wlthContributionChart: WlthInsightChart = {
         ? a.plan.realEndingBalance
         : a.plan.endingBalance;
     const diff = bal - curBal;
+    const flatBadge = d.sweep?.overridesAgeSteps ? ' · flat' : '';
     return `
-      <div class="tip-header">${fmtM(a, p.amount)} ${freq.noun} <span class="tip-sub">(${fmtM(a, p.annualAmount)}/yr)</span></div>
+      <div class="tip-header">${fmtM(a, p.amount)} ${freq.noun} <span class="tip-sub">(${fmtM(a, p.annualAmount)}/yr${flatBadge})</span></div>
       <div class="tip-row good"><span>Ending portfolio${real ? " (today's $)" : ''}:</span> <strong>${fmtM(a, bal)}</strong></div>
       <div class="tip-row plan"><span>${a.inputs.safeWithdrawalRate}% monthly income:</span> <strong>${fmtM(a, inc)}/mo</strong></div>
       <div class="tip-row muted"><span>Total deposited${real ? " (today's $)" : ''}:</span> <strong>${fmtM(a, real ? p.realTotalInvested : p.totalInvested)}</strong></div>
       ${
         !p.isCurrent && Math.abs(diff) >= 10
-          ? `<div class="tip-divider"></div><div class="tip-row ${diff > 0 ? 'good' : 'interest'}"><span>vs. Current plan:</span> <strong>${formatSignedCompactMoney(
+          ? `<div class="tip-divider"></div><div class="tip-row ${diff > 0 ? 'good' : 'interest'}"><span>vs. Current ${d.sweep?.overridesAgeSteps ? 'base' : 'plan'}:</span> <strong>${formatSignedCompactMoney(
               diff,
               a.inputs.currency
             )}</strong></div>`
           : ''
       }
-      ${wlthTipCta(p.isCurrent ? 'Your current contribution level' : `Click point to set contribution to ${fmtM(a, p.amount)}${freq.shortLabel}`)}
+      ${wlthTipCta(
+        p.isCurrent
+          ? d.sweep?.overridesAgeSteps
+            ? 'Your current base deposit (shown flat without age step-ups)'
+            : 'Your current contribution level'
+          : `Click point to set ${d.sweep?.overridesAgeSteps ? 'flat ' : ''}contribution to ${fmtM(a, p.amount)}${freq.shortLabel}`
+      )}
     `;
   },
 
@@ -910,9 +954,7 @@ export const wlthContributionChart: WlthInsightChart = {
     const stepAmt = freq.id === 'yearly' ? 1000 : freq.id === 'monthly' ? 100 : freq.id === 'bi-weekly' ? 50 : 25;
     const extraWealth = perUnit * stepAmt;
     const lensSuffix = real ? " in today's dollars" : '';
-    const ageOverridesAll =
-      a.inputs.ageStepEnabled && a.inputs.ageStepMilestones.some((m) => m.age <= a.inputs.startAge + 1e-6);
-    const flatNote = ageOverridesAll
+    const flatNote = sweep.overridesAgeSteps
       ? ' (shown for flat deposits without age step-ups; clicking a point switches off age step-ups)'
       : '';
     return `Every extra ${wlthBold(`${fmtM(a, stepAmt)}${freq.shortLabel}`)} adds ${wlthBold(
@@ -929,11 +971,10 @@ export const wlthContributionChart: WlthInsightChart = {
     const p = d.sweep?.points[i];
     if (!p || p.isCurrent) return null;
     const freq = WLTH_FREQUENCIES[a.inputs.frequency];
-    const ageOverridesAll =
-      a.inputs.ageStepEnabled && a.inputs.ageStepMilestones.some((m) => m.age <= a.inputs.startAge + 1e-6);
+    const overridesAge = Boolean(d.sweep?.overridesAgeSteps);
     return {
-      patch: ageOverridesAll ? { contributionAmount: p.amount, ageStepEnabled: false } : { contributionAmount: p.amount },
-      message: ageOverridesAll
+      patch: overridesAge ? { contributionAmount: p.amount, ageStepEnabled: false } : { contributionAmount: p.amount },
+      message: overridesAge
         ? `Flat contribution set to ${fmtM(a, p.amount)} ${freq.noun} (age step-ups turned off)`
         : `Contribution set to ${fmtM(a, p.amount)} ${freq.noun}`
     };
@@ -1129,11 +1170,18 @@ export const wlthScenariosChart: WlthInsightChart = {
       .join('');
 
     let histHtml = '';
+    const realInfNote =
+      a.inputs.showRealDollars && a.inputs.inflationRate > 0 ? ` (${a.inputs.inflationRate}% inf.)` : '';
     if (historical && idx > 0 && idx < historical.p50.length) {
       histHtml = `
         <div class="tip-divider"></div>
-        <div class="tip-row muted"><span>S&P 1928–2024 median:</span> <strong>${fmtM(a, historical.p50[idx]!)}</strong></div>
+        <div class="tip-row muted"><span>S&P 1928–2024 median${realInfNote}:</span> <strong>${fmtM(a, historical.p50[idx]!)}</strong></div>
         <div class="tip-row muted"><span>10th–90th pct band:</span> <strong>${wlthCompact(a, historical.p10[idx]!)} – ${wlthCompact(a, historical.p90[idx]!)}</strong></div>
+      `;
+    } else if (historical && idx >= historical.p50.length) {
+      histHtml = `
+        <div class="tip-divider"></div>
+        <div class="tip-row muted"><span>S&P 1928–2024 band:</span> <strong>Shown through Yr ${historical.horizonYears}</strong></div>
       `;
     }
 
@@ -1148,11 +1196,25 @@ export const wlthScenariosChart: WlthInsightChart = {
     const real = a.inputs.showRealDollars;
     const v6 = c6 ? (real ? c6.realEndingBalance : c6.endingBalance) : 0;
     const vSp = cSp ? (real ? cSp.realEndingBalance : cSp.endingBalance) : 0;
-    const histPart = historical
-      ? ` Across ${wlthBold(`${historical.windowCount}`)} actual ${historical.horizonYears}-year S&P 500 historical periods (1928–2024), median wealth reached ${wlthBold(
-          fmtM(a, wlthLastOf(historical.p50))
-        )}.`
-      : '';
+    let histPart = '';
+    if (historical) {
+      const coveredRounded = Math.round(historical.coveredYears * 10) / 10;
+      const spanLabel =
+        Math.abs(historical.coveredYears - historical.horizonYears) > 0.05
+          ? `${coveredRounded % 1 === 0 ? coveredRounded.toFixed(0) : coveredRounded.toFixed(1)}-year`
+          : `${historical.horizonYears}-year`;
+      const partialNote =
+        historical.coveredYears < a.plan.horizonYears - 0.05
+          ? ` (first ${historical.horizonYears} full years)`
+          : '';
+      const deflNote =
+        real && a.inputs.inflationRate > 0
+          ? ` — nominal returns deflated at your ${a.inputs.inflationRate}%/yr inflation assumption`
+          : '';
+      histPart = ` Across ${wlthBold(`${historical.windowCount}`)} ${spanLabel} S&P 500 historical periods (1928–2024${partialNote}${deflNote}), median wealth reached ${wlthBold(
+        fmtM(a, wlthLastOf(historical.p50))
+      )}.`;
+    }
     const lensSuffix = real ? " (in today's dollars)" : '';
     return `Small return shifts compound massively${lensSuffix}: ${wlthBold('6%')} yields ${wlthBold(wlthCompact(a, v6))} vs. ${wlthBold(
       '10.2% S&P 500'

@@ -294,13 +294,40 @@ const appliedLumpSumsForExport = (a: Analysis): Array<{ amount: number; date: st
     ...(inp.additionalLumpSums ?? []).filter((e) => e.amount > 0)
   ];
   const basePmt = a.plan.basePayment ?? a.basePayment;
-  return all.filter((e) => {
+  const perYear = a.plan.periodsPerYear;
+  const finalRow = rows[a.plan.numPayments - 1];
+  let finalRemCap = 0;
+  if (finalRow && (finalRow.scheduled >= basePmt - 0.005 || finalRow.extra > 0.005)) {
+    const extraPerPeriod = (Math.max(0, inp.extraMonthly) * 12) / perYear;
+    const isFinalAnnualLump =
+      inp.annualLumpSum > 0 &&
+      (inp.lumpSumTiming === 'start'
+        ? (a.plan.numPayments - 1) % perYear === 0
+        : a.plan.numPayments % perYear === 0);
+    const plannedRecurring =
+      extraPerPeriod + Math.max(0, a.paymentIncrease) + (isFinalAnnualLump ? inp.annualLumpSum : 0);
+    finalRemCap = Math.max(0, Math.round((finalRow.extra - plannedRecurring) * 100) / 100);
+  }
+  const applied: Array<{ amount: number; date: string }> = [];
+  for (const e of all) {
     const hit = isValidIsoDateForExport(e.date) ? rows.find((r) => mtgIsoDate(r.date) >= e.date) : rows[0];
-    if (!hit) return false;
-    if (hit.n < a.plan.numPayments) return true;
-    return hit.extra > 0.005 && hit.scheduled >= basePmt - 0.005;
-  });
+    if (!hit) continue;
+    if (hit.n < a.plan.numPayments) {
+      applied.push(e);
+    } else if (finalRemCap > 0.005) {
+      const used = Math.min(e.amount, finalRemCap);
+      finalRemCap = Math.max(0, Math.round((finalRemCap - used) * 100) / 100);
+      if (used > 0.005) applied.push(e);
+    }
+  }
+  return applied;
 };
+
+const annualLumpAppliesForExport = (a: Analysis): boolean =>
+  a.inputs.annualLumpSum > 0 &&
+  (a.inputs.lumpSumTiming === 'start'
+    ? a.plan.numPayments >= 1
+    : a.plan.numPayments >= a.plan.periodsPerYear);
 
 export const mtgBuildScheduleCsv = (a: Analysis): string => {
   const inp = a.inputs;
@@ -334,12 +361,13 @@ export const mtgBuildScheduleCsv = (a: Analysis): string => {
   if (a.paymentIncrease > 0) {
     extraParts.push(`Payment increase: +${money(a.paymentIncrease, true)}/pmt`);
   }
+  const extraPeriodUnit = inp.frequency === 'monthly' ? 'month' : 'period';
   if (inp.extraMonthly > 0) {
     extraParts.push(
-      `Extra: +${money(inp.extraMonthly)}/mo (${inp.extraMonthlyTiming === 'start' ? 'beginning' : 'end'} of month)`
+      `Extra: +${money(inp.extraMonthly)}/mo (${inp.extraMonthlyTiming === 'start' ? 'beginning' : 'end'} of ${extraPeriodUnit})`
     );
   }
-  if (inp.annualLumpSum > 0) {
+  if (annualLumpAppliesForExport(a)) {
     extraParts.push(
       `${money(inp.annualLumpSum)}/yr lump sum (${inp.lumpSumTiming === 'start' ? 'beginning' : 'end'} of year)`
     );
@@ -458,13 +486,14 @@ export const mtgBuildExecutiveSummary = (
     );
   }
 
+  const extraPeriodUnit = inp.frequency === 'monthly' ? 'month' : 'period';
   if (inp.extraMonthly > 0) {
     lines.push(
-      `Extra Monthly: ${money(inp.extraMonthly)}/mo (${inp.extraMonthlyTiming === 'start' ? 'beginning' : 'end'} of month)`
+      `Extra Monthly: ${money(inp.extraMonthly)}/mo (${inp.extraMonthlyTiming === 'start' ? 'beginning' : 'end'} of ${extraPeriodUnit})`
     );
   }
 
-  if (inp.annualLumpSum > 0) {
+  if (annualLumpAppliesForExport(a)) {
     lines.push(
       `Yearly Lump Sum: ${money(inp.annualLumpSum)}/yr (${inp.lumpSumTiming === 'start' ? 'beginning' : 'end'} of year)`
     );

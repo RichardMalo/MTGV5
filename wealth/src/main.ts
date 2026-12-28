@@ -90,13 +90,22 @@ let wlthScheduleDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 
 /**
  * Computes the nominal-equivalent patch for the "Real 7%" preset while preserving the user's
- * inflation rate and enabling Today's Dollars so nominal benchmarks remain deflated consistently.
+ * inflation rate, fee drag, and compounding method, and enabling Today's Dollars so nominal
+ * benchmarks remain deflated consistently.
  */
 export const buildReal7PresetPatch = (
-  currentInflationRate: number
+  currentInflationRate: number,
+  feeRate = 0,
+  compounding: WealthInputs['compounding'] = 'effective'
 ): { patch: Partial<WealthInputs>; equivNominal: number; inflationRate: number } => {
   const infl = currentInflationRate > 0 ? currentInflationRate : WLTH_DEFAULT_INPUTS.inflationRate;
-  const equivNominal = Math.round(((1 + 7 / 100) * (1 + infl / 100) - 1) * 100 * 10) / 10;
+  const targetNetEar = (1 + 7 / 100) * (1 + infl / 100) - 1;
+  let netNominalDec = targetNetEar;
+  if (compounding === 'monthly') netNominalDec = 12 * (Math.pow(1 + targetNetEar, 1 / 12) - 1);
+  else if (compounding === 'quarterly') netNominalDec = 4 * (Math.pow(1 + targetNetEar, 1 / 4) - 1);
+  else if (compounding === 'daily') netNominalDec = 365 * (Math.pow(1 + targetNetEar, 1 / 365) - 1);
+  const safeFee = Number.isFinite(feeRate) && feeRate > 0 ? feeRate : 0;
+  const equivNominal = Math.round((netNominalDec * 100 + safeFee) * 10) / 10;
   return {
     patch: { annualReturn: equivNominal, inflationRate: infl, showRealDollars: true },
     equivNominal,
@@ -749,7 +758,7 @@ const syncFormControls = (a: WealthAnalysis, forceInputs = false) => {
     a.plan.horizonMonths > 0
       ? wlthFormatDuration(a.plan.horizonMonths)
       : a.plan.horizonYears > 0
-        ? `${Math.max(1, Math.round(a.plan.horizonYears * 365.25))} days`
+        ? formatYearsShort(a.plan.horizonYears)
         : 'End must follow start';
 
   // Contribution annualized equivalent badge
@@ -798,17 +807,21 @@ const syncFormControls = (a: WealthAnalysis, forceInputs = false) => {
   });
 
   // Market return benchmark pills & hint
-  const real7EquivNominal = buildReal7PresetPatch(inp.inflationRate).equivNominal;
+  const real7EquivNominal = buildReal7PresetPatch(inp.inflationRate, inp.feeRate, inp.compounding).equivNominal;
   const isReal7Active =
     inp.showRealDollars && inp.inflationRate > 0 && Math.abs(inp.annualReturn - real7EquivNominal) < 0.05;
   const matchedBench = isReal7Active
     ? WLTH_MARKET_BENCHMARKS.find((b) => b.id === 'sp500-real')
-    : WLTH_MARKET_BENCHMARKS.find((b) => Math.abs(b.annualReturn - inp.annualReturn) < 0.05);
+    : WLTH_MARKET_BENCHMARKS.find(
+        (b) =>
+          Math.abs(b.annualReturn - inp.annualReturn) < 0.05 &&
+          (b.id !== 'sp500-real' || inp.inflationRate === 0)
+      );
   document.querySelectorAll<HTMLButtonElement>('[data-return]').forEach((btn) => {
     const v = parseFloat(btn.dataset.return || '0');
     const active =
       Math.abs(v - 7) < 0.05
-        ? isReal7Active || Math.abs(inp.annualReturn - v) < 0.05
+        ? isReal7Active || (inp.inflationRate === 0 && Math.abs(inp.annualReturn - v) < 0.05)
         : !isReal7Active && Math.abs(inp.annualReturn - v) < 0.05;
     btn.classList.toggle('active', active);
   });
@@ -880,12 +893,20 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
   const year1Start = recurringContributionAt(inp, 1, inp.startAge);
   if (inp.ageStepEnabled && inp.ageStepMilestones.length > 0) {
     const sorted = inp.ageStepMilestones.slice().sort((x, y) => x.age - y.age);
-    const firstAge = sorted[0]!.age;
-    const lastStep = sorted[sorted.length - 1]!;
+    const effectiveEndAge = inp.startAge + a.plan.horizonYears;
+    const activeSteps = sorted.filter((m) => m.age < effectiveEndAge - 1e-6);
+    const skippedCount = sorted.length - activeSteps.length;
     const dateAgeRef = inp.mode === 'date' ? ` · from age ${inp.startAge}` : '';
-    wlthEl('age-step-summary').textContent = `${sorted.length} step${sorted.length === 1 ? '' : 's'} · Age ${firstAge}→${
-      lastStep.age
-    } (${wlthFormatCompactMoney(year1Start, cur)} → ${wlthFormatCompactMoney(lastStep.amount, cur)}${freq.shortLabel})${dateAgeRef}`;
+    if (activeSteps.length > 0) {
+      const firstAge = activeSteps[0]!.age;
+      const lastStep = activeSteps[activeSteps.length - 1]!;
+      const skippedNote = skippedCount > 0 ? ` · ${skippedCount} past target` : '';
+      wlthEl('age-step-summary').textContent = `${activeSteps.length} active step${activeSteps.length === 1 ? '' : 's'} · Age ${firstAge}→${
+        lastStep.age
+      } (${wlthFormatCompactMoney(year1Start, cur)} → ${wlthFormatCompactMoney(lastStep.amount, cur)}${freq.shortLabel})${skippedNote}${dateAgeRef}`;
+    } else {
+      wlthEl('age-step-summary').textContent = `0 active steps (${skippedCount} past target age ${Math.round(effectiveEndAge * 10) / 10})${dateAgeRef}`;
+    }
     wlthEl('age-step-trail').textContent = `${wlthFormatCompactMoney(year1Start, cur)} → ${wlthFormatCompactMoney(
       a.finalRecurringAmount,
       cur
@@ -899,9 +920,10 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
   }
 
   const combinedWithEscalation = inp.annualEscalation > 0;
+  const combinedWithOtherStepUps = combinedWithEscalation || (inp.intervalStepEnabled && inp.intervalStepAmount > 0);
   if (inp.ageStepEnabled && boostVal >= 100) {
     ageBoost.hidden = false;
-    ageBoost.textContent = `+${wlthFormatCompactMoney(boostVal, cur)}${combinedWithEscalation ? ' total' : ''}`;
+    ageBoost.textContent = `+${wlthFormatCompactMoney(boostVal, cur)}${combinedWithOtherStepUps ? ' total' : ''}`;
   } else {
     ageBoost.hidden = true;
   }
@@ -1015,11 +1037,12 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
     btn.classList.toggle('active', Math.abs(inp.intervalStepAmount - amt) < 0.01);
   });
 
-  // Live preview trajectory line (honors actual non-stub deposit years & active Age Step-Ups)
+  // Live preview trajectory line (honors actual deposit years, Age Step-Ups, and % raises)
   const previewEl = wlthEl('interval-step-preview');
   if (inp.intervalStepEnabled && inp.intervalStepAmount > 0 && a.plan.horizonYears > 0) {
     const fullPeriods = Math.floor(a.plan.horizonYears * a.plan.periodsPerYear + 1e-9);
-    const lastActiveYear = fullPeriods > 0 ? Math.floor((fullPeriods - 1) / a.plan.periodsPerYear) + 1 : 0;
+    const activePeriodCount = inp.contributionTiming === 'start' ? a.plan.totalPeriods : fullPeriods;
+    const lastActiveYear = activePeriodCount > 0 ? Math.floor((activePeriodCount - 1) / a.plan.periodsPerYear) + 1 : 0;
     let stepCount = 0;
     if (lastActiveYear >= 2) {
       if (inp.ageStepEnabled && inp.ageStepMilestones.length > 0) {
@@ -1042,8 +1065,9 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
     }
     const endRate =
       lastActiveYear > 0
-        ? recurringContributionAt({ ...inp, annualEscalation: 0 }, lastActiveYear, inp.startAge)
+        ? recurringContributionAt(inp, lastActiveYear, inp.startAge)
         : inp.contributionAmount;
+    const escNote = combinedWithEscalation ? ` incl. +${inp.annualEscalation}%/yr` : '';
     const boostHtml =
       !inp.ageStepEnabled && boostVal >= 100
         ? ` (<strong>+${wlthFormatCompactMoney(boostVal, cur)}</strong>${combinedWithEscalation ? ' incl. % raise' : ' vs. flat'})`
@@ -1052,7 +1076,7 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
       a.plan.horizonYears
     )}: <strong>${wlthEscapeHtml(wlthFormatMoney(year1Start, cur))} → ${wlthEscapeHtml(
       wlthFormatMoney(endRate, cur)
-    )}${wlthEscapeHtml(freq.shortLabel)}</strong>${boostHtml}`;
+    )}${wlthEscapeHtml(freq.shortLabel)}</strong>${wlthEscapeHtml(escNote)}${boostHtml}`;
   } else {
     previewEl.textContent = '';
   }
@@ -1230,14 +1254,15 @@ const renderResults = (a: WealthAnalysis) => {
 
   // Stat 2: Compound Growth (or Net Loss when returns are negative)
   const outGrowthEl = wlthEl('out-growth');
+  const isNetLoss = growthDisplay <= -0.5;
   outGrowthEl.textContent = wlthFormatSignedMoney(growthDisplay, cur);
-  outGrowthEl.classList.toggle('stat-value-loss', growthDisplay < 0);
-  outGrowthEl.classList.toggle('stat-value-good', growthDisplay >= 0);
+  outGrowthEl.classList.toggle('stat-value-loss', isNetLoss);
+  outGrowthEl.classList.toggle('stat-value-good', !isNetLoss);
   wlthEl('out-growth-sub').textContent = real
-    ? growthDisplay < 0
+    ? isNetLoss
       ? `Real loss vs. inflation · ${a.plan.realEffectiveAnnualReturn.toFixed(1)}%/yr`
       : `Real gain above inflation · ${a.plan.realEffectiveAnnualReturn.toFixed(1)}%/yr`
-    : growthDisplay < 0
+    : isNetLoss
       ? `Net market loss · ${formatMultiplier(a.plan.growthMultiplier)} ending ratio`
       : `${Math.max(0, a.plan.growthSharePct).toFixed(1)}% of final wealth · ${formatMultiplier(a.plan.growthMultiplier)}`;
 
@@ -2085,7 +2110,11 @@ const wlthBindEvents = () => {
       // "Real 7%": preserve user inflation rate & toggle Today's Dollars lens so nominal benchmarks
       // (Ways to Grow, HYSA, 1928–2024 S&P 500) stay deflated on the exact same purchasing-power basis.
       if (Math.abs(r - 7) < 0.05) {
-        const { patch, equivNominal, inflationRate } = buildReal7PresetPatch(wlthState.inflationRate);
+        const { patch, equivNominal, inflationRate } = buildReal7PresetPatch(
+          wlthState.inflationRate,
+          wlthState.feeRate,
+          wlthState.compounding
+        );
         wlthUpdate(patch, true);
         wlthShowToast(`Set 7.0% real return (${equivNominal.toFixed(1)}% nominal with ${inflationRate}% inflation)`);
       } else {

@@ -2114,7 +2114,8 @@ function renderPortfolioScreen(flashPriceTicks = false): void {
   // Portfolio P/E & Dividend Yield Card (hero displays weighted P/E; switches label cleanly for dividend-only ETF portfolios)
   const peSlot = stkEl('out-portfolio-pe-bubble');
   const b = summary.weightedPEBubble;
-  const marketTierText = b.tierText.replace(/Industry/g, 'Market Avg');
+  const marketTierText =
+    b.tierText === 'Industry Average' ? 'Near Market Avg' : b.tierText.replace(/Industry/g, 'Market Avg');
   const marketTooltip = b.tooltip.replace(/industry avg/g, 'S&P 500 avg');
   peSlot.innerHTML = `<span class="pe-bubble pe-bubble-sm" title="${stkEscapeHtml(marketTooltip)}" style="background:${b.bgColor};border-color:${b.borderColor};color:${b.textColor}">${stkEscapeHtml(b.label)}</span>`;
   const peLabelEl = document.getElementById('out-portfolio-pe-label');
@@ -2338,7 +2339,9 @@ function renderHoldingsTable(summary: PortfolioSummary, flashPriceTicks: boolean
       : '';
     const convertedHint =
       currency !== summary.displayCurrency
-        ? `title="≈ ${stkFormatMoney(row.marketValueDisplay, summary.displayCurrency)} ${summary.displayCurrency}"`
+        ? row.fxRateToDisplay > 0
+          ? `title="≈ ${stkFormatMoney(row.marketValueDisplay, summary.displayCurrency)} ${summary.displayCurrency}"`
+          : `title="FX rate unavailable for ${stkEscapeHtml(currency)}"`
         : '';
 
     const grahamCellHtml =
@@ -2464,8 +2467,8 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation, animateDrawer = true
   const d = stkState.expandedDetail && stkState.expandedDetail.symbol === sym ? stkState.expandedDetail : null;
   const currency = d?.currency || q?.currency || row.nativeCurrency;
   const exchange = d?.exchange || q?.exchange || row.holding.exchange || 'US';
-  const sector = d?.sector || row.holding.sector;
-  const industry = d?.industry || row.holding.industry;
+  const sector = (d?.sector && d.sector !== 'Other' ? d.sector : null) || row.holding.sector;
+  const industry = (d?.industry && d.industry !== 'General' ? d.industry : null) || row.holding.industry;
   const fullName = d?.longName || row.holding.name;
 
   const ranges: Array<[ChartRange, string]> = [
@@ -2508,7 +2511,8 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation, animateDrawer = true
     const diff = last - base;
     const pct = base > 0 ? (diff / base) * 100 : 0;
     const cls = diff >= 0 ? 'is-up' : 'is-down';
-    periodReadoutHtml = `<span class="chart-readout-period ${cls}">${stkEscapeHtml(stkState.expandedRange.toUpperCase())} Change: ${stkFormatSignedMoney(diff, currency)} (${formatSignedPercent(pct)})</span>`;
+    const seriesCur = stkState.expandedSeries.currency || currency;
+    periodReadoutHtml = `<span class="chart-readout-period ${cls}">${stkEscapeHtml(stkState.expandedRange.toUpperCase())} Change: ${stkFormatSignedMoney(diff, seriesCur)} (${formatSignedPercent(pct)})</span>`;
   }
 
   // Right Panel Content (Quote vs Fundamentals) — prefer live quote over potentially stale detail snapshot
@@ -2816,7 +2820,7 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation, animateDrawer = true
       </div>
       <div class="info-ledger-row">
         <span class="info-ledger-key">Enterprise Value</span>
-        <span class="info-ledger-val">${stkFormatCompactMoney(d?.enterpriseValue, majorCurrencyCode(currency))}</span>
+        <span class="info-ledger-val">${stkFormatCompactMoney(d?.enterpriseValue, majorCurrencyCode(d?.financialCurrency || currency))}</span>
       </div>
     </div>
     ${d?.summary ? `<p class="company-overview-box" title="${stkEscapeHtml(d.summary)}">${stkEscapeHtml(d.summary)}</p>` : ''}
@@ -2983,8 +2987,10 @@ async function loadExpandedChart(symbol: string, range: ChartRange, skipInitialR
   try {
     const quote = stkState.quotes.get(symbol.toUpperCase());
     const holding = stkState.holdings.find((h) => h.symbol.toUpperCase() === symbol.toUpperCase());
-    const knownPrevClose = quote?.previousClose ?? quote?.price ?? holding?.manualPrice ?? null;
-    const series = await fetchStockChart(symbol, range, undefined, knownPrevClose);
+    const quoteFresh = quote !== undefined && Math.max(0, Date.now() - quote.fetchedAt) < 24 * 60 * 60_000;
+    const freshPrevClose = quoteFresh && quote.previousClose && quote.previousClose > 0 ? quote.previousClose : null;
+    const scaleRefPrice = freshPrevClose ?? quote?.price ?? holding?.manualPrice ?? null;
+    const series = await fetchStockChart(symbol, range, undefined, freshPrevClose, scaleRefPrice);
     if (reqId !== stkChartReqSeq || stkState.expandedSymbol !== symbol || stkState.expandedRange !== range) return;
     stkState.expandedSeries = series;
   } catch (err) {
@@ -3149,7 +3155,7 @@ export function normalizeEnteredTicker(raw: string): string {
   if (!rawSym) return '';
   // Preserve international exchange suffixes while normalizing class-share dots (TECK.B.TO -> TECK-B.TO, BRK.B -> BRK-B)
   const exchMatch = rawSym.match(
-    /^(.+)\.(TO|V|NE|CN|L|AX|PA|DE|T|HK|SW|AS|SS|SZ|KS|KQ|SI|NZ|CO|ST|OL|MI|MC|NS|BO|TW|TWO|SA|JO|TA|MX)$/
+    /^(.+)\.(TO|V|NE|CN|L|AX|PA|DE|T|HK|SW|AS|BR|SS|SZ|KS|KQ|SI|NZ|CO|ST|OL|HE|VI|WA|MI|MC|NS|BO|TW|TWO|SA|JO|TA|MX)$/
   );
   return exchMatch
     ? `${exchMatch[1].replace(/\./g, '-')}.${exchMatch[2]}`
@@ -3437,12 +3443,14 @@ export function validateComposerCostInput(
   if (composerMode === 'subtract' || trimmed === '') {
     return { ok: true, avgCost: null, clearAvgCost: false };
   }
-  // Strip currency prefixes/spaces/commas before validating strict single-decimal positive numeric syntax
+  // Strip currency prefixes/suffixes, spaces, and commas before validating strict positive decimal syntax
   const stripped = trimmed
+    .replace(/^(?:USD|CAD|GBP|EUR|AUD|NZD|CHF|HKD|JPY|INR|MXN|CNY|ZAR|ILS|NOK|SEK|DKK|PLN|KRW|BRL|TWD|SGD)\s+/i, '')
+    .replace(/\s+(?:USD|CAD|GBP|EUR|AUD|NZD|CHF|HKD|JPY|INR|MXN|CNY|ZAR|ILS|NOK|SEK|DKK|PLN|KRW|BRL|TWD|SGD)$/i, '')
     .replace(/^(?:CA\$|US\$|A\$|NZ\$|HK\$|S\$|R\$|NT\$|MX\$|C\$|kr\.?|zł|CHF|Rs\.?|R|\$|£|€|¥|₹|₩|₪)/i, '')
     .replace(/[\s,]/g, '')
     .replace(/%$/, '');
-  if (!/^\d+(?:\.\d+)?$/.test(stripped)) {
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(stripped)) {
     return { ok: false, avgCost: null, clearAvgCost: false, error: 'Enter a valid positive cost basis' };
   }
   const parsed = Number(stripped);
@@ -3635,10 +3643,25 @@ function renderAll(flashPriceTicks = false): void {
 function syncCostPlaceholder(): void {
   const costInput = stkEl<HTMLInputElement>('in-cost');
   const isTotal = stkState.costEntryMode === 'total';
-  if (stkState.composerMode === 'add' && stkState.selectedQuote && stkState.selectedQuote.price > 0) {
+  const selSym = stkState.selectedSuggestion?.symbol.toUpperCase();
+  const existing = selSym ? stkState.holdings.find((h) => h.symbol.toUpperCase() === selSym) : undefined;
+  const hasExistingCost = existing?.avgCost !== null && existing?.avgCost !== undefined;
+  if (stkState.composerMode === 'set' && hasExistingCost) {
+    costInput.placeholder = isTotal
+      ? 'Blank keeps avg cost · 0 clears'
+      : 'Blank keeps avg cost · 0 clears';
+  } else if (stkState.composerMode === 'add' && stkState.selectedQuote && stkState.selectedQuote.price > 0) {
     const p = stkState.selectedQuote.price;
     const pFmt = p < 1 ? p.toFixed(4) : p.toFixed(2);
-    costInput.placeholder = isTotal ? 'Total cost invested (optional)' : `Live: ${pFmt} (optional)`;
+    costInput.placeholder = hasExistingCost
+      ? isTotal
+        ? 'Total cost (blank clears avg cost)'
+        : `Live: ${pFmt} (blank clears avg cost)`
+      : isTotal
+        ? 'Total cost invested (optional)'
+        : `Live: ${pFmt} (optional)`;
+  } else if (stkState.composerMode === 'add' && hasExistingCost) {
+    costInput.placeholder = isTotal ? 'Total cost (blank clears avg cost)' : 'e.g. 220.50 (blank clears avg cost)';
   } else {
     costInput.placeholder = isTotal ? 'e.g. 5,000.00' : 'e.g. 220.50 (or leave blank)';
   }
@@ -3711,13 +3734,13 @@ function stkBindEvents(): void {
   bindArrowKeyGroup(stkEl('portfolio-tabs-list'), '[data-portfolio-tab]', (btn) => {
     if (btn.dataset.portfolioTab) switchToTab(btn.dataset.portfolioTab);
   });
-  bindArrowKeyGroup(document.querySelector<HTMLElement>('[aria-label="Position adjustment mode"]'), '[data-pos-mode]', (btn) => {
+  bindArrowKeyGroup(document.querySelector<HTMLElement>('[aria-labelledby="label-pos-mode"]'), '[data-pos-mode]', (btn) => {
     if (btn.dataset.posMode) setComposerMode(btn.dataset.posMode as PositionActionMode);
   });
-  bindArrowKeyGroup(document.querySelector<HTMLElement>('[aria-label="Share scope"]'), '[data-share-scope]', (btn) => {
+  bindArrowKeyGroup(document.querySelector<HTMLElement>('[aria-labelledby="label-share-scope"]'), '[data-share-scope]', (btn) => {
     btn.click();
   });
-  bindArrowKeyGroup(document.querySelector<HTMLElement>('[aria-label="Share privacy mode"]'), '[data-share-privacy]', (btn) => {
+  bindArrowKeyGroup(document.querySelector<HTMLElement>('[aria-labelledby="label-share-privacy"]'), '[data-share-privacy]', (btn) => {
     btn.click();
   });
 

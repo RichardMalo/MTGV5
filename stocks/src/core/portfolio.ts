@@ -243,7 +243,10 @@ export function getFxMultiplier(
  * (summing shares and computing weighted-average cost only when every merged lot is costed).
  */
 export function mergeHoldingsForSummary(holdings: readonly PortfolioHolding[]): PortfolioHolding[] {
-  const bySym = new Map<string, { holding: PortfolioHolding; costedShares: number; totalBookCost: number }>();
+  const bySym = new Map<
+    string,
+    { holding: PortfolioHolding; costedShares: number; totalBookCost: number; allLotsCosted: boolean }
+  >();
   for (const h of holdings) {
     const sym = h.symbol.trim().toUpperCase();
     if (!sym || h.shares <= 0) continue;
@@ -253,13 +256,14 @@ export function mergeHoldingsForSummary(holdings: readonly PortfolioHolding[]): 
       bySym.set(sym, {
         holding: { ...h, symbol: sym, avgCost: hasCost ? h.avgCost! : null },
         costedShares: hasCost ? h.shares : 0,
-        totalBookCost: hasCost ? h.shares * h.avgCost! : 0
+        totalBookCost: hasCost ? h.shares * h.avgCost! : 0,
+        allLotsCosted: hasCost
       });
     } else {
       const nextShares = Math.round((prev.holding.shares + h.shares) * 10000) / 10000;
       const nextCostedShares = prev.costedShares + (hasCost ? h.shares : 0);
       const nextBookCost = prev.totalBookCost + (hasCost ? h.shares * h.avgCost! : 0);
-      const allLotsCosted = nextCostedShares > 0 && Math.abs(nextCostedShares - nextShares) < 1e-6;
+      const allLotsCosted = prev.allLotsCosted && hasCost && nextCostedShares > 0;
       prev.holding = {
         ...prev.holding,
         shares: nextShares,
@@ -269,6 +273,7 @@ export function mergeHoldingsForSummary(holdings: readonly PortfolioHolding[]): 
       };
       prev.costedShares = nextCostedShares;
       prev.totalBookCost = nextBookCost;
+      prev.allLotsCosted = allLotsCosted;
     }
   }
   return Array.from(bySym.values(), (v) => v.holding);
@@ -784,14 +789,20 @@ export function computePortfolioSummary(
       case 'shares':
         return (a.holding.shares - b.holding.shares) * dir;
       case 'price':
-        return (a.price * a.fxRateToDisplay - b.price * b.fxRateToDisplay) * dir;
+        return compareNullable(
+          a.fxRateToDisplay > 0 ? a.price * a.fxRateToDisplay : null,
+          b.fxRateToDisplay > 0 ? b.price * b.fxRateToDisplay : null
+        );
       case 'avgCost':
         return compareNullable(
-          a.holding.avgCost !== null ? a.holding.avgCost * a.fxRateToDisplay : null,
-          b.holding.avgCost !== null ? b.holding.avgCost * b.fxRateToDisplay : null
+          a.holding.avgCost !== null && a.fxRateToDisplay > 0 ? a.holding.avgCost * a.fxRateToDisplay : null,
+          b.holding.avgCost !== null && b.fxRateToDisplay > 0 ? b.holding.avgCost * b.fxRateToDisplay : null
         );
       case 'marketValue':
-        return (a.marketValueDisplay - b.marketValueDisplay) * dir;
+        return compareNullable(
+          a.fxRateToDisplay > 0 ? a.marketValueDisplay : null,
+          b.fxRateToDisplay > 0 ? b.marketValueDisplay : null
+        );
       case 'bookCost':
         return compareNullable(a.bookCostDisplay, b.bookCostDisplay);
       case 'gainLoss':
@@ -1428,11 +1439,11 @@ export function exportPortfolioCsv(summary: PortfolioSummary): string {
         r.quote && r.dayChangeFresh !== false ? r.dayChangePercent.toFixed(2) : '',
         r.holding.avgCost !== null ? r.holding.avgCost.toFixed(4) : '',
         r.marketValue.toFixed(2),
-        r.marketValueDisplay.toFixed(2),
+        r.fxRateToDisplay > 0 ? r.marketValueDisplay.toFixed(2) : '',
         r.bookCost !== null ? r.bookCost.toFixed(2) : '',
         r.unrealizedGainLoss !== null ? r.unrealizedGainLoss.toFixed(2) : '',
         r.unrealizedGainLossPct !== null ? r.unrealizedGainLossPct.toFixed(2) : '',
-        r.weightPct.toFixed(2),
+        r.fxRateToDisplay > 0 ? r.weightPct.toFixed(2) : '',
         r.trailingPE !== null ? r.trailingPE.toFixed(2) : '',
         r.peBubble.benchmarkPE.toFixed(1),
         r.peBubble.tierText,

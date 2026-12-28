@@ -478,8 +478,14 @@ export const mtgTippingChart: MtgInsightChart = {
     strokePath(ctx, pts(d.planTip.series, 'principal'), colors.principalColor, 2.6);
 
     // Baseline tipping point (ghost)
-    const bx = d.baseTip.visualCrossYears ?? d.baseTip.crossYears;
-    const px = d.planTip.visualCrossYears ?? d.planTip.crossYears;
+    const bx =
+      d.baseTip.visualCrossYears === 0 && (d.baseTip.crossYears ?? 0) > 0
+        ? d.baseTip.crossYears
+        : (d.baseTip.visualCrossYears ?? d.baseTip.crossYears);
+    const px =
+      d.planTip.visualCrossYears === 0 && (d.planTip.crossYears ?? 0) > 0
+        ? d.planTip.crossYears
+        : (d.planTip.visualCrossYears ?? d.planTip.crossYears);
     if (a.hasStrategy && bx !== null && (px === null || Math.abs(bx - px) > 0.25)) {
       const x = g.getX(bx);
       guideLine(ctx, x, dims, colors);
@@ -498,7 +504,7 @@ export const mtgTippingChart: MtgInsightChart = {
     if (px !== null) {
       const x = g.getX(px);
       guideLine(ctx, x, dims, colors);
-      if (px > 0) {
+      if ((d.planTip.visualCrossYears ?? 0) > 0) {
         const yVal =
           (valueAt(d.planTip.series, px, 'interest') + valueAt(d.planTip.series, px, 'principal')) / 2;
         dot(ctx, x, g.getY(yVal), colors.extraColor, colors.cardBg, 6);
@@ -515,9 +521,9 @@ export const mtgTippingChart: MtgInsightChart = {
     }
 
     if (hover !== null) {
-      const x = g.getX(hover + 0.5);
-      guideLine(ctx, x, dims, colors);
       const p = d.planTip.series[hover];
+      const x = g.getX(p ? p.x : hover + 0.5);
+      guideLine(ctx, x, dims, colors);
       if (p) {
         dot(ctx, x, g.getY(p.interest), colors.interestColor, colors.cardBg, 4);
         dot(ctx, x, g.getY(p.principal), colors.principalColor, colors.cardBg, 4);
@@ -560,6 +566,10 @@ export const mtgTippingChart: MtgInsightChart = {
     const p = d.planTip;
     const base = d.baseTip;
     if (p.crossYears === 0) {
+      const row2 = a.plan.rows[1];
+      if (row2 && row2.principal + row2.extra < row2.interest) {
+        return `With your Year-1 lump sum, annualized principal paid exceeds bank interest from ${mtgBold('Year 1')} (individual regular payments flip later).`;
+      }
       return `From your very first payment, more of your money goes to ${mtgBold('you')} (principal) than to the bank (interest).`;
     }
     if (p.crossYears === null) {
@@ -1021,21 +1031,60 @@ export const mtgExtraChart: MtgInsightChart = {
     });
     ctx.restore();
 
-    // Penalty-free prepayment limit zone
+    // Penalty-free prepayment limit zone(s): shade only contiguous intervals where sweep points actually exceed the cap
     const obstacles: RectBox[] = [];
-    if (sweep.capExtraMonthly !== null && sweep.capExtraMonthly < sweep.maxExtra) {
-      const capX = g.getX(sweep.capExtraMonthly);
+    const overCapBands: Array<[number, number]> = [];
+    {
+      const ptsArr = sweep.points;
+      let runStart = -1;
+      for (let idx = 0; idx < ptsArr.length; idx++) {
+        if (ptsArr[idx]!.overCap) {
+          if (runStart < 0) runStart = idx;
+        } else if (runStart >= 0) {
+          const prevEx = runStart > 0 ? ptsArr[runStart - 1]!.extraMonthly : ptsArr[0]!.extraMonthly;
+          const startEx =
+            runStart > 0 &&
+            sweep.capExtraMonthly !== null &&
+            sweep.capExtraMonthly > prevEx &&
+            sweep.capExtraMonthly <= ptsArr[runStart]!.extraMonthly
+              ? sweep.capExtraMonthly
+              : ptsArr[runStart]!.extraMonthly;
+          const endEx = (ptsArr[idx - 1]!.extraMonthly + ptsArr[idx]!.extraMonthly) / 2;
+          overCapBands.push([startEx, endEx]);
+          runStart = -1;
+        }
+      }
+      if (runStart >= 0) {
+        const prevEx = runStart > 0 ? ptsArr[runStart - 1]!.extraMonthly : ptsArr[0]!.extraMonthly;
+        const startEx =
+          runStart > 0 &&
+          sweep.capExtraMonthly !== null &&
+          sweep.capExtraMonthly > prevEx &&
+          sweep.capExtraMonthly <= ptsArr[runStart]!.extraMonthly
+            ? sweep.capExtraMonthly
+            : ptsArr[runStart]!.extraMonthly;
+        overCapBands.push([startEx, sweep.maxExtra]);
+      }
+    }
+    if (overCapBands.length > 0) {
       ctx.save();
-      ctx.fillStyle = colors.warnSoft;
-      ctx.fillRect(capX, dims.padding.top, rightEdge - capX, dims.plotHeight);
-      ctx.strokeStyle = colors.warnColor;
-      ctx.globalAlpha = 0.6;
-      ctx.setLineDash([2, 3]);
-      ctx.beginPath();
-      ctx.moveTo(capX, dims.padding.top);
-      ctx.lineTo(capX, floor);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+      for (const [bStart, bEnd] of overCapBands) {
+        const x0 = g.getX(bStart);
+        const x1 = g.getX(bEnd);
+        ctx.fillStyle = colors.warnSoft;
+        ctx.fillRect(x0, dims.padding.top, Math.max(0, x1 - x0), dims.plotHeight);
+        ctx.strokeStyle = colors.warnColor;
+        ctx.globalAlpha = 0.6;
+        ctx.setLineDash([2, 3]);
+        const boundaryX = bStart > 0 ? x0 : x1;
+        ctx.beginPath();
+        ctx.moveTo(boundaryX, dims.padding.top);
+        ctx.lineTo(boundaryX, floor);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      const primaryBand = overCapBands[overCapBands.length - 1]!;
+      const capX = g.getX(primaryBand[0]);
       ctx.fillStyle = colors.warnColor;
       ctx.font = mtgFont(10, 600);
       const label = 'Over typical prepay limit';
@@ -1589,9 +1638,14 @@ export const mtgStrategiesChart: MtgInsightChart = {
       <div class="tip-row good"><span>Interest saved:</span> <strong>${money(a, s.interestSaved)}</strong></div>
       <div class="tip-row plan"><span>Time saved:</span> <strong>${s.monthsSaved > 0 ? mtgFormatDuration(s.monthsSaved) : '0 mos (baseline)'}</strong></div>
       ${
-        s.extraPerYear <= 0 && s.oneTimeExtra && s.oneTimeExtra > 0
+        s.extraPerYear > 0 || !(s.oneTimeExtra && s.oneTimeExtra > 0)
+          ? `<div class="tip-row muted"><span>Extra cash per year:</span> <strong>${money(a, s.extraPerYear)}</strong></div>`
+          : ''
+      }
+      ${
+        s.oneTimeExtra && s.oneTimeExtra > 0
           ? `<div class="tip-row muted"><span>Scheduled lump sum:</span> <strong>${money(a, s.oneTimeExtra)}</strong></div>`
-          : `<div class="tip-row muted"><span>Extra cash per year:</span> <strong>${money(a, s.extraPerYear)}</strong></div>`
+          : ''
       }
       <div class="tip-row muted"><span>Debt-free:</span> <strong>${monthYear(a, s.payoffDate)}</strong></div>
       ${s.perDollar > 0 ? `<div class="tip-row muted"><span>Saved per ${money(a, 1)} extra:</span> <strong>${mtgFormatMoney(s.perDollar, a.inputs.country, true)}</strong></div>` : ''}

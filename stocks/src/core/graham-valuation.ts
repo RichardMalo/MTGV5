@@ -180,10 +180,14 @@ function resolveGrahamEps(input: GrahamInput): ResolvedEps {
       : null;
 
   const impliedEps = price > 0 && trailingPE !== null ? price / trailingPE : null;
-  const listingCur = majorCurrencyCode(input.currency || quote?.currency || detail?.currency || '');
+  const rawListingCur = (input.currency || quote?.currency || detail?.currency || '').trim();
+  const listingIsSubUnit = isSubUnitCurrency(rawListingCur);
+  const listingCur = majorCurrencyCode(rawListingCur);
   const rawFinCur = (detail?.financialCurrency || quote?.financialCurrency || '').trim();
   const finCur = rawFinCur ? majorCurrencyCode(rawFinCur) : '';
+  const finIsSubUnit = isSubUnitCurrency(rawFinCur);
   const hasExplicitCurrencyMismatch = Boolean(finCur && listingCur && finCur !== listingCur);
+  const hasSubUnitMismatch = listingIsSubUnit && !finIsSubUnit;
 
   if (explicitEps !== null) {
     if (explicitEps <= 0) {
@@ -193,11 +197,17 @@ function resolveGrahamEps(input: GrahamInput): ResolvedEps {
     // (including EUR/CHF/GBP/CAD within ±8–35% of USD) OR ratio diverges widely, align EPS to price / trailingPE.
     if (impliedEps !== null && impliedEps > 0) {
       const ratio = explicitEps / impliedEps;
-      if (hasExplicitCurrencyMismatch || ratio > 1.35 || ratio < 0.74) {
+      if (hasExplicitCurrencyMismatch || hasSubUnitMismatch || ratio > 1.35 || ratio < 0.74) {
         return { eps: impliedEps, reason: 'ok' };
       }
     } else if (hasExplicitCurrencyMismatch) {
       // Never feed foreign-currency EPS directly into a listing-currency price valuation
+      return { eps: null, reason: 'no-eps' };
+    } else if (hasSubUnitMismatch) {
+      // Exact 100× major->minor conversion when listing is GBp/ZAc/ILA and financialCurrency is matching major GBP/ZAR/ILS
+      if (finCur && finCur === listingCur) {
+        return { eps: explicitEps * 100, reason: 'ok' };
+      }
       return { eps: null, reason: 'no-eps' };
     }
     return { eps: explicitEps, reason: 'ok' };

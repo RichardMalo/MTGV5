@@ -490,9 +490,28 @@ export const mapLumpSumsToPeriods = (
   return byPeriod;
 };
 
+/** Returns true iff a scheduled annual lump sum actually lands on at least one payment of the schedule. */
+export const annualLumpSumApplies = (
+  annualLumpSum: number,
+  lumpSumTiming: LumpSumTiming,
+  numPayments: number,
+  periodsPerYear: number
+): boolean =>
+  annualLumpSum > 0 &&
+  (lumpSumTiming === 'start' ? numPayments >= 1 : numPayments >= periodsPerYear);
+
+export interface RecurringPrepayContext {
+  extraMonthly: number;
+  extraMonthlyTiming: ExtraMonthlyTiming;
+  annualLumpSum: number;
+  lumpSumTiming: LumpSumTiming;
+  paymentIncrease: number;
+}
+
 /**
  * Evaluates all scheduled lump sums against the actual payoff schedule, returning the peak loan-year
- * applied total (for accurate annual prepayment-cap checks) and any dated lump sums falling after payoff.
+ * applied total (for accurate annual prepayment-cap checks) and any dated lump sums falling after payoff
+ * or absorbing $0 on a truncated final payment.
  */
 export const evaluateScheduledLumpSums = (
   startDate: string,
@@ -501,7 +520,8 @@ export const evaluateScheduledLumpSums = (
   amortizationYears: number,
   numPayments: number,
   rows?: readonly PaymentRow[],
-  basePayment?: number
+  basePayment?: number,
+  recurringCtx?: RecurringPrepayContext
 ): {
   anyApplied: boolean;
   peakYearAmount: number;
@@ -521,25 +541,56 @@ export const evaluateScheduledLumpSums = (
   const unapplied: LumpSumEntry[] = [];
   let anyApplied = false;
 
+  // On the final payoff period, determine how much of `row.extra` remains after recurring prepayments
+  // so one-time lump sums that contribute $0 (or only partially apply) aren't overstated.
+  let finalPeriodRemainingLumpCap: number | null = null;
+  if (rows && numPayments > 0) {
+    const finalRow = rows[numPayments - 1];
+    if (finalRow) {
+      if (basePayment !== undefined && finalRow.scheduled < basePayment - 0.005 && finalRow.extra <= 0.005) {
+        finalPeriodRemainingLumpCap = 0;
+      } else if (recurringCtx) {
+        const extraPerPeriod = (Math.max(0, recurringCtx.extraMonthly) * 12) / perYear;
+        const annualLumpOnFinal =
+          recurringCtx.annualLumpSum > 0 && isLumpSumPeriod(numPayments, perYear, recurringCtx.lumpSumTiming)
+            ? recurringCtx.annualLumpSum
+            : 0;
+        const plannedRecurring = mtgRound2(extraPerPeriod + Math.max(0, recurringCtx.paymentIncrease) + annualLumpOnFinal);
+        finalPeriodRemainingLumpCap = Math.max(0, mtgRound2(finalRow.extra - plannedRecurring));
+      }
+    }
+  }
+
   for (const e of entries) {
     if (e.amount <= 0) continue;
     const period = numPayments > 0 ? findPeriodForDate(start, e.date, frequency, maxPeriods) : null;
     const row = rows && period !== null ? rows[period - 1] : undefined;
-    const appliedOnPeriod =
-      !row ||
-      period === null ||
-      period < numPayments ||
-      (row.extra > 0.005 && (basePayment === undefined || row.scheduled >= basePayment - 0.005));
-    if (period !== null && period <= numPayments && appliedOnPeriod) {
+    let appliedAmount = e.amount;
+    let appliedOnPeriod = true;
+
+    if (period === null || period > numPayments) {
+      appliedOnPeriod = false;
+    } else if (row && period === numPayments) {
+      if (finalPeriodRemainingLumpCap !== null) {
+        appliedAmount = mtgRound2(Math.min(e.amount, finalPeriodRemainingLumpCap));
+        finalPeriodRemainingLumpCap = Math.max(0, mtgRound2(finalPeriodRemainingLumpCap - appliedAmount));
+        appliedOnPeriod = appliedAmount > 0.005;
+      } else {
+        appliedOnPeriod =
+          row.extra > 0.005 && (basePayment === undefined || row.scheduled >= basePayment - 0.005);
+      }
+    }
+
+    if (appliedOnPeriod && period !== null) {
       anyApplied = true;
       applied.push(e);
       const loanYear = Math.ceil(period / perYear);
       const prev = byLoanYear.get(loanYear);
       byLoanYear.set(loanYear, {
-        amount: mtgRound2((prev?.amount ?? 0) + e.amount),
+        amount: mtgRound2((prev?.amount ?? 0) + appliedAmount),
         count: (prev?.count ?? 0) + 1
       });
-    } else if (e.date) {
+    } else if (e.date || (period !== null && period === numPayments)) {
       unapplied.push(e);
     }
   }
@@ -558,7 +609,7 @@ export const evaluateScheduledLumpSums = (
   return { anyApplied, peakYearAmount, peakYear, peakYearCount, applied, unapplied };
 };
 
-/** Returns only scheduled one-time lump sums that actually land on or before the loan's payoff date. */
+/** Returns only scheduled one-time lump sums that actually land on or before the loan's payoff date and contribute > $0. */
 export const getAppliedLumpSums = (a: Analysis): LumpSumEntry[] =>
   evaluateScheduledLumpSums(
     a.inputs.startDate,
@@ -567,7 +618,14 @@ export const getAppliedLumpSums = (a: Analysis): LumpSumEntry[] =>
     a.inputs.amortizationYears,
     a.plan.numPayments,
     a.plan.rows,
-    a.plan.basePayment
+    a.plan.basePayment,
+    {
+      extraMonthly: a.inputs.extraMonthly,
+      extraMonthlyTiming: a.inputs.extraMonthlyTiming,
+      annualLumpSum: a.inputs.annualLumpSum,
+      lumpSumTiming: a.inputs.lumpSumTiming,
+      paymentIncrease: a.paymentIncrease
+    }
   ).applied;
 
 export interface ScheduleParams {
@@ -1297,6 +1355,13 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
 
   const activeLumps = collectOneTimeLumpSums(inputs);
   const isMultiLump = inputs.additionalLumpSums.length > 0 || activeLumps.length > 1;
+  const recurringCtx: RecurringPrepayContext = {
+    extraMonthly: inputs.extraMonthly,
+    extraMonthlyTiming: inputs.extraMonthlyTiming,
+    annualLumpSum: inputs.annualLumpSum,
+    lumpSumTiming: inputs.lumpSumTiming,
+    paymentIncrease
+  };
   const lumpEval =
     loanAmount > 0
       ? evaluateScheduledLumpSums(
@@ -1306,34 +1371,63 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
           inputs.amortizationYears,
           plan.numPayments,
           plan.rows,
-          plan.basePayment
+          plan.basePayment,
+          recurringCtx
         )
       : { anyApplied: false, peakYearAmount: 0, peakYear: null, peakYearCount: 0, unapplied: [] };
 
   if (loanAmount > 0 && lumpEval.unapplied.length > 0) {
     const noun = isMultiLump ? 'lump sum' : 'one-time lump sum';
     for (const u of lumpEval.unapplied) {
+      const dateSuffix = u.date ? ` (${mtgFormatMonthYear(mtgParseDate(u.date), inputs.country)})` : '';
       notes.push({
         level: 'info',
-        text: `Your ${money(u.amount)} ${noun} (${mtgFormatMonthYear(
-          mtgParseDate(u.date),
-          inputs.country
-        )}) falls after the loan is paid off and isn't applied.`
+        text: `Your ${money(u.amount)} ${noun}${dateSuffix} falls after the loan is paid off and isn't applied.`
       });
     }
   }
 
+  const annualLumpApplies = annualLumpSumApplies(
+    inputs.annualLumpSum,
+    inputs.lumpSumTiming,
+    plan.numPayments,
+    plan.periodsPerYear
+  );
+  if (loanAmount > 0 && plan.numPayments > 0 && inputs.annualLumpSum > 0 && !annualLumpApplies) {
+    notes.push({
+      level: 'info',
+      text: `Your ${money(inputs.annualLumpSum)}/yr end-of-year lump sum isn't applied because the loan pays off in under 1 year.`
+    });
+  }
+
+  const effectiveAnnualLump = annualLumpApplies ? inputs.annualLumpSum : 0;
   const yearlyPrepay = cappedPrepaymentPerYear(
     inputs.country,
     inputs.extraMonthly,
-    inputs.annualLumpSum,
+    effectiveAnnualLump,
     paymentIncrease,
     plan.periodsPerYear
   );
+  const yearsSummary = summarizeByYear(plan);
   if (region.prepaymentCap && loanAmount > 0) {
     const capDollars = loanAmount * region.prepaymentCap;
     const basis = inputs.mode === 'existing' ? 'the original loan (estimated here from your current balance)' : 'the original loan';
     const countryAdj = region.lenderAdjective ?? region.name;
+    // Compute actual capped prepayments in the peak lump-sum loan year so truncated final payoff years aren't inflated
+    let actualPeakYearCapped = yearlyPrepay + lumpEval.peakYearAmount;
+    if (lumpEval.anyApplied && lumpEval.peakYear !== null) {
+      const perYear = plan.periodsPerYear;
+      const startIdx = (lumpEval.peakYear - 1) * perYear;
+      const endIdx = Math.min(plan.rows.length, lumpEval.peakYear * perYear);
+      let actualYearExtra = 0;
+      let yearPeriods = 0;
+      for (let idx = startIdx; idx < endIdx; idx++) {
+        actualYearExtra += plan.rows[idx]!.extra;
+        yearPeriods++;
+      }
+      const uncappedIncreaseInYear = inputs.country === 'CA' ? paymentIncrease * yearPeriods : 0;
+      actualPeakYearCapped = Math.max(0, mtgRound2(actualYearExtra - uncappedIncreaseInYear));
+    }
     if (yearlyPrepay > capDollars + 0.5) {
       notes.push({
         level: 'warn',
@@ -1341,7 +1435,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
           region.prepaymentCap * 100
         }% of ${basis} per year (${money(capDollars)}). Check your mortgage terms.`
       });
-    } else if (lumpEval.anyApplied && yearlyPrepay + lumpEval.peakYearAmount > capDollars + 0.5) {
+    } else if (lumpEval.anyApplied && actualPeakYearCapped > capDollars + 0.5) {
       const peakLead =
         !isMultiLump && lumpEval.peakYearCount === 1
           ? `Your ${money(lumpEval.peakYearAmount)} one-time lump sum brings`
@@ -1351,7 +1445,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
       notes.push({
         level: 'warn',
         text: `${peakLead} that year's prepayments to ${money(
-          yearlyPrepay + lumpEval.peakYearAmount
+          actualPeakYearCapped
         )}, which may exceed a typical ${region.prepaymentCap * 100}% annual penalty-free cap (${money(capDollars)}).`
       });
     }
@@ -1360,7 +1454,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
   const hasStrategy =
     inputs.frequency !== 'monthly' ||
     inputs.extraMonthly > 0 ||
-    inputs.annualLumpSum > 0 ||
+    annualLumpApplies ||
     lumpEval.anyApplied ||
     activeOffset > 0 ||
     paymentIncrease > 0;
@@ -1390,7 +1484,7 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     stressTest,
     monthlyEquivalent,
     monthlyHousingCost,
-    years: summarizeByYear(plan),
+    years: yearsSummary,
     notes,
     basePayment,
     maxPayment,

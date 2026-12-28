@@ -149,4 +149,48 @@ describe('TrueWealth Chart Utilities & Insight Definitions', () => {
     expect(unpinnedTicks[0]!.text).toBe('2026');
     expect(unpinnedTicks[unpinnedTicks.length - 1]!.text).toBe('2036');
   });
+
+  it('discloses flat-inflation deflation on S&P 500 scenarios, guards partial final years, and fixes negative-return captions (W3, W8, W9)', () => {
+    // W3a & W3c: Real-dollar S&P 500 caption discloses user inflation assumption & fractional span
+    const realFrac = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2036-10-01', // 10.75 years
+      inflationRate: 3.0,
+      showRealDollars: true
+    });
+    const realInsights = wlthComputeInsights(realFrac);
+    const scCaption = WLTH_INSIGHT_CHARTS.scenarios.caption(realFrac, realInsights);
+    expect(scCaption).toContain('deflated at your 3%/yr inflation assumption');
+    expect(scCaption).toContain('10.8-year');
+    expect(scCaption).not.toContain('11-year');
+
+    // W8: 20.5-year plan Tipping Point caption quotes full Year 20 instead of 6-month Year 21 as "/yr"
+    const halfYrEnd = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2046-07-01',
+      startingSum: 10_000,
+      contributionAmount: 250,
+      annualReturn: 10.2
+    });
+    const halfInsights = wlthComputeInsights(halfYrEnd);
+    const tipCap = WLTH_INSIGHT_CHARTS.tipping.caption(halfYrEnd, halfInsights);
+    expect(tipCap).toContain('By Year 20');
+
+    // W9: Negative-return Cost of Waiting & Tipping Point captions do not claim compounding growth
+    const bear = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startingSum: 10_000,
+      contributionAmount: 250,
+      annualReturn: -5,
+      feeRate: 0,
+      inflationRate: 0
+    });
+    const bearInsights = wlthComputeInsights(bear);
+    expect(WLTH_INSIGHT_CHARTS.waiting.caption(bear, bearInsights)).toContain('negative returns');
+    expect(WLTH_INSIGHT_CHARTS.tipping.caption(bear, bearInsights)).toContain('requires a positive');
+  });
 });

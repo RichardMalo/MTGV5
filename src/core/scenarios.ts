@@ -18,6 +18,7 @@ import {
 } from './types.js';
 import {
   mtgAddMonthsClamped,
+  annualLumpSumApplies,
   cappedPrepaymentPerYear,
   mtgClamp,
   collectOneTimeLumpSums,
@@ -111,6 +112,12 @@ const toPoint = (
   const regionCap = MTG_REGIONS[a.inputs.country].prepaymentCap;
   let overCap = false;
   if (regionCap !== undefined) {
+    const annualLumpActive = annualLumpSumApplies(
+      a.inputs.annualLumpSum,
+      a.inputs.lumpSumTiming,
+      s.numPayments,
+      a.plan.periodsPerYear
+    );
     const peakLump =
       activeLumps.length > 0
         ? evaluateScheduledLumpSums(
@@ -120,14 +127,23 @@ const toPoint = (
             a.inputs.amortizationYears,
             s.numPayments,
             isCurrent ? a.plan.rows : undefined,
-            isCurrent ? a.plan.basePayment : undefined
+            isCurrent ? a.plan.basePayment : undefined,
+            isCurrent
+              ? {
+                  extraMonthly: a.inputs.extraMonthly,
+                  extraMonthlyTiming: a.inputs.extraMonthlyTiming,
+                  annualLumpSum: a.inputs.annualLumpSum,
+                  lumpSumTiming: a.inputs.lumpSumTiming,
+                  paymentIncrease: a.paymentIncrease
+                }
+              : undefined
           ).peakYearAmount
         : 0;
     overCap =
       cappedPrepaymentPerYear(
         a.inputs.country,
         extraMonthly,
-        a.inputs.annualLumpSum,
+        annualLumpActive ? a.inputs.annualLumpSum : 0,
         a.paymentIncrease,
         a.plan.periodsPerYear
       ) +
@@ -191,16 +207,28 @@ export const extraPaymentSweep = (a: Analysis, steps = 20, nudge = 100): ExtraSw
   const region = MTG_REGIONS[a.inputs.country];
   const perYear = a.plan.periodsPerYear;
   const zero = points[0]!;
-  // Evaluate cap boundary using each sweep point's actual payoff so late lump sums still apply on lower-extra points
+  // Evaluate cap boundary using each sweep point's actual payoff so late lump sums that never apply
+  // or drop off at higher extras don't falsely mark below-cap points as over the limit.
   let capExtraMonthly: number | null = null;
   if (region.prepaymentCap !== undefined) {
     const capDollars = a.loanAmount * region.prepaymentCap;
-    const recurringOther = cappedPrepaymentPerYear(a.inputs.country, 0, a.inputs.annualLumpSum, a.paymentIncrease, perYear);
+    const refPt = points.find((pt) => pt.overCap) ?? points[points.length - 1] ?? zero;
+    const annualLumpActive = annualLumpSumApplies(
+      a.inputs.annualLumpSum,
+      a.inputs.lumpSumTiming,
+      refPt.numPayments,
+      perYear
+    );
+    const recurringOther = cappedPrepaymentPerYear(
+      a.inputs.country,
+      0,
+      annualLumpActive ? a.inputs.annualLumpSum : 0,
+      a.paymentIncrease,
+      perYear
+    );
     if (activeLumps.length === 0) {
       capExtraMonthly = Math.max(0, (capDollars - recurringOther) / 12);
-    } else {
-      // Find the longest payoff point that remains within cap or falls over cap to evaluate scheduled lump sums
-      const refPt = points.find((pt) => pt.overCap) ?? zero;
+    } else if (points.some((pt) => pt.overCap)) {
       const scheduledLumps = evaluateScheduledLumpSums(
         a.inputs.startDate,
         activeLumps,
@@ -211,6 +239,8 @@ export const extraPaymentSweep = (a: Analysis, steps = 20, nudge = 100): ExtraSw
         Math.abs(refPt.extraMonthly - cur) < 1e-9 ? a.plan.basePayment : undefined
       );
       capExtraMonthly = Math.max(0, (capDollars - recurringOther - scheduledLumps.peakYearAmount) / 12);
+    } else {
+      capExtraMonthly = Math.max(0, (capDollars - recurringOther) / 12);
     }
   }
   const extraInterestSaved = mtgRound2(Math.max(0, current.interestSaved - zero.interestSaved));
@@ -361,7 +391,13 @@ const describeStrategy = (
     );
   }
 
-  if (entry.annualLumpSum > 0) {
+  const annualLumpActive = annualLumpSumApplies(
+    entry.annualLumpSum,
+    entry.lumpSumTiming ?? 'end',
+    schedule.numPayments,
+    schedule.periodsPerYear
+  );
+  if (annualLumpActive) {
     const startSuffix = entry.lumpSumTiming === 'start' ? ' (start)' : '';
     parts.push(
       entry.frequency === 'monthly' && entry.extraMonthly <= 0 && paymentIncrease <= 0
@@ -370,12 +406,24 @@ const describeStrategy = (
     );
   }
 
+  const schedRows = 'rows' in schedule ? schedule.rows : undefined;
   const entryLumps = evaluateScheduledLumpSums(
     a.inputs.startDate,
     collectOneTimeLumpSums(entry),
     entry.frequency,
     a.inputs.amortizationYears,
-    schedule.numPayments
+    schedule.numPayments,
+    schedRows,
+    schedule.basePayment,
+    schedRows
+      ? {
+          extraMonthly: entry.extraMonthly,
+          extraMonthlyTiming: entry.extraMonthlyTiming ?? 'end',
+          annualLumpSum: entry.annualLumpSum,
+          lumpSumTiming: entry.lumpSumTiming ?? 'end',
+          paymentIncrease
+        }
+      : undefined
   ).applied;
   if (entryLumps.length === 1) {
     parts.push(`+${money(entryLumps[0]!.amount)} one-time`);
@@ -621,20 +669,38 @@ export const mtgStrategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs
         paymentIncrease: entryPaymentIncrease
       });
   const perYear = entrySchedule.periodsPerYear;
+  const entryAnnualApplies = annualLumpSumApplies(
+    entry.annualLumpSum,
+    entry.lumpSumTiming ?? 'end',
+    entrySchedule.numPayments,
+    perYear
+  );
+  const effectiveEntryAnnualLump = entryAnnualApplies ? entry.annualLumpSum : 0;
   const extraPerYear =
-    entrySchedule.regularPayment * perYear + entry.extraMonthly * 12 + entry.annualLumpSum - monthlyBase * 12;
+    entrySchedule.regularPayment * perYear + entry.extraMonthly * 12 + effectiveEntryAnnualLump - monthlyBase * 12;
   const entryLumpEval = evaluateScheduledLumpSums(
     a.inputs.startDate,
     collectOneTimeLumpSums(entry),
     entry.frequency,
     a.inputs.amortizationYears,
-    entrySchedule.numPayments
+    entrySchedule.numPayments,
+    isEntrySameAsActive ? a.plan.rows : undefined,
+    isEntrySameAsActive ? a.plan.basePayment : undefined,
+    isEntrySameAsActive
+      ? {
+          extraMonthly: entry.extraMonthly,
+          extraMonthlyTiming: entry.extraMonthlyTiming ?? 'end',
+          annualLumpSum: entry.annualLumpSum,
+          lumpSumTiming: entry.lumpSumTiming ?? 'end',
+          paymentIncrease: entryPaymentIncrease
+        }
+      : undefined
   );
   const currentCapped =
     cappedPrepaymentPerYear(
       a.inputs.country,
       entry.extraMonthly,
-      entry.annualLumpSum,
+      effectiveEntryAnnualLump,
       entryPaymentIncrease,
       perYear
     ) + entryLumpEval.peakYearAmount;
@@ -775,9 +841,11 @@ export const tippingPoint = (s: ScheduleResult, startDate: string): TippingPoint
     bucket.count++;
     const endOfYear = r.n % perYear === 0 || i === s.rows.length - 1;
     if (endOfYear) {
-      const months = (bucket.count * 12) / perYear;
+      const yrFrac = bucket.count / perYear;
+      const months = yrFrac * 12;
       const y = Math.ceil(r.n / perYear);
-      series.push({ x: y - 0.5, interest: bucket.interest / months, principal: bucket.principal / months });
+      // Full years plot at y - 0.5; partial final years plot at the midpoint of the actual partial year
+      series.push({ x: y - 1 + yrFrac * 0.5, interest: bucket.interest / months, principal: bucket.principal / months });
       bucket = { interest: 0, principal: 0, count: 0 };
     }
   });
@@ -1018,12 +1086,12 @@ export const mtgBuildMilestones = (a: Analysis): MtgMilestoneData[] => {
 
   const milestones: MtgMilestoneData[] = [];
 
-  // 1. Configurable Fixed-Term Renewal Checkpoint (e.g. 2-Yr, 3-Yr, 5-Yr; omitted when termYears = 0 / Full)
+  // 1. Configurable Fixed-Term Renewal Checkpoint (aligned with computeRenewalStressTest eligibility)
   const region = MTG_REGIONS[c];
   const termYears = inp.termYears;
-  if (termYears > 0 && a.years.length > termYears) {
+  if (termYears > 0 && a.years.length > termYears && a.baseline.numPayments > termYears * 12) {
     const yTerm = a.years.find((y) => y.year === termYears);
-    if (yTerm) {
+    if (yTerm && yTerm.endBalance > 0.005) {
       const paidDown = Math.max(0, initialPrincipal - yTerm.endBalance);
       const pctPaid = Math.round((paidDown / initialPrincipal) * 100);
       const termLabel = `${termYears}-Yr ${region.termLabel}`;
@@ -1432,8 +1500,20 @@ export const solveExtraForTarget = (a: Analysis, targetMonthsRaw: number): MtgGo
   if (!hasLoan(a) || !Number.isFinite(targetMonthsRaw) || targetMonthsRaw <= 0) return null;
   const targetMonths = Math.max(1, Math.round(targetMonthsRaw));
   const base = baseParams(a);
-  const currentMonths = scheduleMonths(a.plan);
-  const alreadyOnTrack = currentMonths <= targetMonths + 0.25;
+  const startDt = mtgParseDate(a.inputs.startDate);
+  const targetDate = mtgAddMonthsClamped(startDt, Math.max(0, targetMonths - 1));
+  const targetYm = targetDate.getFullYear() * 12 + targetDate.getMonth();
+
+  const meetsTarget = (sim: AnySchedule): boolean => {
+    if (scheduleMonths(sim) > targetMonths + 1e-6) return false;
+    if (sim.payoffDate) {
+      const payoffYm = sim.payoffDate.getFullYear() * 12 + sim.payoffDate.getMonth();
+      if (payoffYm > targetYm) return false;
+    }
+    return true;
+  };
+
+  const alreadyOnTrack = meetsTarget(a.plan);
 
   const evalExtra = (extraMonthly: number) =>
     simulateScheduleSummary({
@@ -1450,23 +1530,24 @@ export const solveExtraForTarget = (a: Analysis, targetMonthsRaw: number): MtgGo
     });
 
   const zeroSim = evalExtra(0);
-  const alreadyMetWithoutExtra = scheduleMonths(zeroSim) <= targetMonths + 0.25;
+  const alreadyMetWithoutExtra = meetsTarget(zeroSim);
 
   let requiredExtraMonthly = 0;
   let finalSim: ScheduleSummary = zeroSim;
 
   if (!alreadyMetWithoutExtra) {
     let lo = 0;
-    const maxCap = Math.min(1e9, Math.max(250, Math.ceil(a.loanAmount * 1.2)));
+    const freqScale = Math.max(1, a.plan.periodsPerYear / 12);
+    const maxCap = Math.min(1e9, Math.max(250, Math.ceil(a.loanAmount * freqScale * 1.25)));
     let hi = Math.min(maxCap, Math.max(250, Math.round(a.monthlyEquivalent)));
-    while (hi < maxCap && scheduleMonths(evalExtra(hi)) > targetMonths + 0.25) {
+    while (hi < maxCap && !meetsTarget(evalExtra(hi))) {
       hi = Math.min(maxCap, hi * 2);
     }
 
     // Binary search down to $1 precision
     for (let iter = 0; iter < 36 && hi - lo > 0.5; iter++) {
       const mid = (lo + hi) / 2;
-      if (scheduleMonths(evalExtra(mid)) <= targetMonths + 0.25) {
+      if (meetsTarget(evalExtra(mid))) {
         hi = mid;
       } else {
         lo = mid;
@@ -1475,14 +1556,20 @@ export const solveExtraForTarget = (a: Analysis, targetMonthsRaw: number): MtgGo
 
     requiredExtraMonthly = Math.min(1e9, Math.ceil(hi));
     // Verify we don't over-round by $1 if Math.floor already meets target
-    if (requiredExtraMonthly > 1 && scheduleMonths(evalExtra(requiredExtraMonthly - 1)) <= targetMonths + 0.25) {
+    if (requiredExtraMonthly > 1 && meetsTarget(evalExtra(requiredExtraMonthly - 1))) {
       requiredExtraMonthly -= 1;
     }
     finalSim = evalExtra(requiredExtraMonthly);
   }
-  const targetReachable = alreadyMetWithoutExtra || scheduleMonths(finalSim) <= targetMonths + 0.25;
+  const targetReachable = alreadyMetWithoutExtra || meetsTarget(finalSim);
 
   const region = MTG_REGIONS[a.inputs.country];
+  const goalAnnualApplies = annualLumpSumApplies(
+    a.inputs.annualLumpSum,
+    a.inputs.lumpSumTiming,
+    finalSim.numPayments,
+    a.plan.periodsPerYear
+  );
   const goalLumpEval = evaluateScheduledLumpSums(
     a.inputs.startDate,
     collectOneTimeLumpSums(a.inputs),
@@ -1494,7 +1581,7 @@ export const solveExtraForTarget = (a: Analysis, targetMonthsRaw: number): MtgGo
     cappedPrepaymentPerYear(
       a.inputs.country,
       requiredExtraMonthly,
-      a.inputs.annualLumpSum,
+      goalAnnualApplies ? a.inputs.annualLumpSum : 0,
       a.paymentIncrease,
       a.plan.periodsPerYear
     ) + goalLumpEval.peakYearAmount;

@@ -10,6 +10,7 @@ import {
   wlthSerializeUrlInputs
 } from '../../wealth/src/core/wealth.js';
 import {
+  formatYearsShort,
   wlthBuildCsvFilename,
   wlthBuildExecutiveSummary,
   wlthBuildScheduleCsv,
@@ -681,5 +682,111 @@ describe('TrueWealth Core Financial Engine', () => {
       intervalStepAmount: 500
     });
     expect(stubInterval.finalRecurringAmount).toBe(1_500);
+  });
+
+  it('keeps diffYearsExact strictly monotonic across month-ends, honors start-of-stub contributions & boost midpoints, and guards sub-month/90-yr/zero-invested edge cases (W1, W2, W7)', () => {
+    // W1: Strict monotonicity around Jan 31 -> Feb 27 / Feb 28 / Mar 1
+    const start = wlthParseDate('2026-01-31');
+    const yFeb27 = diffYearsExact(start, wlthParseDate('2026-02-27'));
+    const yFeb28 = diffYearsExact(start, wlthParseDate('2026-02-28'));
+    const yMar01 = diffYearsExact(start, wlthParseDate('2026-03-01'));
+    expect(yFeb27).toBeLessThan(yFeb28);
+    expect(yFeb28).toBeCloseTo(1 / 12, 8);
+    expect(yMar01).toBeGreaterThan(yFeb28);
+
+    // Extending 2027-02-28 by 1 day to 2027-03-01 never drops the 13th monthly deposit
+    const toFeb28 = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-31',
+      endDate: '2027-02-28',
+      startingSum: 0,
+      contributionAmount: 1_000,
+      frequency: 'monthly',
+      annualReturn: 0,
+      feeRate: 0,
+      inflationRate: 0
+    });
+    const toMar01 = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-31',
+      endDate: '2027-03-01',
+      startingSum: 0,
+      contributionAmount: 1_000,
+      frequency: 'monthly',
+      annualReturn: 0,
+      feeRate: 0,
+      inflationRate: 0
+    });
+    expect(toFeb28.totalInvested).toBeCloseTo(13_000, 2);
+    expect(toMar01.totalInvested).toBeCloseTo(13_000, 2);
+
+    // W2: contributionTiming = 'start' on a 6-month yearly stub matches lumpSumTiming = 'start'
+    const stubStartContrib = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2026-07-01',
+      startingSum: 0,
+      contributionAmount: 10_000,
+      frequency: 'yearly',
+      annualReturn: 10,
+      feeRate: 0,
+      inflationRate: 0,
+      contributionTiming: 'start'
+    });
+    const stubStartLump = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2026-07-01',
+      startingSum: 0,
+      contributionAmount: 0,
+      frequency: 'yearly',
+      annualReturn: 10,
+      feeRate: 0,
+      inflationRate: 0,
+      annualLumpSum: 10_000,
+      lumpSumTiming: 'start'
+    });
+    expect(stubStartContrib.totalInvested).toBeCloseTo(10_000, 2);
+    expect(stubStartContrib.endingBalance).toBeCloseTo(stubStartLump.endingBalance, 2);
+
+    // Zero-invested stub plan sets hasPlan = false
+    const zeroStubEnd = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2026-07-01',
+      startingSum: 0,
+      contributionAmount: 10_000,
+      frequency: 'yearly',
+      contributionTiming: 'end'
+    });
+    expect(zeroStubEnd.plan.totalInvested).toBe(0);
+    expect(zeroStubEnd.hasPlan).toBe(false);
+
+    // W7: oneTimeBoostDate 1 day before stub end snaps to end-of-stub ($0 growth, not 4 months of compounding)
+    const lateStubBoost = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2026-05-01',
+      startingSum: 0,
+      contributionAmount: 0,
+      frequency: 'yearly',
+      annualReturn: 12,
+      feeRate: 0,
+      inflationRate: 0,
+      oneTimeBoost: 100_000,
+      oneTimeBoostDate: '2026-04-30'
+    });
+    expect(lateStubBoost.endingBalance).toBeCloseTo(100_000, 2);
+
+    // Low: sub-month horizon formats in days (never "0 yrs") and 90-year cap emits an info note
+    expect(formatYearsShort(10 / 365.25)).toBe('10 days');
+    const capped90 = analyzeWealth({ ...WLTH_DEFAULT_INPUTS, mode: 'age', startAge: 0, endAge: 100 });
+    expect(capped90.notes.some((n) => n.text.includes('capped at 90 years'))).toBe(true);
   });
 });

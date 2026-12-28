@@ -439,7 +439,7 @@ export const computeIncrementalIncomeTypeTax = (
   baseTaxableIncome: number,
   deltaCash: number,
   type: IncrementalIncomeType,
-  options?: { includeEmploymentAmount?: boolean; grossIncomeForEmp?: number }
+  options?: { includeEmploymentAmount?: boolean; grossIncomeForEmp?: number; includeOhp?: boolean }
 ): IncrementalIncomeTaxResult => {
   const safeCash = Math.max(0, Number.isFinite(deltaCash) ? deltaCash : 0);
   const safeBase = Math.max(0, Number.isFinite(baseTaxableIncome) ? baseTaxableIncome : 0);
@@ -457,10 +457,19 @@ export const computeIncrementalIncomeTypeTax = (
 
   const fedCfg = TAX_FEDERAL_CONFIG[year];
   const provCfg = TAX_PROVINCE_CONFIG[year][province];
-  const coreOpts = {
+  const baseGrossForEmp = Math.max(safeBase, options?.grossIncomeForEmp ?? safeBase);
+  const includeOhp = Boolean(options?.includeOhp && provCfg.hasOntarioHealthPremium);
+  const baseCoreOpts = {
     includeOhp: false,
     includeEmploymentAmount: Boolean(options?.includeEmploymentAmount),
-    grossIncomeForEmp: Math.max(safeBase, options?.grossIncomeForEmp ?? safeBase)
+    grossIncomeForEmp: baseGrossForEmp
+  };
+  // Additional ordinary employment income can earn the federal Canada Employment Amount;
+  // capital gains and dividend income do not qualify for the employment credit.
+  const newCoreOpts = {
+    includeOhp: false,
+    includeEmploymentAmount: Boolean(options?.includeEmploymentAmount),
+    grossIncomeForEmp: type === 'ordinary' ? baseGrossForEmp + safeCash : baseGrossForEmp
   };
 
   let taxableDelta = safeCash;
@@ -479,8 +488,8 @@ export const computeIncrementalIncomeTypeTax = (
     provDtc = taxableDelta * provCfg.nonEligibleDivCredit;
   }
 
-  const baseCore = computeCoreTaxAt(safeBase, fedCfg, provCfg, coreOpts);
-  const newCore = computeCoreTaxAt(safeBase + taxableDelta, fedCfg, provCfg, coreOpts);
+  const baseCore = computeCoreTaxAt(safeBase, fedCfg, provCfg, baseCoreOpts);
+  const newCore = computeCoreTaxAt(safeBase + taxableDelta, fedCfg, provCfg, newCoreOpts);
 
   // Separate non-refundable floors per CRA T1 (Line 42900 -> QC abatement) and Form ON428 (surtax -> ON DTC)
   const newFedBasicAfterDtc = Math.max(0, newCore.federalBasicTax - fedDtc);
@@ -489,7 +498,10 @@ export const computeIncrementalIncomeTypeTax = (
 
   const baseProvExclOhp = baseCore.provincialBasicTax + baseCore.provincialSurtax;
   const newProvExclOhp = Math.max(0, newCore.provincialBasicTax + newCore.provincialSurtax - provDtc);
-  const provincialTaxDelta = newProvExclOhp - baseProvExclOhp;
+  const ohpDelta = includeOhp
+    ? computeOntarioHealthPremium(safeBase + taxableDelta) - computeOntarioHealthPremium(safeBase)
+    : 0;
+  const provincialTaxDelta = newProvExclOhp - baseProvExclOhp + ohpDelta;
 
   const incrementalTax = federalTaxDelta + provincialTaxDelta;
   const keepAmount = safeCash - incrementalTax;
@@ -516,7 +528,8 @@ export const computeTaxFreedomDay = (
     return { dayOfYear: 1, label: 'Jan 1' };
   }
   const daysInYear = 365; // Neither 2026 nor 2027 is a leap year
-  const dayOfYear = taxClamp(Math.ceil(safeRate * daysInYear), 1, daysInYear);
+  // First calendar day working for yourself after floor(rate * 365) days spent working for taxes
+  const dayOfYear = taxClamp(Math.floor(safeRate * daysInYear) + 1, 1, daysInYear);
   const date = new Date(Date.UTC(year, 0, dayOfYear));
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   return {
@@ -726,6 +739,9 @@ const buildTaxNotes = (
   const fmtMoney = (n: number) => `$${Math.round(n).toLocaleString('en-CA')}`;
   const fmtPct = (r: number) => `${(r * 100).toFixed(2)}%`;
 
+  const fedCfg = TAX_FEDERAL_CONFIG[inputs.year];
+  const effectiveOhp = inputs.province === 'ON' && inputs.includeOhp;
+
   // 1. Next bracket headroom
   if (selected.taxableIncome > 0 && selected.nextBracketThreshold !== null && selected.nextBracketRate !== null) {
     const dir = selected.nextBracketRate > selected.marginal.ordinary ? 'steps up' : 'adjusts';
@@ -735,15 +751,42 @@ const buildTaxNotes = (
       text: `Next bracket headroom: ${fmtMoney(selected.roomToNextBracket ?? 0)} remaining before ${fmtMoney(selected.nextBracketThreshold)}${thresholdScope}, where your combined marginal rate ${dir} from ${fmtPct(selected.marginal.ordinary)} to ${fmtPct(selected.nextBracketRate)}.`
     });
   } else if (selected.taxableIncome > 0) {
-    notes.push({
-      tone: 'warn',
-      text: `You are in ${selected.provinceName}'s top combined marginal bracket (${fmtPct(selected.marginal.ordinary)}). Every $1,000 of RRSP deduction saves ${fmtMoney(selected.marginal.ordinary * 1000)} in immediate income tax.`
-    });
+    const remainingRrspCap = Math.max(0, Math.min(selected.grossIncome, fedCfg.rrspDollarLimit) - selected.rrspDeduction);
+    if (remainingRrspCap >= 1) {
+      const sampleDed = Math.min(1_000, remainingRrspCap);
+      const withExtraRrsp = calculateProvinceTax(inputs.province, inputs.year, inputs.income, {
+        rrspContribution: selected.rrspDeduction + sampleDed,
+        includeOhp: effectiveOhp,
+        includeEmploymentAmount: inputs.includeEmploymentAmount
+      });
+      const exactSaving = Math.max(0, selected.totalTax - withExtraRrsp.totalTax);
+      const dedPhrase =
+        sampleDed >= 999
+          ? `Your next $1,000 RRSP deduction saves ${fmtMoney(exactSaving)}`
+          : `Your remaining ${fmtMoney(sampleDed)} of ${inputs.year} RRSP room saves ${fmtMoney(exactSaving)}`;
+      notes.push({
+        tone: 'warn',
+        text: `You are in ${selected.provinceName}'s top combined marginal bracket (${fmtPct(selected.marginal.ordinary)}). ${dedPhrase} in immediate income tax.`
+      });
+    } else {
+      notes.push({
+        tone: 'warn',
+        text: `You are in ${selected.provinceName}'s top combined marginal bracket (${fmtPct(selected.marginal.ordinary)}). Your ${inputs.year} RRSP deduction is at the ${fmtMoney(fedCfg.rrspDollarLimit)} annual limit.`
+      });
+    }
   }
   if (inputs.rrspContribution > selected.grossIncome + 0.5 && selected.grossIncome > 0) {
     notes.push({
       tone: 'info',
-      text: `RRSP deduction applied is capped at your ${fmtMoney(selected.grossIncome)} earned income (unused contribution room carries forward).`
+      text: `RRSP deduction applied is capped at your ${fmtMoney(selected.grossIncome)} earned income (excess undeducted contributions carry forward on Schedule 7, subject to available CRA room).`
+    });
+  } else if (
+    selected.grossIncome > 0 &&
+    selected.rrspDeduction > Math.round(selected.grossIncome * 0.18) + 1
+  ) {
+    notes.push({
+      tone: 'info',
+      text: `Your ${fmtMoney(selected.rrspDeduction)} RRSP deduction exceeds 18% of current earned income (${fmtMoney(Math.round(selected.grossIncome * 0.18))}) — deducting above 18% requires unused prior-year RRSP carry-forward room on your CRA Notice of Assessment.`
     });
   }
 

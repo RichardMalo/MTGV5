@@ -1827,4 +1827,57 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     expect(mtgCsvCell('\n=1+1')).toBe('"\'\n=1+1"');
     expect(mtgCsvCell('Normal text')).toBe('Normal text');
   });
+
+  it('excludes $0-absorbed final-payment lump sums and unapplied <1yr annual lump sums, and labels non-monthly extra timing per period (M2, M3, M8)', () => {
+    // M2: Payment #38 only needs ~$28 of extra principal (already covered by $1,000/mo extra), so $50k lump sum absorbs $0
+    const finalLumpZero = analyzeMortgage(
+      base({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 101_300,
+        annualRate: 5,
+        amortizationYears: 5,
+        startDate: '2026-05-01',
+        extraMonthly: 1_000,
+        extraMonthlyTiming: 'end',
+        oneTimeLumpSum: 50_000,
+        oneTimeLumpSumDate: '2029-06-01'
+      })
+    );
+    expect(getAppliedLumpSums(finalLumpZero)).toEqual([]);
+    expect(finalLumpZero.notes.some((n) => n.level === 'warn' && n.text.includes('penalty-free cap'))).toBe(false);
+    expect(mtgBuildScheduleCsv(finalLumpZero)).not.toContain('$50,000 one-time');
+    expect(mtgBuildExecutiveSummary(finalLumpZero)).not.toContain('$50,000');
+
+    // M3: <1yr loan with end-of-year annual lump sum never applies it (hasStrategy=false, no cap warning, omitted from exports)
+    const subYearEndLump = analyzeMortgage(
+      base({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 100_000,
+        annualRate: 5,
+        amortizationYears: 0.5,
+        frequency: 'monthly',
+        annualLumpSum: 25_000,
+        lumpSumTiming: 'end',
+        startDate: '2026-01-01'
+      })
+    );
+    expect(subYearEndLump.hasStrategy).toBe(false);
+    expect(subYearEndLump.notes.some((n) => n.level === 'warn' && n.text.includes('penalty-free'))).toBe(false);
+    expect(mtgBuildScheduleCsv(subYearEndLump)).not.toContain('$25,000/yr');
+    expect(mtgBuildExecutiveSummary(subYearEndLump)).not.toContain('$25,000/yr');
+
+    // M8: Non-monthly schedule labels extraMonthlyTiming per period instead of per month
+    const biweeklyExtra = analyzeMortgage(
+      base({
+        country: 'CA',
+        frequency: 'bi-weekly',
+        extraMonthly: 200,
+        extraMonthlyTiming: 'end'
+      })
+    );
+    expect(mtgBuildScheduleCsv(biweeklyExtra)).toContain('end of period');
+    expect(mtgBuildExecutiveSummary(biweeklyExtra)).toContain('end of period');
+  });
 });

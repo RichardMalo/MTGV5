@@ -339,10 +339,16 @@ export class MiniOverviewChart {
         : this.lastPointerType === 'touch'
           ? `Tap again to explore ${taxFormatCompactMoney(pt.income)}`
           : `Click to explore ${taxFormatCompactMoney(pt.income)}`;
+    const appliedRrspAtPt = Math.min(pt.income, a.inputs.rrspContribution);
+    const rrspTipRow =
+      a.inputs.rrspContribution > 0
+        ? `<div class="tip-row muted"><span>RRSP deducted:</span> <strong>${taxFormatMoney(appliedRrspAtPt)}</strong></div>`
+        : '';
     this.tooltipEl.innerHTML = `
       <div class="tip-header">${taxFormatMoney(pt.income)} <span class="tip-sub">· ${a.selected.shortName} ${a.inputs.year}</span></div>
       <div class="tip-row good"><span>You keep:</span> <strong>${taxFormatMoney(pt.afterTax)} (${taxFormatPercent(pt.keepPct, 1)})</strong></div>
       <div class="tip-row interest"><span>Gov takes:</span> <strong>${taxFormatMoney(pt.totalTax)} (${taxFormatPercent(pt.taxPct, 1)})</strong></div>
+      ${rrspTipRow}
       <div class="tip-row muted"><span>Marginal rate:</span> <strong>${taxFormatPercent(pt.marginalRate)}</strong></div>
       <div class="tip-divider"></div>
       <div class="tip-cta">${ctaText}</div>
@@ -638,7 +644,8 @@ export class TaxChartsManager {
     const baseTaxable = analysis.selected.taxableIncome;
     const incOpts = {
       includeEmploymentAmount: analysis.inputs.includeEmploymentAmount,
-      grossIncomeForEmp: analysis.inputs.income
+      grossIncomeForEmp: analysis.inputs.income,
+      includeOhp: analysis.inputs.province === 'ON' && analysis.inputs.includeOhp
     };
     const ord10k = computeIncrementalIncomeTypeTax(analysis.inputs.province, analysis.inputs.year, baseTaxable, 10_000, 'ordinary', incOpts);
     const nonElig10k = computeIncrementalIncomeTypeTax(analysis.inputs.province, analysis.inputs.year, baseTaxable, 10_000, 'nonEligible', incOpts);
@@ -735,8 +742,22 @@ export class TaxChartsManager {
       // Translate taxable breakpoint back to gross income when RRSP is active
       const grossBp = bp + rrspContribution;
       if (grossBp > 1 && grossBp < maxInc) {
-        sampleSet.add(Math.max(0, grossBp - 0.5));
-        sampleSet.add(Math.min(maxInc, grossBp + 0.02));
+        // Keep pre-jump sample strictly below grossBp after integer rounding so displayed "$X"
+        // always matches the marginal rate actually paid at $X (never pairing $bp with pre-jump rate).
+        const preJump = Math.max(0, Number.isInteger(grossBp) ? grossBp - 1 : Math.floor(grossBp));
+        if (preJump < grossBp - 0.005) sampleSet.add(preJump);
+        const postJump = Math.min(maxInc, Number.isInteger(grossBp) ? grossBp + 0.02 : Math.ceil(grossBp));
+        sampleSet.add(postJump);
+      }
+    }
+
+    // Inject Ontario Health Premium ramp boundaries when OHP is enabled so the average-rate curve is exact
+    if (province === 'ON' && includeOhp) {
+      for (const ohpBp of [20_000, 25_000, 36_000, 38_500, 48_000, 48_600, 72_000, 72_600, 200_000, 200_600]) {
+        const grossOhp = ohpBp + rrspContribution;
+        if (grossOhp > 0 && grossOhp < maxInc) {
+          sampleSet.add(grossOhp);
+        }
       }
     }
 
@@ -1543,28 +1564,79 @@ export class TaxChartsManager {
     if (slide.id === 'brackets') {
       this.captionEl.innerHTML = buildTaxBracketsCaption(s);
     } else if (slide.id === 'curve') {
-      this.captionEl.innerHTML = `At ${bold(taxFormatMoney(s.grossIncome))} in ${escHtml(s.provinceName)}, you keep ${bold(taxFormatMoney(s.afterTaxIncome))} (${bold(taxFormatPercent(s.keepRate, 1))}) and pay ${bold(taxFormatMoney(s.totalTax))}. Click anywhere on the curve to jump to that income.`;
+      const rrspCurveNote =
+        a.inputs.rrspContribution > 0
+          ? ` Curve assumes a fixed ${bold(taxFormatMoney(a.inputs.rrspContribution))} RRSP deduction (capped at income).`
+          : '';
+      this.captionEl.innerHTML = `At ${bold(taxFormatMoney(s.grossIncome))} in ${escHtml(s.provinceName)}, you keep ${bold(taxFormatMoney(s.afterTaxIncome))} (${bold(taxFormatPercent(s.keepRate, 1))}) and pay ${bold(taxFormatMoney(s.totalTax))}.${rrspCurveNote} Click anywhere on the curve to jump to that income.`;
     } else if (slide.id === 'rates') {
       const gap = Math.max(0, s.marginal.ordinary - s.averageRate);
-      this.captionEl.innerHTML = `Progressive brackets keep your average tax rate (${bold(taxFormatPercent(s.averageRate))}) ${bold(taxFormatPercent(gap, 1))} below your marginal rate (${bold(taxFormatPercent(s.marginal.ordinary))}). Click any point to explore.`;
+      const rateNotes: string[] = [];
+      if (a.inputs.rrspContribution > 0) {
+        rateNotes.push(`Bracket steps reflect a fixed ${taxFormatMoney(a.inputs.rrspContribution)} RRSP deduction`);
+      }
+      if (s.province === 'ON' && a.inputs.includeOhp) {
+        rateNotes.push('statutory marginal rate excludes OHP phase-in ramps while average rate includes OHP');
+      }
+      const extraNote = rateNotes.length > 0 ? ` (${rateNotes.join('; ')}).` : '.';
+      this.captionEl.innerHTML = `Progressive brackets keep your average tax rate (${bold(taxFormatPercent(s.averageRate))}) ${bold(taxFormatPercent(gap, 1))} below your marginal rate (${bold(taxFormatPercent(s.marginal.ordinary))})${extraNote} Click any point to explore.`;
     } else if (slide.id === 'types') {
       const ordBar = this.cachedTypeBars.find((b) => b.key === 'ordinary');
       const cgBar = this.cachedTypeBars.find((b) => b.key === 'capitalGains');
       const elBar = this.cachedTypeBars.find((b) => b.key === 'eligible');
       const cgSave = Math.max(0, (ordBar?.taxOn10k ?? 0) - (cgBar?.taxOn10k ?? 0));
       const elSave = Math.max(0, (ordBar?.taxOn10k ?? 0) - (elBar?.taxOn10k ?? 0));
-      this.captionEl.innerHTML = `On your next ${bold('$10,000')} stacked above ${bold(taxFormatMoney(s.taxableIncome))} taxable income, capital gains save ${bold(taxFormatMoney(cgSave))} vs. salary, and eligible Canadian dividends save ${bold(taxFormatMoney(elSave))} in ${escHtml(s.provinceName)} (${s.year}).`;
+      const ohpTypesNote = s.province === 'ON' && a.inputs.includeOhp ? ' (incl. Ontario Health Premium)' : '';
+      this.captionEl.innerHTML = `On your next ${bold('$10,000')} stacked above ${bold(taxFormatMoney(s.taxableIncome))} taxable income${ohpTypesNote}, capital gains save ${bold(taxFormatMoney(cgSave))} vs. salary, and eligible Canadian dividends save ${bold(taxFormatMoney(elSave))} in ${escHtml(s.provinceName)} (${s.year}).`;
     } else if (slide.id === 'provinces') {
-      const best = this.cachedRankedProvinces[0];
-      const rankIdx = this.cachedRankedProvinces.findIndex((p) => p.province === s.province);
+      const list = this.cachedRankedProvinces;
+      const best = list[0];
+      const rankIdx = list.findIndex((p) => p.province === s.province);
       if (best && rankIdx >= 0) {
-        const diff = best.afterTaxIncome - s.afterTaxIncome;
-        this.captionEl.innerHTML =
-          rankIdx === 0
-            ? `${bold(s.provinceName)} keeps the most after-tax income in Canada at ${bold(taxFormatMoney(s.grossIncome))} (${bold(taxFormatMoney(s.afterTaxIncome))}). Click any bar to switch.`
-            : `${bold(s.provinceName)} ranks #${rankIdx + 1} of 13 in take-home pay (${bold(taxFormatMoney(diff))} less than ${bold(best.provinceName)} at ${taxFormatMoney(best.afterTaxIncome)}). Click any province bar to switch.`;
+        const { ranks, tiedCounts } = this.computeProvinceRanks();
+        const myRank = ranks[rankIdx]!;
+        const myTieCount = tiedCounts[rankIdx]!;
+        const ohpCaveat =
+          s.province === 'ON' && a.inputs.includeOhp && s.ontarioHealthPremium >= 0.5
+            ? ' (ON includes OHP)'
+            : this.pinned &&
+                this.pinned.inputs.province === 'ON' &&
+                this.pinned.inputs.includeOhp &&
+                this.pinned.selected.ontarioHealthPremium >= 0.5 &&
+                s.province !== 'ON'
+              ? ` (ON bar excludes OHP while viewing ${s.shortName}; Plan A includes OHP)`
+              : '';
+        if (tiedCounts[0] === list.length) {
+          this.captionEl.innerHTML = `${bold('All 13 jurisdictions tie')} at ${bold(taxFormatMoney(s.afterTaxIncome))} after-tax (${taxFormatMoney(s.totalTax)} tax) at ${bold(taxFormatMoney(s.grossIncome))}${ohpCaveat}. Click any province bar to switch.`;
+        } else if (myRank === 1) {
+          this.captionEl.innerHTML =
+            myTieCount > 1
+              ? `${bold(s.provinceName)} ties for ${bold('#1')} in Canada with ${myTieCount - 1} other jurisdiction${myTieCount === 2 ? '' : 's'} at ${bold(taxFormatMoney(s.afterTaxIncome))} after-tax${ohpCaveat}. Click any bar to switch.`
+              : `${bold(s.provinceName)} keeps the most after-tax income in Canada at ${bold(taxFormatMoney(s.grossIncome))} (${bold(taxFormatMoney(s.afterTaxIncome))})${ohpCaveat}. Click any bar to switch.`;
+        } else {
+          const diff = best.afterTaxIncome - s.afterTaxIncome;
+          const rankText = myTieCount > 1 ? `Tied #${myRank}` : `#${myRank}`;
+          this.captionEl.innerHTML = `${bold(s.provinceName)} ranks ${bold(`${rankText} of 13`)} in take-home pay (${bold(taxFormatMoney(diff))} less than ${bold(best.provinceName)} at ${taxFormatMoney(best.afterTaxIncome)})${ohpCaveat}. Click any province bar to switch.`;
+        }
       }
     }
+  }
+
+  /** Computes competition rankings (1, 1, 3...) across cachedRankedProvinces with $0.50 tie tolerance. */
+  private computeProvinceRanks(): { ranks: number[]; tiedCounts: number[] } {
+    const list = this.cachedRankedProvinces;
+    const ranks: number[] = [];
+    for (let i = 0; i < list.length; i++) {
+      if (i > 0 && Math.abs(list[i]!.afterTaxIncome - list[i - 1]!.afterTaxIncome) < 0.5) {
+        ranks.push(ranks[i - 1]!);
+      } else {
+        ranks.push(i + 1);
+      }
+    }
+    const counts = new Map<number, number>();
+    for (const r of ranks) counts.set(r, (counts.get(r) ?? 0) + 1);
+    const tiedCounts = ranks.map((r) => counts.get(r) ?? 1);
+    return { ranks, tiedCounts };
   }
 
   // ---------- Pointer / Keyboard Interaction & Tooltips ----------
@@ -1636,10 +1708,16 @@ export class TaxChartsManager {
           : this.lastPointerType === 'touch'
             ? `Tap again to set income to ${taxFormatMoney(pt.income)}`
             : `Click to set income to ${taxFormatMoney(pt.income)}`;
+      const appliedRrsp = Math.min(pt.income, a.inputs.rrspContribution);
+      const rrspRow =
+        a.inputs.rrspContribution > 0
+          ? `<div class="tip-row muted"><span>RRSP deducted:</span> <strong>${taxFormatMoney(appliedRrsp)}</strong></div>`
+          : '';
       return `
         <div class="tip-header">${taxFormatMoney(pt.income)} <span class="tip-sub">· ${a.selected.shortName} ${a.inputs.year}</span></div>
         <div class="tip-row good"><span>You keep:</span> <strong>${taxFormatMoney(pt.afterTax)} (${taxFormatPercent(pt.keepPct, 1)})</strong></div>
         <div class="tip-row interest"><span>Total tax:</span> <strong>${taxFormatMoney(pt.totalTax)} (${taxFormatPercent(pt.taxPct, 1)})</strong></div>
+        ${rrspRow}
         <div class="tip-row muted"><span>Marginal rate:</span> <strong>${taxFormatPercent(pt.marginalRate)}</strong></div>
         <div class="tip-divider"></div>
         <div class="tip-cta">${cta}</div>
@@ -1655,11 +1733,22 @@ export class TaxChartsManager {
           : this.lastPointerType === 'touch'
             ? `Tap again to set income to ${taxFormatMoney(pt.income)}`
             : `Click to set income to ${taxFormatMoney(pt.income)}`;
+      const appliedRrsp = Math.min(pt.income, a.inputs.rrspContribution);
+      const rrspRow =
+        a.inputs.rrspContribution > 0
+          ? `<div class="tip-row muted"><span>Taxable (after RRSP):</span> <strong>${taxFormatMoney(Math.max(0, pt.income - appliedRrsp))}</strong></div>`
+          : '';
+      const ohpRow =
+        a.inputs.province === 'ON' && a.inputs.includeOhp
+          ? `<div class="tip-row muted"><span>Avg rate includes OHP; marginal excl. OHP ramps</span></div>`
+          : '';
       return `
         <div class="tip-header">${taxFormatMoney(pt.income)} <span class="tip-sub">· ${a.selected.shortName} ${a.inputs.year}</span></div>
         <div class="tip-row interest"><span>Marginal rate:</span> <strong>${taxFormatPercent(pt.marginalRate)}</strong></div>
         <div class="tip-row"><span>Average rate:</span> <strong>${taxFormatPercent(pt.averageRate)}</strong></div>
         <div class="tip-row good"><span>You keep:</span> <strong>${taxFormatMoney(pt.afterTax)}</strong></div>
+        ${rrspRow}
+        ${ohpRow}
         <div class="tip-divider"></div>
         <div class="tip-cta">${cta}</div>
       `;
@@ -1686,11 +1775,16 @@ export class TaxChartsManager {
     if (slide.id === 'provinces') {
       const p = this.cachedRankedProvinces[idx];
       if (!p) return null;
+      const { ranks, tiedCounts } = this.computeProvinceRanks();
+      const myRank = ranks[idx]!;
+      const rankBadge = tiedCounts[idx]! > 1 ? `Tied #${myRank}` : `#${myRank}`;
       const diff = p.afterTaxIncome - a.selected.afterTaxIncome;
       const diffStr =
         p.province === a.inputs.province
           ? 'Current selection'
-          : `${diff >= 0 ? '+' : '−'}${taxFormatMoney(Math.abs(diff))} vs. ${a.selected.shortName}`;
+          : Math.abs(diff) < 0.5
+            ? `Tied with ${a.selected.shortName}`
+            : `${diff >= 0 ? '+' : '−'}${taxFormatMoney(Math.abs(diff))} vs. ${a.selected.shortName}`;
       const actionCue =
         this.lastPointerType === 'keyboard'
           ? 'Press Enter to switch'
@@ -1698,7 +1792,7 @@ export class TaxChartsManager {
             ? 'Tap again to switch'
             : 'Click to switch';
       return `
-        <div class="tip-header">${escHtml(p.provinceName)} <span class="tip-sub">· #${idx + 1}</span></div>
+        <div class="tip-header">${escHtml(p.provinceName)} <span class="tip-sub">· ${rankBadge}</span></div>
         <div class="tip-row good"><span>After-tax income:</span> <strong>${taxFormatMoney(p.afterTaxIncome)}</strong></div>
         <div class="tip-row interest"><span>Tax payable:</span> <strong>${taxFormatMoney(p.totalTax)} (${taxFormatPercent(p.averageRate)})</strong></div>
         <div class="tip-row muted"><span>Marginal rate:</span> <strong>${taxFormatPercent(p.marginal.ordinary)}</strong></div>

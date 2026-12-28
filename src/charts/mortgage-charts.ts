@@ -281,7 +281,9 @@ export class MortgageChartsManager {
     this.milestones = milestones ?? (hasLoan ? mtgBuildMilestones(analysis) : []);
     this.hasLoan = hasLoan;
     this.insightData = hasLoan ? mtgComputeInsights(analysis, entryStrategy) : null;
-    this.totalExtra = analysis.years.reduce((sum, y) => sum + y.extra, 0);
+    const rawTotalExtra = analysis.years.reduce((sum, y) => sum + y.extra, 0);
+    // Match "Where your money goes" threshold ($1) so $0.01–$0.99 rounding never displays a "$0" Extra row
+    this.totalExtra = rawTotalExtra >= 1 ? rawTotalExtra : 0;
     this.clearBalanceHighlight(false);
     this.hideTooltip(false);
 
@@ -740,12 +742,13 @@ export class MortgageChartsManager {
     // Accessible description
     const c = a.inputs.country;
     const pinC = pinned ? pinned.inputs.country : c;
-    const pinnedDesc = pinned
-      ? ` Comparing against pinned Plan A (${mtgFormatMoney(pinned.loanAmount, pinC)}, mortgage-free ${mtgFormatMonthYear(
-          pinned.plan.payoffDate,
-          pinC
-        )}).`
-      : '';
+    const pinnedDesc =
+      sameCurPinned && pinned
+        ? ` Comparing against pinned Plan A (${mtgFormatMoney(pinned.loanAmount, pinC)}, mortgage-free ${mtgFormatMonthYear(
+            pinned.plan.payoffDate,
+            pinC
+          )}).`
+        : '';
     this.canvasBalance.setAttribute(
       'aria-label',
       `Balance over time chart: ${mtgFormatMoney(a.loanAmount, c)} loan paid off in ${mtgFormatMonthYear(

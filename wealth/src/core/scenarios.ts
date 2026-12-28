@@ -26,7 +26,15 @@ import {
   WealthInputs,
   YearlyRow
 } from './types.js';
-import { recurringContributionAt, wlthAddMonthsClamped, wlthClamp, wlthRound2, runSimulation, toIsoDate } from './wealth.js';
+import {
+  recurringContributionAt,
+  resolveOneTimeBoostPlacement,
+  wlthAddMonthsClamped,
+  wlthClamp,
+  wlthRound2,
+  runSimulation,
+  toIsoDate
+} from './wealth.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -272,6 +280,14 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
         ? Math.round(((real ? rowM.realBalance - rowM.realCumulativeContributed : rowM.cumulativeGrowth) / balM) * 100)
         : 0;
     const swrMoM = (thresholdM * (inp.safeWithdrawalRate / 100)) / 12;
+    const gainShareCopyM =
+      growthPctM < 0
+        ? `${Math.abs(growthPctM)}% net ${real ? 'real ' : ''}loss`
+        : `${growthPctM}% pure compounding gains`;
+    const realEquivLabelM =
+      thresholdM === 1_000_000
+        ? 'seven-figure equivalent'
+        : `${wlthFormatCompactMoney(thresholdM, cur)} equivalent`;
     milestones.push({
       key: 'million',
       icon: '★',
@@ -297,15 +313,12 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
       explainNumbers: `Reached in ${formatYearsShort(rowM.elapsedYears)} (${dateOrAgeLabel(
         rowM.age,
         rowM.date
-      )}) from ${wlthFormatMoney(real ? rowM.realCumulativeContributed : rowM.cumulativeContributed, cur)} deposited out of pocket (${Math.max(
-        0,
-        growthPctM
-      )}% pure compounding gains). At your ${inp.safeWithdrawalRate}% safe withdrawal rate, ${wlthFormatCompactMoney(
+      )}) from ${wlthFormatMoney(real ? rowM.realCumulativeContributed : rowM.cumulativeContributed, cur)} deposited out of pocket (${gainShareCopyM}). At your ${inp.safeWithdrawalRate}% safe withdrawal rate, ${wlthFormatCompactMoney(
         thresholdM,
         cur
       )} supports ~${wlthFormatMoney(swrMoM, cur)}/mo.`,
       explainContext: real
-        ? "Shown in today's inflation-adjusted dollars — meaning a true seven-figure equivalent in current purchasing power."
+        ? `Shown in today's inflation-adjusted dollars — meaning a true ${realEquivLabelM} in current purchasing power.`
         : `In today's inflation-adjusted dollars (${inp.inflationRate}%/yr), this balance equals ${wlthFormatMoney(
             rowM.realBalance,
             cur
@@ -408,6 +421,7 @@ export interface WlthDelayPoint {
   lostWealth: number;
   realLostWealth: number;
   costPerDayWaiting: number;
+  realCostPerDayWaiting: number;
   totalInvested: number;
   realTotalInvested: number;
 }
@@ -433,6 +447,7 @@ export const wlthCostOfWaiting = (a: WealthAnalysis): WlthDelayPoint[] => {
         lostWealth: 0,
         realLostWealth: 0,
         costPerDayWaiting: 0,
+        realCostPerDayWaiting: 0,
         totalInvested: a.plan.totalInvested,
         realTotalInvested: nowRealInvested
       };
@@ -458,7 +473,10 @@ export const wlthCostOfWaiting = (a: WealthAnalysis): WlthDelayPoint[] => {
       delayedInputs.startAge = a.inputs.startAge + delayYears;
     }
 
-    const sim = runSimulation(delayedInputs, { skipFeeTwin: true });
+    const sim = runSimulation(delayedInputs, {
+      skipFeeTwin: true,
+      baseAgeOverride: delayedInputs.startAge
+    });
     // Deflate to TODAY'S dollars using the full target horizon (not horizonYears - delayYears)
     const todayDeflator = Math.pow(1 + a.inputs.inflationRate / 100, a.plan.horizonYears);
     const delayDeflator = Math.pow(1 + a.inputs.inflationRate / 100, delayYears);
@@ -476,6 +494,7 @@ export const wlthCostOfWaiting = (a: WealthAnalysis): WlthDelayPoint[] => {
       lostWealth,
       realLostWealth,
       costPerDayWaiting: lostWealth / (delayYears * 365.25),
+      realCostPerDayWaiting: realLostWealth / (delayYears * 365.25),
       totalInvested: sim.totalInvested,
       realTotalInvested: simRealInvested
     };
@@ -725,6 +744,8 @@ export interface ContributionSweep {
   points: ContributionPoint[];
   currentIndex: number;
   maxAmount: number;
+  /** True when active Age Step-Ups override deposits within the horizon, so the sweep models flat contributions. */
+  overridesAgeSteps: boolean;
 }
 
 const niceRoundStep = (maxVal: number, steps: number): number => {
@@ -759,14 +780,16 @@ export const contributionSweep = (a: WealthAnalysis): ContributionSweep | null =
   amounts.add(wlthRound2(Math.min(MAX_CONTRIB_CAP, curAmt)));
 
   const sorted = Array.from(amounts).sort((x, y) => x - y);
-  // If Age Step-Ups override the base contribution for the entire horizon, sweep flat contributions
-  const ageOverridesAll =
-    inp.ageStepEnabled && inp.ageStepMilestones.some((m) => m.age <= inp.startAge + 1e-6);
-  const sweepBaseInp: WealthInputs = ageOverridesAll ? { ...inp, ageStepEnabled: false } : inp;
+  // If any active Age Step-Up overrides deposits within the horizon, sweep flat contributions across the full horizon
+  // so sensitivity figures ("Every extra $100/mo adds $X over N years") and the $0/mo anchor remain exact.
+  const ageOverridesHorizon =
+    inp.ageStepEnabled &&
+    inp.ageStepMilestones.some((m) => m.age < inp.startAge + a.plan.horizonYears - 1e-6);
+  const sweepBaseInp: WealthInputs = ageOverridesHorizon ? { ...inp, ageStepEnabled: false } : inp;
   const points: ContributionPoint[] = sorted.map((amt) => {
     const isCurrent = Math.abs(amt - curAmt) < 0.01;
     const sim =
-      isCurrent && !ageOverridesAll
+      isCurrent && !ageOverridesHorizon
         ? a.plan
         : runSimulation({ ...sweepBaseInp, contributionAmount: amt }, { skipFeeTwin: true });
     return {
@@ -787,7 +810,8 @@ export const contributionSweep = (a: WealthAnalysis): ContributionSweep | null =
   return {
     points,
     currentIndex,
-    maxAmount: sorted[sorted.length - 1] || 1
+    maxAmount: sorted[sorted.length - 1] || 1,
+    overridesAgeSteps: ageOverridesHorizon
   };
 };
 
@@ -838,6 +862,8 @@ export interface RateScenarioCurve {
 export interface HistoricalEnvelope {
   windowCount: number;
   horizonYears: number;
+  /** Exact elapsed years covered by the historical envelope (matches horizonYears on integer horizons). */
+  coveredYears: number;
   p10: number[]; // year 0..N
   p50: number[]; // year 0..N (historical median)
   p90: number[]; // year 0..N
@@ -919,8 +945,87 @@ export const marketScenariosAnalysis = (a: WealthAnalysis): MarketScenariosData 
     const feeDec = inp.feeRate / 100;
     const infDec = inp.inflationRate / 100;
     const slicedYears = a.plan.years.slice(0, histYears);
-    const yearlyDeposits = slicedYears.map((y) => y.contributed);
     const yearlyElapsed = slicedYears.map((y) => y.elapsedYears);
+    const coveredYears = yearlyElapsed[histYears - 1] ?? histYears;
+    const p = a.plan.periodsPerYear;
+    const exactTotalPeriods = a.plan.horizonYears * p;
+    const fullPeriods = Math.floor(exactTotalPeriods + 1e-9);
+    const stubFraction = exactTotalPeriods - fullPeriods;
+    const hasStub = stubFraction > 1e-4;
+    const boostPlacement = resolveOneTimeBoostPlacement(
+      inp,
+      a.plan.startDate,
+      a.plan.endDate,
+      p,
+      fullPeriods,
+      stubFraction,
+      hasStub,
+      a.plan.totalPeriods
+    );
+
+    // Precompute exact intra-year cash-flow timing (start vs end vs periodic DCA & dated one-time boost)
+    // so Day-1 boosts match startingSum and yearly start/end deposits reflect true compounding exposure.
+    interface YearCashFlowTiming {
+      fullRegAmt: number;
+      fullRegCount: number;
+      stubRegAmt: number;
+      stubFrac: number;
+      startExtras: number;
+      endExtras: number;
+      midBoost: { amt: number; remYears: number } | null;
+    }
+
+    const yearFlows: YearCashFlowTiming[] = slicedYears.map((_yr, idx) => {
+      const yrNum = idx + 1;
+      const yrStart = idx === 0 ? 0 : yearlyElapsed[idx - 1]!;
+      const yrEnd = yearlyElapsed[idx]!;
+      const firstPeriod = idx * p + 1;
+      const lastPeriod = Math.min(a.plan.totalPeriods, (idx + 1) * p);
+      const isStubInYear = hasStub && lastPeriod === a.plan.totalPeriods;
+      const fullCountInYear = Math.max(0, lastPeriod - firstPeriod + 1 - (isStubInYear ? 1 : 0));
+      const regAmt = recurringContributionAt(inp, yrNum, inp.startAge);
+      const stubRegAmt = isStubInYear && inp.contributionTiming === 'start' ? regAmt : 0;
+
+      let startExtras = 0;
+      let endExtras = 0;
+      if (inp.annualLumpSum > 0) {
+        if (inp.lumpSumTiming === 'start' && firstPeriod <= lastPeriod) {
+          startExtras += inp.annualLumpSum;
+        } else if (inp.lumpSumTiming === 'end' && !isStubInYear && fullCountInYear === p) {
+          endExtras += inp.annualLumpSum;
+        }
+      }
+
+      let midBoost: { amt: number; remYears: number } | null = null;
+      if (
+        inp.oneTimeBoost > 0 &&
+        boostPlacement.period >= firstPeriod &&
+        boostPlacement.period <= lastPeriod
+      ) {
+        const bp = boostPlacement.period;
+        const bpIsStub = hasStub && bp === a.plan.totalPeriods;
+        const periodStartElapsed = bp === 1 ? 0 : (bp - 1) / p;
+        const periodEndElapsed = bpIsStub ? a.plan.horizonYears : bp / p;
+        const boostElapsed = boostPlacement.atStart ? periodStartElapsed : periodEndElapsed;
+        if (Math.abs(boostElapsed - yrStart) < 1e-6) {
+          startExtras += inp.oneTimeBoost;
+        } else if (Math.abs(boostElapsed - yrEnd) < 1e-6) {
+          endExtras += inp.oneTimeBoost;
+        } else {
+          midBoost = { amt: inp.oneTimeBoost, remYears: Math.max(0, yrEnd - boostElapsed) };
+        }
+      }
+
+      return {
+        fullRegAmt: regAmt,
+        fullRegCount: fullCountInYear,
+        stubRegAmt,
+        stubFrac: isStubInYear ? stubFraction : 0,
+        startExtras,
+        endExtras,
+        midBoost
+      };
+    });
 
     // Store balances[yearIdx][windowIdx]
     const byYear: number[][] = Array.from({ length: histYears + 1 }, () => []);
@@ -938,9 +1043,31 @@ export const marketScenariosAnalysis = (a: WealthAnalysis): MarketScenariosData 
         const yrFrac = wlthClamp(curElapsed - prevElapsed, 0.001, 1);
         const fullRetDec = Math.max(-0.99, WLTH_SP500_HISTORICAL_RETURNS[w + y]!.totalReturnPct / 100 - feeDec);
         const retDec = yrFrac < 0.999 ? Math.pow(1 + fullRetDec, yrFrac) - 1 : fullRetDec;
-        const dep = yearlyDeposits[y] || 0;
-        // Mid-year cash flow approximation for monthly/bi-weekly/weekly deposits during each historical calendar year
-        bal = Math.max(0, bal * (1 + retDec) + dep * (1 + retDec * 0.5));
+        const cf = yearFlows[y]!;
+
+        let nextBal = bal * (1 + retDec);
+        const q = Math.pow(1 + fullRetDec, 1 / p);
+        if (cf.fullRegCount > 0 && cf.fullRegAmt > 0) {
+          const seriesFactor =
+            Math.abs(q - 1) < 1e-9 ? cf.fullRegCount : (Math.pow(q, cf.fullRegCount) - 1) / (q - 1);
+          const timingFactor = inp.contributionTiming === 'start' ? q : 1;
+          const stubCarry = cf.stubFrac > 0 ? Math.pow(q, cf.stubFrac) : 1;
+          nextBal += cf.fullRegAmt * seriesFactor * timingFactor * stubCarry;
+        }
+        if (cf.stubRegAmt > 0) {
+          nextBal += cf.stubRegAmt * Math.pow(q, cf.stubFrac);
+        }
+        if (cf.startExtras > 0) {
+          nextBal += cf.startExtras * (1 + retDec);
+        }
+        if (cf.endExtras > 0) {
+          nextBal += cf.endExtras;
+        }
+        if (cf.midBoost) {
+          nextBal += cf.midBoost.amt * Math.pow(1 + fullRetDec, cf.midBoost.remYears);
+        }
+
+        bal = Math.max(0, nextBal);
         const val = real ? bal / Math.pow(1 + infDec, curElapsed) : bal;
         byYear[y + 1]!.push(val);
       }
@@ -969,6 +1096,7 @@ export const marketScenariosAnalysis = (a: WealthAnalysis): MarketScenariosData 
     historical = {
       windowCount,
       horizonYears: histYears,
+      coveredYears,
       p10,
       p50,
       p90,
@@ -1036,17 +1164,21 @@ export const solveContributionForGoal = (a: WealthAnalysis, targetWealth: number
     }
   }
 
-  // Exact linearity in contributionAmount: B(C) = B(0) + C * slope
-  let solveBase = inp;
-  let overridesAgeSteps = false;
+  // Exact linearity in contributionAmount: B(C) = B(0) + C * slope.
+  // When any active Age Step-Up overrides deposits during the horizon, solve as a flat base
+  // contribution across the full horizon so pre-milestone years are never hyper-inflated.
+  const ageOverridesHorizon =
+    inp.ageStepEnabled &&
+    inp.ageStepMilestones.some((m) => m.age < inp.startAge + a.plan.horizonYears - 1e-6);
+  let solveBase = ageOverridesHorizon ? { ...inp, ageStepEnabled: false } : inp;
+  let overridesAgeSteps = ageOverridesHorizon;
   let sim0 = runSimulation({ ...solveBase, contributionAmount: 0 }, { skipFeeTwin: true });
   let sim100 = runSimulation({ ...solveBase, contributionAmount: 100 }, { skipFeeTwin: true });
   let b0 = activeBalance(sim0, real);
   let b100 = activeBalance(sim100, real);
   let slope = (b100 - b0) / 100;
 
-  // When Age Step-Ups override contributionAmount across the whole horizon, solve as a flat base contribution instead
-  if (slope <= 1e-6 && inp.ageStepEnabled) {
+  if (slope <= 1e-6 && inp.ageStepEnabled && !overridesAgeSteps) {
     overridesAgeSteps = true;
     solveBase = { ...inp, ageStepEnabled: false };
     sim0 = runSimulation({ ...solveBase, contributionAmount: 0 }, { skipFeeTwin: true });

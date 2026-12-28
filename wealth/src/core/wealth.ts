@@ -88,28 +88,25 @@ export const diffYearsExact = (start: Date, end: Date): number => {
   const endUtc = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
   if (endUtc <= startUtc) return 0;
 
-  const monthDiff = (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth());
-  if (monthDiff > 0) {
-    const snapped = wlthAddMonthsClamped(start, monthDiff);
-    const snappedUtc = Date.UTC(snapped.getFullYear(), snapped.getMonth(), snapped.getDate());
-    if (snappedUtc === endUtc) {
-      return monthDiff / 12;
-    }
+  // Monotonic calendar-month progression: count whole clamped months + exact fractional remainder
+  // within the current clamped month span, guaranteeing strict monotonicity even across month-ends
+  // (e.g. Jan 31 -> Feb 28 = 1/12, Jan 31 -> Mar 1 = (1 + 1/31)/12 > 1/12).
+  let wholeMonths = (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth());
+  let prevMonth = wlthAddMonthsClamped(start, wholeMonths);
+  let prevUtc = Date.UTC(prevMonth.getFullYear(), prevMonth.getMonth(), prevMonth.getDate());
+  if (prevUtc > endUtc) {
+    wholeMonths -= 1;
+    prevMonth = wlthAddMonthsClamped(start, wholeMonths);
+    prevUtc = Date.UTC(prevMonth.getFullYear(), prevMonth.getMonth(), prevMonth.getDate());
   }
-
-  let wholeYears = end.getFullYear() - start.getFullYear();
-  const anniv = wlthAddMonthsClamped(start, wholeYears * 12);
-  const annivUtc = Date.UTC(anniv.getFullYear(), anniv.getMonth(), anniv.getDate());
-  if (annivUtc > endUtc) {
-    wholeYears -= 1;
+  if (prevUtc === endUtc) {
+    return wholeMonths / 12;
   }
-  const prevAnniv = wlthAddMonthsClamped(start, wholeYears * 12);
-  const nextAnniv = wlthAddMonthsClamped(start, (wholeYears + 1) * 12);
-  const prevUtc = Date.UTC(prevAnniv.getFullYear(), prevAnniv.getMonth(), prevAnniv.getDate());
-  const nextUtc = Date.UTC(nextAnniv.getFullYear(), nextAnniv.getMonth(), nextAnniv.getDate());
+  const nextMonth = wlthAddMonthsClamped(start, wholeMonths + 1);
+  const nextUtc = Date.UTC(nextMonth.getFullYear(), nextMonth.getMonth(), nextMonth.getDate());
   const spanMs = Math.max(1, nextUtc - prevUtc);
   const remMs = Math.max(0, endUtc - prevUtc);
-  return wholeYears + remMs / spanMs;
+  return (wholeMonths + remMs / spanMs) / 12;
 };
 
 /** Computes the Effective Annual Rate (EAR, decimal) from a nominal rate and compounding method. */
@@ -313,9 +310,48 @@ const dateForPeriod = (startDate: Date, frequency: ContributionFrequency, period
   return addDays(yearStart, Math.round(frac * spanDays));
 };
 
+/** Resolves the 1-based target period and start/end timing for a one-time boost deposit. */
+export const resolveOneTimeBoostPlacement = (
+  inp: WealthInputs,
+  startDate: Date,
+  endDate: Date,
+  p: number,
+  fullPeriods: number,
+  stubFraction: number,
+  hasStub: boolean,
+  totalPeriods: number
+): { period: number; atStart: boolean } => {
+  if (inp.oneTimeBoost <= 0 || totalPeriods <= 0) {
+    return { period: -1, atStart: true };
+  }
+  if (!inp.oneTimeBoostDate) {
+    return { period: 1, atStart: true };
+  }
+  const boostDt = wlthParseDate(inp.oneTimeBoostDate, startDate);
+  if (boostDt.getTime() <= startDate.getTime()) {
+    return { period: 1, atStart: true };
+  }
+  if (boostDt.getTime() === endDate.getTime()) {
+    return { period: totalPeriods, atStart: false };
+  }
+  if (boostDt.getTime() < endDate.getTime()) {
+    const boostYears = diffYearsExact(startDate, boostDt);
+    const pos = boostYears * p;
+    const idx = Math.floor(pos + 1e-9);
+    const frac = pos - idx;
+    const isInStub = hasStub && idx >= fullPeriods;
+    const halfThreshold = isInStub ? stubFraction * 0.5 : 0.5;
+    if (frac < halfThreshold && idx < totalPeriods) {
+      return { period: wlthClamp(idx + 1, 1, totalPeriods), atStart: true };
+    }
+    return { period: wlthClamp(idx + 1, 1, totalPeriods), atStart: false };
+  }
+  return { period: -1, atStart: true };
+};
+
 /**
  * Runs a single deterministic period-by-period compounding simulation.
- * Optionally overrides return rate and fee rate (used for HYSA, cash, and zero-fee twin runs).
+ * Optionally overrides return rate, fee rate, or baseAge (used for HYSA, cash, zero-fee twin, and >95 delayed runs).
  */
 export const runSimulation = (
   rawInputs: WealthInputs,
@@ -323,10 +359,12 @@ export const runSimulation = (
     annualReturn?: number;
     feeRate?: number;
     skipFeeTwin?: boolean;
+    baseAgeOverride?: number;
   }
 ): SimulationResult => {
   const inp = wlthSanitizeInputs(rawInputs);
-  const { startDate, endDate, horizonYears, horizonMonths, baseAge } = resolveHorizon(inp);
+  const { startDate, endDate, horizonYears, horizonMonths, baseAge: resolvedBaseAge } = resolveHorizon(inp);
+  const baseAge = overrides?.baseAgeOverride ?? resolvedBaseAge;
   const freq = WLTH_FREQUENCIES[inp.frequency];
   const p = freq.perYear;
 
@@ -391,35 +429,18 @@ export const runSimulation = (
   const totalPeriods = fullPeriods + (hasStub ? 1 : 0);
 
   // Resolve one-time boost target period (1-based) and whether it lands at start vs end of that period
-  let oneTimePeriod = -1;
-  let oneTimeBoostAtStart = true;
-  if (inp.oneTimeBoost > 0) {
-    if (!inp.oneTimeBoostDate) {
-      oneTimePeriod = 1;
-      oneTimeBoostAtStart = true;
-    } else {
-      const boostDt = wlthParseDate(inp.oneTimeBoostDate, startDate);
-      if (boostDt.getTime() <= startDate.getTime()) {
-        oneTimePeriod = 1;
-        oneTimeBoostAtStart = true;
-      } else if (boostDt.getTime() === endDate.getTime()) {
-        oneTimePeriod = totalPeriods;
-        oneTimeBoostAtStart = false;
-      } else if (boostDt.getTime() < endDate.getTime()) {
-        const boostYears = diffYearsExact(startDate, boostDt);
-        const pos = boostYears * p;
-        const idx = Math.floor(pos + 1e-9);
-        const frac = pos - idx;
-        if (frac < 0.5 && idx < totalPeriods) {
-          oneTimePeriod = wlthClamp(idx + 1, 1, totalPeriods);
-          oneTimeBoostAtStart = true;
-        } else {
-          oneTimePeriod = wlthClamp(idx + 1, 1, totalPeriods);
-          oneTimeBoostAtStart = false;
-        }
-      }
-    }
-  }
+  const boostPlacement = resolveOneTimeBoostPlacement(
+    inp,
+    startDate,
+    endDate,
+    p,
+    fullPeriods,
+    stubFraction,
+    hasStub,
+    totalPeriods
+  );
+  const oneTimePeriod = boostPlacement.period;
+  const oneTimeBoostAtStart = boostPlacement.atStart;
 
   // Optional zero-fee twin simulation for exact fee drag attribution
   const trackFees = !overrides?.skipFeeTwin && feePct > 1e-6;
@@ -469,7 +490,8 @@ export const runSimulation = (
       yrFeeDrag = 0;
     }
 
-    const regularContrib = isStub ? 0 : recurringContributionAt(inp, yearIdx, baseAge);
+    const regularContrib =
+      isStub && inp.contributionTiming !== 'start' ? 0 : recurringContributionAt(inp, yearIdx, baseAge);
 
     let lumpContrib = 0;
     if (inp.annualLumpSum > 0) {
@@ -651,18 +673,7 @@ export const analyzeWealth = (rawInputs: Partial<WealthInputs>): WealthAnalysis 
     (inputs.intervalStepEnabled && inputs.intervalStepAmount > 0);
 
   const baseAgeResolved = resolveHorizon(inputs).baseAge;
-  const hasActiveAgeStep =
-    inputs.ageStepEnabled &&
-    inputs.ageStepMilestones.some((m) => m.amount > 0 && m.age < baseAgeResolved + plan.horizonYears - 1e-6);
-
-  const hasPlan =
-    plan.horizonYears > 0 &&
-    (inputs.startingSum > 0 ||
-      inputs.contributionAmount > 0 ||
-      inputs.annualLumpSum > 0 ||
-      inputs.oneTimeBoost > 0 ||
-      hasActiveAgeStep ||
-      (inputs.intervalStepEnabled && inputs.intervalStepAmount > 0 && plan.horizonYears > inputs.intervalStepYears));
+  const hasPlan = plan.horizonYears > 0 && plan.totalInvested > 0;
 
   const flatBaseline = hasStepUps && hasPlan
     ? runSimulation(
@@ -673,7 +684,8 @@ export const analyzeWealth = (rawInputs: Partial<WealthInputs>): WealthAnalysis 
   const stepUpAdvantage = flatBaseline ? plan.endingBalance - flatBaseline.endingBalance : 0;
   const realStepUpAdvantage = flatBaseline ? plan.realEndingBalance - flatBaseline.realEndingBalance : 0;
   const fullPeriods = Math.floor(plan.horizonYears * plan.periodsPerYear + 1e-9);
-  const lastActiveYearIdx = fullPeriods > 0 ? Math.floor((fullPeriods - 1) / plan.periodsPerYear) + 1 : 1;
+  const activePeriodCount = inputs.contributionTiming === 'start' ? plan.totalPeriods : fullPeriods;
+  const lastActiveYearIdx = activePeriodCount > 0 ? Math.floor((activePeriodCount - 1) / plan.periodsPerYear) + 1 : 1;
   const finalRecurringAmount = hasPlan
     ? recurringContributionAt(inputs, lastActiveYearIdx, baseAgeResolved)
     : inputs.contributionAmount;
@@ -689,11 +701,35 @@ export const analyzeWealth = (rawInputs: Partial<WealthInputs>): WealthAnalysis 
           : 'End date must be after your start date to project compounding growth.'
     });
   } else if (!hasPlan) {
+    if (inputs.oneTimeBoost > 0 && inputs.oneTimeBoostDate) {
+      const boostDt = wlthParseDate(inputs.oneTimeBoostDate, plan.startDate);
+      if (boostDt.getTime() > plan.endDate.getTime()) {
+        notes.push({
+          level: 'warn',
+          text: 'Your one-time boost date falls after your target horizon, so it is not included in the projected total.'
+        });
+      }
+    }
     notes.push({
       level: 'info',
       text: 'Enter a starting sum or recurring contribution to visualize your compounding trajectory.'
     });
   } else {
+    // 90-year horizon cap notice when requested span exceeds 90 years
+    const rawRequestedYears =
+      inputs.mode === 'age'
+        ? Math.max(0, inputs.endAge - inputs.startAge)
+        : diffYearsExact(plan.startDate, wlthParseDate(inputs.endDate, plan.endDate));
+    if (rawRequestedYears > 90 + 1e-4) {
+      const cappedEndAge = Math.round((inputs.startAge + plan.horizonYears) * 10) / 10;
+      notes.push({
+        level: 'info',
+        text:
+          inputs.mode === 'age'
+            ? `Projections are capped at 90 years (showing Age ${inputs.startAge} → Age ${cappedEndAge}).`
+            : `Projections are capped at 90 years (showing through ${plan.endDate.getFullYear()}).`
+      });
+    }
     // High-fee warning with 1-click low-cost ETF optimization
     if (inputs.feeRate >= 0.4 && plan.totalFeeDrag >= 1000) {
       const cfg = WLTH_CURRENCIES[inputs.currency];

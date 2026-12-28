@@ -124,6 +124,10 @@ export const wlthFormatDuration = (totalMonths: number): string => {
 
 export const formatYearsShort = (years: number): string => {
   if (!Number.isFinite(years) || years <= 0) return '0 yrs';
+  if (years < 0.05) {
+    const days = Math.max(1, Math.round(years * 365.25));
+    return `${days} day${days === 1 ? '' : 's'}`;
+  }
   const rounded = Math.round(years * 10) / 10;
   return `${rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(1)} yr${rounded === 1 ? '' : 's'}`;
 };
@@ -244,11 +248,17 @@ export const wlthFormatLiveCurrencyInput = (
 
 export const wlthBuildCsvFilename = (a: WealthAnalysis, view: 'yearly' | 'period' = 'yearly'): string => {
   const inp = a.inputs;
+  const fmtAgeSlug = (v: number) => {
+    const r = Math.round(v * 10) / 10;
+    return r % 1 === 0 ? r.toFixed(0) : r.toFixed(1);
+  };
   const horizonSlug =
     inp.mode === 'age'
-      ? `age${Math.round(inp.startAge)}-${Math.round(inp.startAge + a.plan.horizonYears)}`
+      ? `age${fmtAgeSlug(inp.startAge)}-${fmtAgeSlug(inp.startAge + a.plan.horizonYears)}`
       : a.plan.horizonYears < 1
-        ? `${Math.max(1, Math.round(a.plan.horizonMonths))}mos`
+        ? a.plan.horizonMonths < 1 && a.plan.horizonYears > 0
+          ? `${Math.max(1, Math.round(a.plan.horizonYears * 365.25))}days`
+          : `${Math.max(1, Math.round(a.plan.horizonMonths))}mos`
         : `${Math.round(a.plan.horizonYears)}yrs`;
   const rateSlug = `${Math.round(inp.annualReturn * 100) / 100}pct`;
   return `truewealth-${inp.currency}-${horizonSlug}-${rateSlug}-${view}.csv`;
@@ -319,8 +329,12 @@ export const wlthBuildExecutiveSummary = (a: WealthAnalysis, pinned?: WealthAnal
       `Horizon: Age ${inp.startAge} → Age ${effectiveEndAge} (${formatYearsShort(a.plan.horizonYears)} · ${a.plan.startDate.getFullYear()}–${a.plan.endDate.getFullYear()})`
     );
   } else {
+    const dateDurStr =
+      a.plan.horizonMonths === 0 && a.plan.horizonYears > 0
+        ? formatYearsShort(a.plan.horizonYears)
+        : wlthFormatDuration(a.plan.horizonMonths);
     lines.push(
-      `Horizon: ${wlthFormatMonthYear(a.plan.startDate, cur)} → ${wlthFormatMonthYear(a.plan.endDate, cur)} (${wlthFormatDuration(a.plan.horizonMonths)})`
+      `Horizon: ${wlthFormatMonthYear(a.plan.startDate, cur)} → ${wlthFormatMonthYear(a.plan.endDate, cur)} (${dateDurStr})`
     );
   }
 
@@ -365,7 +379,7 @@ export const wlthBuildExecutiveSummary = (a: WealthAnalysis, pinned?: WealthAnal
     `Today's Purchasing Power: ${money(a.plan.realEndingBalance)} (after ${inp.inflationRate}%/yr inflation)`
   );
   lines.push(
-    a.plan.totalGrowth < 0
+    a.plan.totalGrowth <= -0.5
       ? `Composition: ${money(a.plan.totalInvested)} invested ${wlthFormatSignedMoney(a.plan.totalGrowth, cur)} net market loss`
       : `Composition: ${money(a.plan.totalInvested)} invested ${wlthFormatSignedMoney(a.plan.totalGrowth, cur)} compound growth (${Math.max(0, a.plan.growthSharePct).toFixed(1)}%)`
   );

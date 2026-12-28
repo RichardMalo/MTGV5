@@ -30,6 +30,7 @@ import {
   taxFormatMoney,
   taxFormatPayAmount,
   taxFormatPercent,
+  taxFormatPlanOptionsTag,
   taxFormatSignedMoney,
   taxFormatSignedPercent,
   taxParseCurrencyInput
@@ -507,7 +508,14 @@ const syncInputsToDOM = (force = false) => {
   const provCfg = TAX_PROVINCE_CONFIG[state.year][state.province];
   const empCreditVal = Math.round(fedCfg.canadaEmploymentMax * fedCfg.bpa.creditRate * (1 - provCfg.federalAbatementRate));
   const fedCreditRateLabel = taxFormatPercent(fedCfg.bpa.creditRate, 0);
-  el('emp-toggle-sub').textContent = `T4 federal credit (${taxFormatMoney(fedCfg.canadaEmploymentMax)} × ${fedCreditRateLabel} = ${taxFormatMoney(empCreditVal)}${provCfg.federalAbatementRate > 0 ? ' after QC abatement' : ''})`;
+  if (provCfg.federalAbatementRate > 0) {
+    const abatedPct = `${((1 - provCfg.federalAbatementRate) * 100).toFixed(1)}%`;
+    el('emp-toggle-sub').textContent = `T4 federal credit (${taxFormatMoney(fedCfg.canadaEmploymentMax)} × ${fedCreditRateLabel} × ${abatedPct} = ${taxFormatMoney(empCreditVal)} after 16.5% QC abatement)`;
+  } else if (state.province === 'YT') {
+    el('emp-toggle-sub').textContent = `T4 federal credit only (${taxFormatMoney(fedCfg.canadaEmploymentMax)} × ${fedCreditRateLabel} = ${taxFormatMoney(empCreditVal)}; excl. Yukon territorial credit)`;
+  } else {
+    el('emp-toggle-sub').textContent = `T4 federal credit (${taxFormatMoney(fedCfg.canadaEmploymentMax)} × ${fedCreditRateLabel} = ${taxFormatMoney(empCreditVal)})`;
+  }
 
   // Active pill on collapsible options drawer
   const hasOptionsActive =
@@ -538,7 +546,10 @@ const renderMiniOverview = (a: TaxAnalysis) => {
       ? taxFormatCompactMoney(a.overviewMaxIncome)
       : taxFormatMoney(a.overviewMaxIncome);
   el('mini-overview-eye').textContent = `General Overview · ${scaleLabel} Scale`;
-  el('mini-overview-badge').textContent = `${s.shortName} · ${s.year}`;
+  el('mini-overview-badge').textContent =
+    a.inputs.rrspContribution > 0
+      ? `${s.shortName} · ${s.year} · ${taxFormatCompactMoney(a.inputs.rrspContribution)} RRSP`
+      : `${s.shortName} · ${s.year}`;
   el('out-overview-income').textContent = taxFormatMoney(s.grossIncome);
 
   if (s.grossIncome > 0) {
@@ -597,7 +608,8 @@ const renderPinnedComparison = (a: TaxAnalysis) => {
 
   const p = pinnedAnalysis.selected;
   const s = a.selected;
-  el('pinned-bar-meta').textContent = `${p.shortName} ${p.year} · ${taxFormatMoney(p.grossIncome)} → Keep ${taxFormatMoney(p.afterTaxIncome)}`;
+  const pinTag = taxFormatPlanOptionsTag(pinnedAnalysis);
+  el('pinned-bar-meta').textContent = `${p.shortName} ${p.year} · ${taxFormatMoney(p.grossIncome)}${pinTag ? ` (${pinTag})` : ''} → Keep ${taxFormatMoney(p.afterTaxIncome)}`;
 
   const diffKeep = s.afterTaxIncome - p.afterTaxIncome;
   const diffTax = s.totalTax - p.totalTax;
@@ -656,8 +668,18 @@ const renderProvincesTable = (a: TaxAnalysis) => {
     a.selected.rrspDeduction > 0
       ? `${taxFormatMoney(a.selected.grossIncome)} gross (${taxFormatMoney(a.selected.taxableIncome)} taxable after ${taxFormatMoney(a.selected.rrspDeduction)} RRSP)`
       : `${taxFormatMoney(a.selected.taxableIncome)} taxable income`;
+  const ohpTableNote =
+    a.inputs.province === 'ON' && a.inputs.includeOhp && a.selected.ontarioHealthPremium >= 0.5
+      ? ' (ON incl. OHP)'
+      : pinnedAnalysis &&
+          pinnedAnalysis.inputs.province === 'ON' &&
+          pinnedAnalysis.inputs.includeOhp &&
+          pinnedAnalysis.selected.ontarioHealthPremium >= 0.5 &&
+          a.inputs.province !== 'ON'
+        ? ` (ON row excludes OHP while viewing ${a.selected.shortName}; Plan A includes OHP)`
+        : '';
   el('provinces-table-caption').innerHTML =
-    `Showing ${a.inputs.year} Canadian personal income tax at ${escapeHtml(incomeSummary)}` +
+    `Showing ${a.inputs.year} Canadian personal income tax at ${escapeHtml(incomeSummary)}${escapeHtml(ohpTableNote)}` +
     `<span class="print-hide-inline"> — click any row to select</span>.`;
 
   const minTax = Math.min(...a.allProvinces.map((r) => r.totalTax));
@@ -842,28 +864,29 @@ const render = (forceInputs = false) => {
   el('out-pay-unit').textContent = payDisplay.unit;
   triggerKineticPulse();
 
+  const ohpRampActive =
+    s.province === 'ON' &&
+    state.includeOhp &&
+    [
+      [20_000, 25_000],
+      [36_000, 38_500],
+      [48_000, 48_600],
+      [72_000, 72_600],
+      [200_000, 200_600]
+    ].some(([lo, hi]) => s.taxableIncome >= lo && s.taxableIncome < hi);
+
   if (s.grossIncome <= 0) {
     el('out-hero-sub').innerHTML = `Enter your annual earned income in <strong>${escapeHtml(s.provinceName)} (${s.year})</strong> to see what you keep vs. pay in tax.`;
   } else {
     const { keepCents, taxCents } = computeNextDollarCents(s.marginal.ordinary);
+    const spendableCash = Math.max(0, s.afterTaxIncome - s.rrspDeduction);
     const rrspPart =
       s.rrspDeduction > 0
-        ? ` (taxable income <strong>${taxFormatMoney(s.taxableIncome)}</strong> after ${taxFormatMoney(s.rrspDeduction)} RRSP)`
-        : '';
-    const ohpRampActive =
-      s.province === 'ON' &&
-      state.includeOhp &&
-      [
-        [20_000, 25_000],
-        [36_000, 38_500],
-        [48_000, 48_600],
-        [72_000, 72_600],
-        [200_000, 200_600]
-      ].some(([lo, hi]) => s.taxableIncome >= lo && s.taxableIncome < hi);
+        ? ` — <strong>${taxFormatMoney(spendableCash)}</strong> spendable cash (<strong>${taxFormatMoney(spendableCash / 12)}/mo</strong>) plus <strong>${taxFormatMoney(s.rrspDeduction)}</strong> to RRSP (taxable income <strong>${taxFormatMoney(s.taxableIncome)}</strong>)`
+        : ` (<strong>${taxFormatMoney(s.afterTaxIncome / 12)}/mo</strong> · <strong>${taxFormatMoney(s.afterTaxIncome / 26)}/bi-wk</strong>)`;
     const ohpNote = ohpRampActive ? ' (+ OHP phase-in ramp)' : '';
     el('out-hero-sub').innerHTML =
-      `In <strong>${escapeHtml(s.provinceName)} (${s.year})</strong>, you keep <strong>${taxFormatPercent(s.keepRate, 1)}</strong> of ${taxFormatMoney(s.grossIncome)}${rrspPart} ` +
-      `(<strong>${taxFormatMoney(s.afterTaxIncome / 12)}/mo</strong> · <strong>${taxFormatMoney(s.afterTaxIncome / 26)}/bi-wk</strong>). ` +
+      `In <strong>${escapeHtml(s.provinceName)} (${s.year})</strong>, you keep <strong>${taxFormatPercent(s.keepRate, 1)}</strong> of ${taxFormatMoney(s.grossIncome)}${rrspPart}. ` +
       `On your next dollar, you keep <strong>${keepCents}¢</strong> and pay <strong>${taxCents}¢</strong>${ohpNote}.`;
   }
 
@@ -887,7 +910,7 @@ const render = (forceInputs = false) => {
   el('out-avg-sub').textContent = `${(s.averageRate * 100).toFixed(1)}¢ per $1 earned overall`;
 
   el('out-marginal-rate').textContent = taxFormatPercent(s.marginal.ordinary);
-  el('out-marginal-split').textContent = `Fed ${taxFormatPercent(s.marginal.federal)} + ${s.shortName} ${taxFormatPercent(s.marginal.provincial)}`;
+  el('out-marginal-split').textContent = `Fed ${taxFormatPercent(s.marginal.federal)} + ${s.shortName} ${taxFormatPercent(s.marginal.provincial)}${ohpRampActive ? ' · excl. OHP ramp' : ''}`;
 
   // RRSP Savings Callout
   const rrspCard = el('rrsp-savings-card');
@@ -923,7 +946,10 @@ const render = (forceInputs = false) => {
   el('bar-keep').style.width = `${keepPct.toFixed(2)}%`;
   el('bar-fed').style.width = `${fedPct.toFixed(2)}%`;
   el('bar-prov').style.width = `${provPct.toFixed(2)}%`;
-  el('out-bar-keep').textContent = taxFormatMoney(s.afterTaxIncome);
+  el('out-bar-keep').textContent =
+    s.rrspDeduction > 0
+      ? `${taxFormatMoney(s.afterTaxIncome)} (incl. ${taxFormatCompactMoney(s.rrspDeduction)} RRSP)`
+      : taxFormatMoney(s.afterTaxIncome);
   el('out-bar-fed').textContent = taxFormatMoney(s.federalTax);
   el('label-bar-prov').textContent = `${s.shortName} tax`;
   el('out-bar-prov').textContent = taxFormatMoney(s.provincialTax);
@@ -936,8 +962,9 @@ const render = (forceInputs = false) => {
     el('out-freedom-day').textContent = 'Jan 1 (Tax-free)';
     el('out-freedom-sub').textContent = 'Zero income tax payable';
   } else {
+    const taxDaysWorked = Math.max(0, s.taxFreedomDayOfYear - 1);
     el('out-freedom-day').textContent = `${s.taxFreedomDateLabel}, ${s.year}`;
-    el('out-freedom-sub').textContent = `Day ${s.taxFreedomDayOfYear} of 365 working for taxes`;
+    el('out-freedom-sub').textContent = `Day ${s.taxFreedomDayOfYear} of 365 (${taxDaysWorked} day${taxDaysWorked === 1 ? '' : 's'} for taxes)`;
   }
 
   const { tax1k, keep1k, effRate1k } = computeNext1kTaxImpact(s, {

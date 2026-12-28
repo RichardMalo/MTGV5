@@ -11,6 +11,7 @@ import {
   computeIncrementalIncomeTypeTax,
   computeOntarioHealthPremium,
   computeOverviewMaxIncome,
+  computeTaxFreedomDay,
   taxParsePinnedJson,
   taxParseUrlInputs,
   taxSanitizeInputs,
@@ -557,5 +558,80 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
     // CSV formula-injection hardening with leading spaces / newlines
     expect(taxCsvCell(' =CMD()')).toBe("' =CMD()");
     expect(taxCsvCell('\n+1+1')).toBe('"\'\n+1+1"');
+  });
+
+  it('fixes negative-zero percent formatting, OHP incremental parity, CEA ordinary increment, top-bracket RRSP delta, spendable cash/territorial summary, and Tax Freedom Day boundary (T1, T2, T4, T6, T7, T8, T9)', () => {
+    // T8: taxFormatPercent never prints "−0.00%"
+    expect(taxFormatPercent(-0.000036, 2)).toBe('0.00%');
+    expect(taxFormatPercent(-0.000049, 2)).toBe('0.00%');
+    expect(taxFormatPercent(-0.000051, 2)).toBe('−0.01%');
+
+    // T2: computeIncrementalIncomeTypeTax supports includeOhp for ON Slide 3 parity
+    const noOhp = computeIncrementalIncomeTypeTax('ON', 2026, 20_000, 10_000, 'ordinary', { includeOhp: false });
+    const withOhp = computeIncrementalIncomeTypeTax('ON', 2026, 20_000, 10_000, 'ordinary', { includeOhp: true });
+    expect(withOhp.incrementalTax - noOhp.incrementalTax).toBeCloseTo(300, 2);
+
+    // T6: Ordinary increment at $0 base earns federal CEA credit while capital gains does not
+    const ordWithEmp = computeIncrementalIncomeTypeTax('ON', 2026, 0, 20_000, 'ordinary', {
+      includeEmploymentAmount: true,
+      grossIncomeForEmp: 0
+    });
+    const ordNoEmp = computeIncrementalIncomeTypeTax('ON', 2026, 0, 20_000, 'ordinary', {
+      includeEmploymentAmount: false,
+      grossIncomeForEmp: 0
+    });
+    expect(ordNoEmp.federalTaxDelta - ordWithEmp.federalTaxDelta).toBeCloseTo(1_501 * 0.14, 1);
+
+    // T7: Top-bracket note computes exact $1,000 RRSP delta across boundary (ON $258,500 -> ~$499, NOT $535)
+    const nearTop = analyzeTax({ province: 'ON', year: 2026, income: 258_500 });
+    const topNote = nearTop.notes.find((n) => n.text.includes('top combined marginal bracket'))!;
+    expect(topNote.text).toContain('$499');
+    expect(topNote.text).not.toContain('$535');
+
+    // T7: At max annual RRSP limit, note acknowledges annual cap instead of claiming extra $1,000 savings
+    const maxedRrsp = analyzeTax({ province: 'ON', year: 2026, income: 300_000, rrspContribution: 33_810 });
+    const maxedNote = maxedRrsp.notes.find((n) => n.text.includes('top combined marginal bracket'))!;
+    expect(maxedNote.text).toContain('annual limit');
+
+    // T7: >18% RRSP deduction emits carry-forward room note; excess over income cites Schedule 7
+    const over18 = analyzeTax({ province: 'ON', year: 2026, income: 75_000, rrspContribution: 25_000 });
+    expect(over18.notes.some((n) => n.text.includes('carry-forward room'))).toBe(true);
+    const overGross = analyzeTax({ province: 'ON', year: 2026, income: 8_000, rrspContribution: 12_000 });
+    expect(overGross.notes.some((n) => n.text.includes('Schedule 7'))).toBe(true);
+
+    // T4, T9 & Low: Executive Summary includes spendable cash ex-RRSP, pinned options tag, Territorial label, and gates $0 OHP
+    const pinnedOnOhp = analyzeTax({ province: 'ON', year: 2026, income: 100_000, rrspContribution: 18_000, includeOhp: true });
+    const ytPlan = analyzeTax({ province: 'YT', year: 2026, income: 100_000, rrspContribution: 10_000 });
+    const ytSummary = taxBuildExecutiveSummary(ytPlan, pinnedOnOhp);
+    expect(ytSummary).toContain('Spendable Cash (excl. RRSP):');
+    expect(ytSummary).toContain('Territorial');
+    expect(ytSummary).not.toContain('+ Provincial');
+    expect(ytSummary).toContain('RRSP $18k');
+    expect(ytSummary).toContain('OHP');
+
+    // Low: $15k ON with includeOhp=true ($0 actual OHP) omits bogus OHP option tag in CSV & summary
+    const onLowOhp = analyzeTax({ province: 'ON', year: 2026, income: 15_000, includeOhp: true });
+    expect(taxBuildComparisonCsv(onLowOhp).split('\n')[0]).not.toContain('Incl. ON Health Premium');
+    expect(taxBuildExecutiveSummary(onLowOhp)).not.toContain('Ontario Health Premium included');
+
+    // Low: Tax Freedom Day lands on first tax-free day at exact integer day multiples (100/365 -> Day 101)
+    expect(computeTaxFreedomDay(100 / 365, 2026).dayOfYear).toBe(101);
+
+    // T1: Rate curve pre-jump points never round up to integer breakpoint dollar with pre-jump rate
+    const onAnalysis = analyzeTax({ province: 'ON', year: 2026, income: 75_000 });
+    const buildSeries = (
+      TaxChartsManager.prototype as unknown as {
+        buildExactRateSeries: (a: typeof onAnalysis, maxInc: number) => Array<{ income: number; marginalRate: number }>;
+      }
+    ).buildExactRateSeries;
+    const pts = buildSeries.call({}, onAnalysis, 300_000);
+    for (const pt of pts) {
+      const displayedDollar = Math.round(pt.income);
+      const actualAtDisplayed = calculateProvinceTax('ON', 2026, displayedDollar).marginal.ordinary;
+      expect(
+        Math.abs(pt.marginalRate - actualAtDisplayed),
+        `Rate curve mismatch at displayed $${displayedDollar}`
+      ).toBeLessThan(0.001);
+    }
   });
 });

@@ -787,4 +787,42 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
     const tipAtCur = MTG_INSIGHT_CHARTS.extra.tooltip(curIdx, fastPayoff, insights);
     expect(tipAtCur).not.toContain('May exceed');
   });
+
+  it('shows both recurring extra and scheduled lump sums in Strategy tooltip and qualifies Day-1 lump-sum Tipping caption (M5, M7)', () => {
+    // M7: Combined extraMonthly + oneTimeLumpSum displays BOTH rows in Strategy Comparison tooltip
+    const combo = analyzeMortgage({
+      country: 'CA',
+      homePrice: 770_000,
+      downPayment: 154_000,
+      annualRate: 5,
+      amortizationYears: 25,
+      extraMonthly: 100,
+      oneTimeLumpSum: 50_000,
+      oneTimeLumpSumDate: '2026-06-01',
+      startDate: '2026-01-01'
+    });
+    const comboInsights = mtgComputeInsights(combo);
+    const curIdx = comboInsights.strategies.findIndex((s) => s.isCurrent);
+    const stratTip = MTG_INSIGHT_CHARTS.strategies.tooltip(curIdx, combo, comboInsights);
+    expect(stratTip).toContain('Extra cash per year');
+    expect(stratTip).toContain('Scheduled lump sum');
+    expect(stratTip).toContain('$50,000');
+
+    // M5: Day-1 start-of-year lump sum where Payment #2 still has principal < interest qualifies annualized caption
+    const day1Lump = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 400_000,
+      annualRate: 7,
+      amortizationYears: 20,
+      frequency: 'monthly',
+      annualLumpSum: 25_000,
+      lumpSumTiming: 'start',
+      startDate: '2026-01-01'
+    });
+    const day1Insights = mtgComputeInsights(day1Lump);
+    const day1Cap = MTG_INSIGHT_CHARTS.tipping.caption(day1Lump, day1Insights);
+    expect(day1Cap).toContain('Year-1 lump sum');
+    expect(day1Cap).not.toContain('From your very first payment');
+  });
 });

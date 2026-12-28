@@ -7,6 +7,7 @@ import {
   MTG_MAX_ADDITIONAL_LUMP_SUMS,
   mtgAddMonthsClamped,
   analyzeMortgage,
+  annualLumpSumApplies,
   canadianMinimumDown,
   mtgClamp,
   collectOneTimeLumpSums,
@@ -1006,11 +1007,20 @@ const syncLumpSumUI = (force = false) => {
 const syncPrepaymentTimingUI = () => {
   const extraTiming: ExtraMonthlyTiming = mtgState.extraMonthlyTiming === 'start' ? 'start' : 'end';
   const lumpTiming: LumpSumTiming = mtgState.lumpSumTiming === 'start' ? 'start' : 'end';
+  const isMonthlyFreq = mtgState.frequency === 'monthly';
   for (const b of getExtraTimingButtons()) {
     const active = b.dataset.extraTiming === extraTiming;
     b.classList.toggle('active', active);
     b.setAttribute('aria-checked', String(active));
     b.tabIndex = active ? 0 : -1;
+    b.textContent =
+      b.dataset.extraTiming === 'start'
+        ? isMonthlyFreq
+          ? 'Beginning of month'
+          : 'Beginning of period'
+        : isMonthlyFreq
+          ? 'End of month'
+          : 'End of period';
   }
   for (const b of getLumpTimingButtons()) {
     const active = b.dataset.lumpTiming === lumpTiming;
@@ -1020,10 +1030,13 @@ const syncPrepaymentTimingUI = () => {
   }
   const lumpHintEl = mtgEl('lump-sum-hint');
   if (lumpHintEl) {
-    const extraTimingCopy =
-      extraTiming === 'start'
+    const extraTimingCopy = isMonthlyFreq
+      ? extraTiming === 'start'
         ? 'Extra monthly payments are applied at the beginning of each month (before interest accrues).'
-        : 'Extra monthly payments are applied at the end of each month (with each payment).';
+        : 'Extra monthly payments are applied at the end of each month (with each payment).'
+      : extraTiming === 'start'
+        ? 'Extra monthly payments are spread across each payment period and applied at the beginning of each period (before interest accrues).'
+        : 'Extra monthly payments are spread across each payment period and applied at the end of each period (with each payment).';
     const lumpTimingCopy =
       lumpTiming === 'start'
         ? 'The yearly lump sum is applied at the beginning of each loan year (starting on your first payment).'
@@ -1602,7 +1615,8 @@ const renderRenewalCard = (a: Analysis, hasLoan: boolean) => {
   if (cushionEl) {
     if (res.paidOffBeforeRenewal) {
       cushionEl.hidden = false;
-      cushionEl.innerHTML = `<strong>Prepayment Renewal Cushion:</strong> Your current plan clears the entire loan before Year ${res.termYears}, eliminating renewal rate risk altogether.`;
+      const clearWhen = paidOffAtTerm ? `by the end of Year ${res.termYears}` : `before Year ${res.termYears}`;
+      cushionEl.innerHTML = `<strong>Prepayment Renewal Cushion:</strong> Your current plan clears the entire loan ${clearWhen}, eliminating renewal rate risk altogether.`;
     } else if (res.balanceReduction >= 1 && res.monthlyCushion >= 1) {
       cushionEl.hidden = false;
       cushionEl.innerHTML = `<strong>Prepayment Renewal Cushion:</strong> Your strategy shrinks your Year-${res.termYears} renewal balance by <strong>${money(
@@ -2106,6 +2120,12 @@ const renderStarterGuide = (a: Analysis, hasLoan: boolean) => {
       btnBiweekly.disabled = true;
       btnBiweekly.classList.add('is-active');
       syncStarterCardUndoState(guide, 'biweekly', mtgIdeaUndo.biweekly.length, true);
+    } else if (inp.frequency === 'accelerated-weekly') {
+      impBiweekly.textContent = 'Faster schedule active (accel. weekly)';
+      btnBiweekly.textContent = '✓ Faster active';
+      btnBiweekly.disabled = true;
+      btnBiweekly.classList.add('is-active');
+      syncStarterCardUndoState(guide, 'biweekly', mtgIdeaUndo.biweekly.length, true);
     } else {
       const sim = simulateScheduleSummary({
         ...baseSim,
@@ -2307,12 +2327,19 @@ const mtgRender = (forceInputs = false) => {
   if (hasLoan && a.paymentIncrease > 0) {
     sub.push(`Base: ${money(a.basePayment, true)} · ${money(a.paymentIncrease, true)} extra to principal`);
   }
+  const extraPeriodUnit = inp.frequency === 'monthly' ? 'month' : 'period';
+  const annualLumpActive = annualLumpSumApplies(
+    inp.annualLumpSum,
+    inp.lumpSumTiming,
+    plan.numPayments,
+    plan.periodsPerYear
+  );
   if (hasLoan && inp.extraMonthly > 0) {
     sub.push(
-      `plus ${money(inp.extraMonthly)}/month extra (${inp.extraMonthlyTiming === 'start' ? 'start' : 'end'} of month)`
+      `plus ${money(inp.extraMonthly)}/month extra (${inp.extraMonthlyTiming === 'start' ? 'start' : 'end'} of ${extraPeriodUnit})`
     );
   }
-  if (hasLoan && inp.annualLumpSum > 0) {
+  if (hasLoan && annualLumpActive) {
     sub.push(
       `plus ${money(inp.annualLumpSum)}/yr lump sum (${inp.lumpSumTiming === 'start' ? 'start' : 'end'} of year)`
     );
@@ -2362,10 +2389,10 @@ const mtgRender = (forceInputs = false) => {
     );
     if (inp.extraMonthly > 0) {
       metaParts.push(
-        `Extra monthly: ${money(inp.extraMonthly)}/mo (${inp.extraMonthlyTiming === 'start' ? 'beginning' : 'end'} of month)`
+        `Extra monthly: ${money(inp.extraMonthly)}/mo (${inp.extraMonthlyTiming === 'start' ? 'beginning' : 'end'} of ${extraPeriodUnit})`
       );
     }
-    if (inp.annualLumpSum > 0) {
+    if (annualLumpActive) {
       metaParts.push(
         `Annual lump sum: ${money(inp.annualLumpSum)}/yr (${inp.lumpSumTiming === 'start' ? 'beginning' : 'end'} of year)`
       );
@@ -3700,15 +3727,30 @@ const bind = () => {
   const syncGoalFromDate = () => {
     if (!mtgLastAnalysis) return;
     const start = mtgParseDate(mtgLastAnalysis.inputs.startDate);
-    const m = parseInt(mtgEl<HTMLSelectElement>('in-goal-month').value || '0', 10);
-    const y = parseInt(mtgEl<HTMLInputElement>('in-goal-year').value || String(start.getFullYear()), 10);
+    const monthSel = mtgEl<HTMLSelectElement>('in-goal-month');
+    const yearIn = mtgEl<HTMLInputElement>('in-goal-year');
+    const m = parseInt(monthSel.value || '0', 10);
+    const y = parseInt(yearIn.value || String(start.getFullYear()), 10);
     if (Number.isFinite(m) && Number.isFinite(y) && y >= 1990 && y <= 2150) {
       const months = (y - start.getFullYear()) * 12 + (m - start.getMonth()) + 1;
       mtgGoalTargetMonths = mtgClamp(months, 1, 480);
       mtgRenderGoalSeeker(mtgLastAnalysis, true);
+      // Immediately snap select back if the user chose a pre-start month that got clamped
+      if (months < 1 || months > 480) {
+        const clampedDate = mtgAddMonthsClamped(start, Math.max(0, mtgGoalTargetMonths - 1));
+        monthSel.value = String(clampedDate.getMonth());
+      }
     }
   };
-  mtgEl('in-goal-month')?.addEventListener('change', syncGoalFromDate);
+  const goalMonthSel = mtgEl<HTMLSelectElement>('in-goal-month');
+  goalMonthSel?.addEventListener('change', syncGoalFromDate);
+  goalMonthSel?.addEventListener('blur', () => {
+    if (mtgLastAnalysis) {
+      const start = mtgParseDate(mtgLastAnalysis.inputs.startDate);
+      const targetDate = mtgAddMonthsClamped(start, Math.max(0, mtgGoalTargetMonths - 1));
+      goalMonthSel.value = String(targetDate.getMonth());
+    }
+  });
   const goalYearInput = mtgEl<HTMLInputElement>('in-goal-year');
   goalYearInput?.addEventListener('input', syncGoalFromDate);
   goalYearInput?.addEventListener('keydown', (e) => {

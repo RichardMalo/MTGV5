@@ -620,6 +620,7 @@ export function sanitizeCurrencyCode(raw: string | null | undefined, fallback = 
 
 export function toCnbcChartSymbol(symbol: string): string {
   const sym = symbol.trim().toUpperCase();
+  // Preserve international exchange suffixes including CNBC mappings for Warsaw, Brussels, Helsinki, Vienna
   const suffixMap: ReadonlyArray<[string, string]> = [
     ['.TO', '-CA'],
     ['.V', '-CA'],
@@ -629,12 +630,16 @@ export function toCnbcChartSymbol(symbol: string): string {
     ['.DE', '-DE'],
     ['.PA', '-FR'],
     ['.AS', '-NL'],
+    ['.BR', '-BE'],
     ['.SW', '-CH'],
     ['.MI', '-IT'],
     ['.MC', '-ES'],
     ['.ST', '-SE'],
     ['.CO', '-DK'],
     ['.OL', '-NO'],
+    ['.HE', '-FI'],
+    ['.VI', '-AT'],
+    ['.WA', '-PL'],
     ['.T', '.T-JP'],
     ['.HK', '-HK'],
     ['.AX', '-AU'],
@@ -1075,7 +1080,8 @@ function mapRangeToCnbcPeriod(range: ChartRange): { period: string; cutoffDays: 
 export async function fetchDirectChart(
   symbol: string,
   range: ChartRange,
-  knownPreviousClose?: number | null
+  knownPreviousClose?: number | null,
+  scaleReferencePrice?: number | null
 ): Promise<StockChartSeries> {
   const sym = symbol.trim().toUpperCase();
   const cnbcSym = toCnbcChartSymbol(sym);
@@ -1124,7 +1130,7 @@ export async function fetchDirectChart(
   if (points.length === 0) {
     if (range === '1d') {
       // On weekends/market holidays CNBC 1D.json returns 0 bars; fall back to 5D and isolate the last trading session.
-      const fiveDay = await fetchDirectChart(sym, '5d', knownPreviousClose);
+      const fiveDay = await fetchDirectChart(sym, '5d', knownPreviousClose, scaleReferencePrice);
       if (fiveDay.points.length > 0) {
         let sessionStartIdx = fiveDay.points.length - 1;
         while (
@@ -1178,12 +1184,13 @@ export async function fetchDirectChart(
   const currency = majorCurrencyCode(inferCurrency(sym));
 
   // CNBC Harmony returns raw sub-unit prices (pence/cents/agorot) for LSE (.L), JSE (.JO), and TASE (.TA)
-  // with an empty currency field. Detect ~100× scale against knownPreviousClose or cached major quote price.
+  // with an empty currency field. Detect ~100× scale against a major-unit price hint without polluting 1D prevClose.
   if (sym.endsWith('.L') || sym.endsWith('.JO') || sym.endsWith('.TA')) {
     const latestClose = points[points.length - 1]?.close ?? 0;
+    const rawScaleRef = scaleReferencePrice ?? knownPreviousClose;
     let refMajorPrice =
-      knownPreviousClose && Number.isFinite(knownPreviousClose) && knownPreviousClose > 0
-        ? knownPreviousClose
+      rawScaleRef !== null && rawScaleRef !== undefined && Number.isFinite(rawScaleRef) && rawScaleRef > 0
+        ? rawScaleRef
         : null;
     if (refMajorPrice === null) {
       const cachedDetail = stkDetailCache.get(sym)?.data;
@@ -1317,7 +1324,7 @@ async function searchDirectSymbols(
     operator: 'and',
     operands: [{ expression: { left: 'name', operation: 'equal', right: cleanQ.toUpperCase().replace(/-/g, '.') } }]
   };
-  const searchCols = ['name', 'description', 'exchange', 'type', 'sector', 'industry', 'currency', 'market_cap_basic'];
+  const searchCols = ['name', 'description', 'exchange', 'type', 'sector', 'industry', 'currency', 'market_cap_basic', 'country'];
   const payload = {
     filter2: matchFilter,
     columns: searchCols,
@@ -1398,11 +1405,24 @@ async function searchDirectSymbols(
         else if (exch === 'CSE') symbol = `${symbol}.CN`;
         else symbol = `${symbol}.TO`;
       } else if (mode === 'global') {
+        const rowCur = sanitizeCurrencyCode(String(row.d[6] || ''), 'USD');
         if (forcedSuffix) {
           symbol = `${symbol}${forcedSuffix.toUpperCase()}`;
           country = tvExchangeToSuffix[exch]?.country || 'INTL';
-        } else if (['NASDAQ', 'NYSE', 'AMEX'].includes(exch)) {
+        } else if (['NASDAQ', 'NYSE', 'AMEX'].includes(exch) || (exch === 'CBOE' && rowCur !== 'CAD')) {
           country = 'US';
+        } else if (exch === 'EURONEXT') {
+          const rowCountry = String(row.d[8] || '').toLowerCase();
+          if (rowCountry.includes('netherland')) {
+            symbol = `${symbol}.AS`;
+            country = 'NL';
+          } else if (rowCountry.includes('belgium')) {
+            symbol = `${symbol}.BR`;
+            country = 'BE';
+          } else {
+            symbol = `${symbol}.PA`;
+            country = 'FR';
+          }
         } else {
           const mapped = tvExchangeToSuffix[exch];
           if (!mapped) continue;
@@ -1482,6 +1502,10 @@ export function parseV7Quote(raw: Record<string, unknown>, now: number): StockQu
     numOrNull(raw.regularMarketChangePercent) ??
     (prevClose && prevClose > 0 ? ((price - prevClose) / prevClose) * 100 : 0);
 
+  // Yahoo's `trailingAnnualDividendYield` divides unadjusted `trailingAnnualDividendRate` (in financialCurrency
+  // per ordinary share) by raw `regularMarketPrice` (minor units / listing currency / per-ADR), producing 2×–100×
+  // errors on .L/.JO/.TA stocks, foreign-reporting ADRs (NVO/TSM/BABA/TU), and multi-share ratio ADRs (BP/SHEL/BHP).
+  // Prefer Yahoo's normalized `dividendYield` whenever sub-unit, foreign-currency, or >1.8× ratio divergence occurs.
   let divYieldPct: number | null = null;
   const trailingDivDec = numOrNull(raw.trailingAnnualDividendYield);
   const rawDivRate = numOrNull(raw.trailingAnnualDividendRate) ?? numOrNull(raw.dividendRate);
@@ -1489,12 +1513,21 @@ export function parseV7Quote(raw: Record<string, unknown>, now: number): StockQu
   const divYieldField = numOrNull(raw.dividendYield);
   const etfYieldField = numOrNull(raw.yield);
   const sameFinCurrency = !rawFinCurrency || majorCurrencyCode(rawFinCurrency) === currency;
-  if (trailingDivDec !== null && trailingDivDec > 0 && trailingDivDec < 0.35) {
-    divYieldPct = trailingDivDec * 100;
-  } else if (sameFinCurrency && trailingDivRate !== null && trailingDivRate > 0 && price > 0) {
+  const normalizedDivYield = divYieldField !== null && divYieldField > 0 ? normalizeYahooDividendYield(divYieldField, 'v7') : null;
+  const trailingPct =
+    !isSubUnit && sameFinCurrency && trailingDivDec !== null && trailingDivDec > 0 && trailingDivDec < 0.35
+      ? trailingDivDec * 100
+      : null;
+  const trailingMatchesNormalized =
+    trailingPct !== null &&
+    (normalizedDivYield === null ||
+      (trailingPct / normalizedDivYield >= 0.55 && trailingPct / normalizedDivYield <= 1.8));
+  if (trailingMatchesNormalized && trailingPct !== null) {
+    divYieldPct = trailingPct;
+  } else if (normalizedDivYield !== null) {
+    divYieldPct = normalizedDivYield;
+  } else if (!isSubUnit && sameFinCurrency && trailingDivRate !== null && trailingDivRate > 0 && price > 0) {
     divYieldPct = (trailingDivRate / price) * 100;
-  } else if (divYieldField !== null && divYieldField > 0) {
-    divYieldPct = normalizeYahooDividendYield(divYieldField, 'v7');
   } else if (etfYieldField !== null && etfYieldField > 0 && etfYieldField < 1.0) {
     divYieldPct = etfYieldField * 100;
   }
@@ -1629,7 +1662,8 @@ export async function fetchStockChart(
   symbol: string,
   range: ChartRange,
   intervalOverride?: string,
-  knownPreviousClose?: number | null
+  knownPreviousClose?: number | null,
+  scaleReferencePrice?: number | null
 ): Promise<StockChartSeries> {
   const sym = symbol.trim().toUpperCase();
   const interval = intervalOverride || getDefaultIntervalForRange(range);
@@ -1723,11 +1757,12 @@ export async function fetchStockChart(
     }
   }
 
-  const directSeries = await fetchDirectChart(sym, range, knownPreviousClose);
+  const directSeries = await fetchDirectChart(sym, range, knownPreviousClose, scaleReferencePrice);
   // Never cache LSE/JSE/TASE series fetched without a major-unit price reference (prevents 4-min 100× pence cache poisoning)
   const isSubUnitExchange = sym.endsWith('.L') || sym.endsWith('.JO') || sym.endsWith('.TA');
+  const effectiveScaleRef = scaleReferencePrice ?? knownPreviousClose;
   const hasRefMajor =
-    (knownPreviousClose !== null && knownPreviousClose !== undefined && Number.isFinite(knownPreviousClose) && knownPreviousClose > 0) ||
+    (effectiveScaleRef !== null && effectiveScaleRef !== undefined && Number.isFinite(effectiveScaleRef) && effectiveScaleRef > 0) ||
     Boolean(stkDetailCache.get(sym)?.data?.previousClose && stkDetailCache.get(sym)!.data.previousClose! > 0);
   if (!isSubUnitExchange || hasRefMajor) {
     const ttlMs = range === '1d' ? 45_000 : 4 * 60_000;
@@ -1838,21 +1873,29 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
           const detailForwardPE = rawDetailForwardPE !== null && rawDetailForwardPE > 0 ? rawDetailForwardPE : null;
           const detailImpliedEps = detailTrailingPE !== null && detailMajorPrice > 0 ? detailMajorPrice / detailTrailingPE : null;
 
-          // Prefer trailingAnnualDividendYield (always decimal) or same-currency normalized dividendRate / price,
-          // falling back to summaryDetail.dividendYield or ETF summaryDetail.yield.
+          // Guard against raw Yahoo trailingAnnualDividendYield currency/sub-unit/ADR-ratio distortions
           const detailTrailingDivDec = numOrNull(sd.trailingAnnualDividendYield);
           const detailDivRate = normalizeSubUnitDivRate(numOrNull(sd.dividendRate), detailIsSubUnit, detailMajorPrice, detailTrailingDivDec);
           const rawSdDivYield = numOrNull(sd.dividendYield);
           const rawSdEtfYield = numOrNull(sd.yield);
           const detailCurrencyMajor = sanitizeCurrencyCode(rawDetailCurrency, catalog?.currency || 'USD');
           const detailSameFinCur = !rawFinCur || majorCurrencyCode(rawFinCur) === detailCurrencyMajor;
+          const detailNormDivYield = rawSdDivYield !== null && rawSdDivYield > 0 ? normalizeYahooDividendYield(rawSdDivYield, 'v10-summary') : null;
+          const detailTrailingPct =
+            !detailIsSubUnit && detailSameFinCur && detailTrailingDivDec !== null && detailTrailingDivDec > 0 && detailTrailingDivDec < 0.35
+              ? detailTrailingDivDec * 100
+              : null;
+          const detailTrailingMatchesNorm =
+            detailTrailingPct !== null &&
+            (detailNormDivYield === null ||
+              (detailTrailingPct / detailNormDivYield >= 0.55 && detailTrailingPct / detailNormDivYield <= 1.8));
           let divYieldPct: number | null = null;
-          if (detailTrailingDivDec !== null && detailTrailingDivDec > 0 && detailTrailingDivDec < 0.35) {
-            divYieldPct = detailTrailingDivDec * 100;
-          } else if (detailSameFinCur && detailDivRate !== null && detailDivRate > 0 && detailMajorPrice > 0) {
+          if (detailTrailingMatchesNorm && detailTrailingPct !== null) {
+            divYieldPct = detailTrailingPct;
+          } else if (detailNormDivYield !== null) {
+            divYieldPct = detailNormDivYield;
+          } else if (!detailIsSubUnit && detailSameFinCur && detailDivRate !== null && detailDivRate > 0 && detailMajorPrice > 0) {
             divYieldPct = (detailDivRate / detailMajorPrice) * 100;
-          } else if (rawSdDivYield !== null && rawSdDivYield > 0) {
-            divYieldPct = normalizeYahooDividendYield(rawSdDivYield, 'v10-summary');
           } else if (rawSdEtfYield !== null && rawSdEtfYield > 0 && rawSdEtfYield < 1.0) {
             divYieldPct = rawSdEtfYield * 100;
           }
@@ -1888,8 +1931,8 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
             exchange: String(priceObj.exchangeName || catalog?.exchange || 'US'),
             currency: detailCurrencyMajor,
             financialCurrency: rawFinCur,
-            sector: String(ap.sector || catalog?.sector || 'Other'),
-            industry: String(ap.industry || catalog?.industry || 'General'),
+            sector: catalog?.sector || normalizeGicsSector(typeof ap.sector === 'string' ? ap.sector : null, 'Other'),
+            industry: catalog?.industry || (typeof ap.industry === 'string' && ap.industry.trim() ? ap.industry.trim() : 'General'),
             website: typeof ap.website === 'string' ? ap.website : null,
             summary: typeof ap.longBusinessSummary === 'string' ? ap.longBusinessSummary : null,
             trailingPE: detailTrailingPE,
@@ -1990,6 +2033,10 @@ export async function searchRemoteSymbols(
             if (sym.endsWith('.TA')) return 'IL';
             if (sym.endsWith('.SS') || sym.endsWith('.SZ')) return 'CN';
             if (sym.endsWith('.MX')) return 'MX';
+            if (sym.endsWith('.WA')) return 'PL';
+            if (sym.endsWith('.BR')) return 'BE';
+            if (sym.endsWith('.HE')) return 'FI';
+            if (sym.endsWith('.VI')) return 'AT';
             return 'US';
           };
           const country = cat?.country ?? inferCountryFromSymbol(symbol);
@@ -2035,7 +2082,7 @@ export interface LogoCandidate {
 export function getLogoCandidates(symbol: string): LogoCandidate[] {
   const sym = symbol.trim().toUpperCase();
   const cat = STK_CATALOG_BY_SYMBOL.get(sym);
-  const hasExchangeSuffix = /\.(TO|V|NE|CN|L|AX|NZ|PA|DE|AS|SW|HK|T|CO|ST|OL|MI|MC|NS|BO|TW|TWO|KS|KQ|SI|SA|JO|TA|SS|SZ|MX)$/.test(sym);
+  const hasExchangeSuffix = /\.(TO|V|NE|CN|L|AX|NZ|PA|DE|AS|BR|SW|HK|T|CO|ST|OL|HE|VI|WA|MI|MC|NS|BO|TW|TWO|KS|KQ|SI|SA|JO|TA|SS|SZ|MX)$/.test(sym);
 
   if (hasExchangeSuffix) {
     const out: LogoCandidate[] = [];

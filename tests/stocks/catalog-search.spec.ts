@@ -144,4 +144,28 @@ describe('North American (US S&P 500 + Canadian TSX) Catalog & Pre-Fill Search',
     expect(toTradingViewName('PETR4.SA').market).toBe('brazil');
     expect(toTradingViewName('ABC.CN')).toMatchObject({ market: 'canada', tvName: 'ABC' });
   });
+
+  it('reflects verified 2026 corporate actions, exchanges, and domiciles in the stock catalog (S11)', () => {
+    const bySym = new Map(STK_STOCK_CATALOG.map((c) => [c.symbol, c]));
+    // Delisted acquisitions removed
+    expect(bySym.has('ARX.TO')).toBe(false);
+    expect(bySym.has('ROKU')).toBe(false);
+    // Updated tickers & dual symbols
+    expect(bySym.get('DOO')?.dualSymbol).toBe('DOO.TO');
+    expect(bySym.get('DOO.TO')?.dualSymbol).toBe('DOO');
+    expect(bySym.has('DOOO')).toBe(false);
+    expect(bySym.has('BBUC')).toBe(true);
+    expect(bySym.has('BBUC.TO')).toBe(true);
+    expect(bySym.get('BIP.TO')?.dualSymbol).toBe('BIP');
+    expect(bySym.get('BEP.TO')?.dualSymbol).toBe('BEP');
+    expect(bySym.has('VITL-UN.TO')).toBe(true);
+    // Updated exchanges, names, and domiciles
+    expect(bySym.get('AZN')?.exchange).toBe('NYSE');
+    expect(bySym.get('AZN')?.name).not.toContain('ADR');
+    expect(bySym.get('CAE')?.exchange).toBe('NASDAQ');
+    expect(bySym.get('TRI')?.exchange).toBe('NASDAQ');
+    expect(bySym.get('ARKK')?.exchange).toBe('Cboe BZX');
+    expect(bySym.get('OVV')?.country).toBe('US');
+    expect(bySym.get('OVV.TO')?.country).toBe('US');
+  });
 });

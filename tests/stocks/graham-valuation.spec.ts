@@ -478,4 +478,26 @@ describe("Benjamin Graham's Revised Valuation Formula (V = EPS × (8.5 + 2g) × 
     expect(eurUsdNoFwdPe.growthSource).toBe('sector-baseline');
     expect(eurUsdNoFwdPe.growthRate).toBe(getSectorGrowthBaseline('Utilities'));
   });
+
+  it('scales major-unit financialCurrency EPS into listing sub-units when trailingPE is null (S5)', () => {
+    // GBp listing (2500p = £25) with GBP financialCurrency epsTTM = £2.50 and null trailingPE
+    const gbpSubUnit = evaluateGrahamValuation({
+      price: 2500,
+      currency: 'GBp',
+      sector: 'Financials',
+      quote: makeBaseQuote({
+        currency: 'GBp',
+        financialCurrency: 'GBP',
+        price: 2500,
+        epsTTM: 2.5,
+        trailingPE: null
+      }),
+      customGrowthRate: 10,
+      aaaBondYield: 4.4
+    });
+    // EPS scaled to 250p -> V = 250 * (8.5 + 2*10) * 4.4 / 4.4 = 7125p (£71.25), Undervalued vs 2500p
+    expect(gbpSubUnit.eps).toBeCloseTo(250, 2);
+    expect(gbpSubUnit.intrinsicValue).toBeCloseTo(7125, 1);
+    expect(gbpSubUnit.tier).toBe('undervalued');
+  });
 });

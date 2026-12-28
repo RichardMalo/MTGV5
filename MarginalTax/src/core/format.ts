@@ -53,7 +53,8 @@ export const taxFormatCompactMoney = (val: number): string => {
 export const taxFormatPercent = (rate: number, decimals = 2): string => {
   if (!Number.isFinite(rate)) return `${(0).toFixed(decimals)}%`;
   const pct = rate * 100;
-  const clean = Math.abs(pct) < Math.pow(10, -(decimals + 1)) ? 0 : pct;
+  const threshold = 0.5 * Math.pow(10, -decimals);
+  const clean = Math.abs(pct) < threshold ? 0 : pct;
   const sign = clean < 0 ? '−' : '';
   return `${sign}${Math.abs(clean).toFixed(decimals)}%`;
 };
@@ -200,10 +201,28 @@ export const taxCsvCell = (val: string | number): string => {
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
+const taxHasEffectiveEmpCredit = (a: TaxAnalysis): boolean => {
+  if (!a.inputs.includeEmploymentAmount) return false;
+  const s = a.selected;
+  const appliedBpa = Math.min(s.federalGrossTax, s.federalBpaCredit);
+  const appliedEmp = Math.min(Math.max(0, s.federalGrossTax - appliedBpa), s.federalEmploymentCredit);
+  return appliedEmp >= 0.5;
+};
+
+export const taxFormatPlanOptionsTag = (a: TaxAnalysis): string => {
+  const tags: string[] = [];
+  if (a.selected.rrspDeduction >= 0.5) tags.push(`RRSP ${taxFormatCompactMoney(a.selected.rrspDeduction)}`);
+  if (a.inputs.province === 'ON' && a.inputs.includeOhp && a.selected.ontarioHealthPremium >= 0.5) tags.push('OHP');
+  if (taxHasEffectiveEmpCredit(a)) tags.push('CEA');
+  return tags.join(' · ');
+};
+
 export const taxBuildComparisonCsv = (a: TaxAnalysis): string => {
   const optTags: string[] = [];
-  if (a.inputs.province === 'ON' && a.inputs.includeOhp) optTags.push('Incl. ON Health Premium');
-  if (a.inputs.includeEmploymentAmount) optTags.push('Incl. Canada Employment Amount');
+  if (a.inputs.province === 'ON' && a.inputs.includeOhp && a.selected.ontarioHealthPremium >= 0.5) {
+    optTags.push('Incl. ON Health Premium');
+  }
+  if (taxHasEffectiveEmpCredit(a)) optTags.push('Incl. Canada Employment Amount');
   const scopeNote = `${optTags.length > 0 ? ` · ${optTags.join(', ')}` : ''} · Income tax only (excl. CPP/QPP & EI)`;
   const titleLine = `Canada ${a.inputs.year} Personal Tax Comparison — Gross Income: ${taxFormatMoney(a.inputs.income)}${a.selected.rrspDeduction > 0 ? ` (RRSP Deduction: ${taxFormatMoney(a.selected.rrspDeduction)})` : ''}${scopeNote}`;
   const lines = [
@@ -236,15 +255,24 @@ export const taxBuildComparisonCsv = (a: TaxAnalysis): string => {
 
 export const taxBuildExecutiveSummary = (a: TaxAnalysis, pinned?: TaxAnalysis | null): string => {
   const s = a.selected;
+  const subNatLabel = s.province === 'NT' || s.province === 'YT' || s.province === 'NU' ? 'Territorial' : 'Provincial';
+  const spendableCash = Math.max(0, s.afterTaxIncome - s.rrspDeduction);
   const lines = [
     `TRUE MARGINAL TAX — ${s.provinceName.toUpperCase()} (${s.year} TAX YEAR)`,
     `Gross Earned Income: ${taxFormatMoney(s.grossIncome)}${s.rrspDeduction > 0 ? ` · RRSP Deduction: −${taxFormatMoney(s.rrspDeduction)} · Taxable Income: ${taxFormatMoney(s.taxableIncome)}` : ''}`,
-    `After-Tax Income (You Keep): ${taxFormatMoney(s.afterTaxIncome)} / yr (${taxFormatMoney(s.afterTaxIncome / 12)} / mo · ${taxFormatMoney(s.afterTaxIncome / 26)} / bi-weekly)`,
-    `Total Tax Payable: ${taxFormatMoney(s.totalTax)} (Federal ${taxFormatMoney(s.federalTax)} + Provincial ${taxFormatMoney(s.provincialTax)})`,
+    `After-Tax Income (You Keep): ${taxFormatMoney(s.afterTaxIncome)} / yr (${taxFormatMoney(s.afterTaxIncome / 12)} / mo · ${taxFormatMoney(s.afterTaxIncome / 26)} / bi-weekly)${s.rrspDeduction > 0 ? ' [incl. RRSP]' : ''}`,
+    ...(s.rrspDeduction > 0
+      ? [
+          `Spendable Cash (excl. RRSP): ${taxFormatMoney(spendableCash)} / yr (${taxFormatMoney(spendableCash / 12)} / mo) + ${taxFormatMoney(s.rrspDeduction)} saved in RRSP`
+        ]
+      : []),
+    `Total Tax Payable: ${taxFormatMoney(s.totalTax)} (Federal ${taxFormatMoney(s.federalTax)} + ${subNatLabel} ${taxFormatMoney(s.provincialTax)})`,
     `Average Tax Rate: ${taxFormatPercent(s.averageRate)} · Keep Rate: ${taxFormatPercent(s.keepRate)}`,
     `Marginal Tax Rates: Ordinary ${taxFormatPercent(s.marginal.ordinary)} | Capital Gains ${taxFormatPercent(s.marginal.capitalGains)} | Eligible Div ${taxFormatPercent(s.marginal.eligibleDividends)} | Ineligible Div ${taxFormatPercent(s.marginal.nonEligibleDividends)}`,
     s.grossIncome > 0
-      ? `Tax Freedom Day: ${s.taxFreedomDateLabel}, ${s.year}`
+      ? s.totalTax < 0.5
+        ? 'Tax Freedom Day: Jan 1 (Tax-free)'
+        : `Tax Freedom Day: ${s.taxFreedomDateLabel}, ${s.year}`
       : 'Tax Freedom Day: N/A (no earned income)'
   ];
 
@@ -257,14 +285,17 @@ export const taxBuildExecutiveSummary = (a: TaxAnalysis, pinned?: TaxAnalysis | 
   if (pinned) {
     const p = pinned.selected;
     const diffKeep = s.afterTaxIncome - p.afterTaxIncome;
+    const pinTag = taxFormatPlanOptionsTag(pinned);
     lines.push(
-      `Vs. Pinned Plan A (${p.provinceName} ${p.year} @ ${taxFormatMoney(p.grossIncome)}): ${taxFormatSignedMoney(diffKeep)} after-tax / yr`
+      `Vs. Pinned Plan A (${p.provinceName} ${p.year} @ ${taxFormatMoney(p.grossIncome)}${pinTag ? `, ${pinTag}` : ''}): ${taxFormatSignedMoney(diffKeep)} after-tax / yr`
     );
   }
 
   const activeOptions: string[] = [];
-  if (a.inputs.province === 'ON' && a.inputs.includeOhp) activeOptions.push('Ontario Health Premium included');
-  if (a.inputs.includeEmploymentAmount) activeOptions.push('Canada Employment Amount included');
+  if (a.inputs.province === 'ON' && a.inputs.includeOhp && s.ontarioHealthPremium >= 0.5) {
+    activeOptions.push('Ontario Health Premium included');
+  }
+  if (taxHasEffectiveEmpCredit(a)) activeOptions.push('Canada Employment Amount included');
   if (activeOptions.length > 0) {
     lines.push(`Options: ${activeOptions.join(' · ')}`);
   }

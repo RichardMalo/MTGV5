@@ -343,9 +343,9 @@ export class WealthChartsManager {
       const lens = real ? " in today's dollars" : '';
       const targetStr =
         a.inputs.mode === 'age'
-          ? `age ${Math.round(a.inputs.startAge + a.plan.horizonYears)}`
+          ? formatAge(a.inputs.startAge + a.plan.horizonYears).toLowerCase()
           : wlthFormatMonthYear(a.plan.endDate, cur);
-      if (growthDisplay < 0) {
+      if (growthDisplay <= -0.5) {
         return `Your ${b(wlthFormatMoney(investedDisplay, cur))} invested finishes at ${b(
           wlthFormatMoney(endBal, cur)
         )}${lens} by ${b(targetStr)} (${b(wlthFormatSignedMoney(growthDisplay, cur))} net loss, ${b(
@@ -365,19 +365,26 @@ export class WealthChartsManager {
       const lens = real ? " (today's $)" : '';
       const first = years[0]!;
       const firstG = gOf(first);
-      const firstVerb = firstG < 0 ? 'loses' : 'earns';
+      const firstVerb = firstG <= -0.5 ? 'loses' : 'earns';
       if (years.length === 1) {
-        return `In Year 1 (${first.calendarYear}), your portfolio ${firstVerb} ${b(
+        const dur = first.elapsedYears;
+        const spanLabel =
+          dur < 0.05
+            ? `over ${Math.max(1, Math.round(dur * 365.25))} days`
+            : dur < 0.96
+              ? `over ${Math.max(1, Math.round(dur * 12))} mos`
+              : `in Year 1 (${first.calendarYear})`;
+        return `${spanLabel.charAt(0).toUpperCase()}${spanLabel.slice(1)}, your portfolio ${firstVerb} ${b(
           wlthFormatSignedMoney(firstG, cur)
         )}${lens}.`;
       }
-      // Avoid misreporting a tiny trailing stub (< 0.5 yr) as a full final year
+      // Avoid misreporting any partial final year (< 0.96 yr) as a full single year
       const rawLast = years[years.length - 1]!;
       const prevYr = years[years.length - 2]!;
-      const isTinyStub = rawLast.elapsedYears - prevYr.elapsedYears < 0.5;
-      const last = isTinyStub ? prevYr : rawLast;
+      const isPartialFinal = rawLast.elapsedYears - prevYr.elapsedYears < 0.96;
+      const last = isPartialFinal ? prevYr : rawLast;
       const lastG = gOf(last);
-      const lastVerb = lastG < 0 ? 'erodes' : 'generates';
+      const lastVerb = lastG <= -0.5 ? 'erodes' : 'generates';
       return `In Year 1 your portfolio ${firstVerb} ${b(
         wlthFormatSignedMoney(firstG, cur)
       )}${lens}; by Year ${last.year} (${last.calendarYear}) annual compounding ${lastVerb} ${b(
@@ -417,11 +424,37 @@ export class WealthChartsManager {
   // =========================================================================
   // Slide 0: Wealth Growth Over Time (Stacked Area + Jewels + Pinned Ghost)
   // =========================================================================
-  private getGrowthMaxYears(a: WealthAnalysis): number {
+  private getGrowthAxisLayout(a: WealthAnalysis): {
+    maxYears: number;
+    curOffset: number;
+    pinOffset: number;
+    axisStartAge: number;
+    ageAlignedPin: boolean;
+  } {
     const pinned = this.pinnedAnalysis;
-    const pinnedYears =
-      pinned && pinned.inputs.currency === a.inputs.currency ? pinned.plan.horizonYears : 0;
-    return Math.max(a.plan.horizonYears, pinnedYears, 1 / 365);
+    const pinSameCur = Boolean(pinned && pinned.inputs.currency === a.inputs.currency && pinned.plan.years.length > 0);
+    if (pinSameCur && pinned && a.inputs.mode === 'age' && pinned.inputs.mode === 'age') {
+      const axisStartAge = Math.min(a.inputs.startAge, pinned.inputs.startAge);
+      const axisEndAge = Math.max(
+        a.inputs.startAge + a.plan.horizonYears,
+        pinned.inputs.startAge + pinned.plan.horizonYears
+      );
+      return {
+        maxYears: Math.max(axisEndAge - axisStartAge, 1 / 365),
+        curOffset: a.inputs.startAge - axisStartAge,
+        pinOffset: pinned.inputs.startAge - axisStartAge,
+        axisStartAge,
+        ageAlignedPin: true
+      };
+    }
+    const pinnedYears = pinSameCur && pinned ? pinned.plan.horizonYears : 0;
+    return {
+      maxYears: Math.max(a.plan.horizonYears, pinnedYears, 1 / 365),
+      curOffset: 0,
+      pinOffset: 0,
+      axisStartAge: a.inputs.startAge,
+      ageAlignedPin: false
+    };
   }
 
   private drawGrowthChart() {
@@ -444,7 +477,8 @@ export class WealthChartsManager {
     const colors = wlthGetThemeColors();
     const cur = a.inputs.currency;
 
-    const maxYears = this.getGrowthMaxYears(a);
+    const layout = this.getGrowthAxisLayout(a);
+    const { maxYears, curOffset, pinOffset, axisStartAge, ageAlignedPin } = layout;
     const years = a.plan.years;
     const showSecondary = a.inputs.inflationRate > 0;
 
@@ -486,7 +520,9 @@ export class WealthChartsManager {
     const yTicks = wlthGetNiceTicks(peakVal, 5);
     const maxY = yTicks[yTicks.length - 1]!;
 
-    const getX = (elapsed: number) => dims.padding.left + (elapsed / maxYears) * dims.plotWidth;
+    const getAxisX = (axisPos: number) => dims.padding.left + (axisPos / maxYears) * dims.plotWidth;
+    const getX = (elapsed: number) => getAxisX(curOffset + elapsed);
+    const getPinX = (elapsed: number) => getAxisX(pinOffset + elapsed);
     const getY = (val: number) =>
       dims.padding.top + dims.plotHeight - (Math.max(0, val) / maxY) * dims.plotHeight;
     const floor = dims.padding.top + dims.plotHeight;
@@ -500,7 +536,7 @@ export class WealthChartsManager {
     );
 
     wlthDrawMoneyGrid(ctx, dims, colors, yTicks, maxY, cur);
-    drawHorizonAxis(ctx, dims, colors, a, maxYears);
+    drawHorizonAxis(ctx, dims, colors, a, maxYears, axisStartAge);
 
     // 1. Compound Growth (or Loss) Layer between invested curve and total curve
     const hasNetLoss = series.some((pt) => pt.total < pt.invested - 0.5);
@@ -595,21 +631,21 @@ export class WealthChartsManager {
       );
     }
 
-    // 5. Pinned Plan A Ghost Curve (only when currencies match)
+    // 5. Pinned Plan A Ghost Curve (aligned by Age in Age mode, or elapsedYears in Date mode)
     if (pinSameCur) {
       const pinPts: Array<[number, number]> = [
-        [getX(0), getY(pinned.plan.startingSum)],
+        [getPinX(0), getY(pinned.plan.startingSum)],
         ...pinned.plan.years.map(
-          (y) => [getX(y.elapsedYears), getY(real ? y.realEndBalance : y.endBalance)] as [number, number]
+          (y) => [getPinX(y.elapsedYears), getY(real ? y.realEndBalance : y.endBalance)] as [number, number]
         )
       ];
       strokePolyline(ctx, pinPts, colors.pinnedColor, 2.1, [6, 4]);
     }
 
-    // 6. Total Invested Boundary Stroke (sapphire)
+    // 6. Total Invested Boundary Stroke (sapphire — true invested principal even during net market losses)
     strokePolyline(
       ctx,
-      series.map((pt) => [getX(pt.elapsed), getY(Math.min(pt.total, pt.invested))]),
+      series.map((pt) => [getX(pt.elapsed), getY(pt.invested)]),
       colors.contribColor,
       1.6
     );
@@ -672,11 +708,16 @@ export class WealthChartsManager {
       }
 
       if (pinSameCur && pinned.plan.rows.length > 0) {
-        const pinVal = balanceAtYears(pinned.plan, elapsedAtHover, real);
-        drawDot(ctx, hx, getY(pinVal), colors.pinnedColor, colors.cardBg, 4.3);
+        const pinElapsed = ageAlignedPin
+          ? elapsedAtHover + (a.inputs.startAge - pinned.inputs.startAge)
+          : elapsedAtHover;
+        if (pinElapsed >= -1e-6 && pinElapsed <= pinned.plan.horizonYears + 1e-6) {
+          const pinVal = balanceAtYears(pinned.plan, Math.max(0, pinElapsed), real);
+          drawDot(ctx, hx, getY(pinVal), colors.pinnedColor, colors.cardBg, 4.3);
+        }
       }
 
-      drawDot(ctx, hx, getY(Math.min(totalAtHover, investedAtHover)), colors.contribColor, colors.cardBg, 4);
+      drawDot(ctx, hx, getY(investedAtHover), colors.contribColor, colors.cardBg, 4);
 
       if (ms) {
         const hit = this.growthMilestoneHits.find((h) => h.milestone.key === ms.key);
@@ -1675,20 +1716,32 @@ export class WealthChartsManager {
 
     let pinnedHtml = '';
     if (this.pinnedAnalysis && this.pinnedAnalysis.hasPlan && this.pinnedAnalysis.inputs.currency === cur) {
-      const pinVal = balanceAtYears(this.pinnedAnalysis.plan, elapsed, real);
-      const curPrimary = real ? totalReal : totalNom;
-      const diff = curPrimary - pinVal;
-      pinnedHtml = `
-        <div class="tip-row pinned"><span>Pinned Plan A:</span> <strong>${wlthFormatMoney(pinVal, cur)}</strong></div>
-        ${
-          Math.abs(diff) >= 10
-            ? `<div class="tip-row ${diff >= 0 ? 'good' : 'interest'}"><span>vs. Plan A:</span> <strong>${wlthFormatSignedMoney(
-                diff,
-                cur
-              )}</strong></div>`
-            : ''
-        }
-      `;
+      const ageAligned = a.inputs.mode === 'age' && this.pinnedAnalysis.inputs.mode === 'age';
+      const pinElapsed = ageAligned
+        ? elapsed + (a.inputs.startAge - this.pinnedAnalysis.inputs.startAge)
+        : elapsed;
+      if (pinElapsed < -1e-6) {
+        pinnedHtml = `<div class="tip-row pinned"><span>Pinned Plan A:</span> <strong>Starts at ${formatAge(this.pinnedAnalysis.inputs.startAge)}</strong></div>`;
+      } else {
+        const pinVal = balanceAtYears(this.pinnedAnalysis.plan, Math.max(0, pinElapsed), real);
+        const curPrimary = real ? totalReal : totalNom;
+        const diff = curPrimary - pinVal;
+        const pinEndedNote =
+          pinElapsed > this.pinnedAnalysis.plan.horizonYears + 0.05
+            ? ` <span class="tip-sub">(ended ${formatAge(this.pinnedAnalysis.inputs.startAge + this.pinnedAnalysis.plan.horizonYears)})</span>`
+            : '';
+        pinnedHtml = `
+          <div class="tip-row pinned"><span>Pinned Plan A${pinEndedNote}:</span> <strong>${wlthFormatMoney(pinVal, cur)}</strong></div>
+          ${
+            Math.abs(diff) >= 10
+              ? `<div class="tip-row ${diff >= 0 ? 'good' : 'interest'}"><span>vs. Plan A:</span> <strong>${wlthFormatSignedMoney(
+                  diff,
+                  cur
+                )}</strong></div>`
+              : ''
+          }
+        `;
+      }
     }
 
     const ctaHtml = milestone
@@ -1758,8 +1811,9 @@ export class WealthChartsManager {
         nextIdx = Math.max(0, Math.min(a.plan.years.length, jewelHit.milestone.year));
         tipX = rect.left + jewelHit.x;
       } else {
-        const maxYears = this.getGrowthMaxYears(a);
-        const targetElapsed = Math.max(0, Math.min(1, relX / dims.plotWidth)) * maxYears;
+        const { maxYears, curOffset } = this.getGrowthAxisLayout(a);
+        const targetAxis = Math.max(0, Math.min(1, relX / dims.plotWidth)) * maxYears;
+        const targetElapsed = Math.max(0, targetAxis - curOffset);
         // Nearest elapsedYears lookup so fractional trailing stub years (< 0.5 yr) remain reachable
         let bestIdx = 0;
         let bestDist = Math.abs(targetElapsed);

@@ -459,4 +459,121 @@ describe('TrueWealth Scenarios, Milestones & Analytical Solvers', () => {
     expect(horizon.title).toBe('Age 18.5');
     expect(horizon.shortLabel).toBe('Age 18.5');
   });
+
+  it('models exact intra-year S&P 500 historical cash-flow timing, preserves >95 age steps in Cost of Waiting, evaluates flat Deposits/Goal-Seeker under future age steps, and inverts Real 7% fees/compounding (W3, W5, W6, W9, W10)', () => {
+    // W3b: Day-1 oneTimeBoost matches startingSum identically in S&P 500 historical envelope
+    const startSum100k = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 30,
+      endAge: 40,
+      startingSum: 100_000,
+      contributionAmount: 0,
+      feeRate: 0,
+      inflationRate: 0
+    });
+    const day1Boost100k = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 30,
+      endAge: 40,
+      startingSum: 0,
+      contributionAmount: 0,
+      oneTimeBoost: 100_000,
+      oneTimeBoostDate: '',
+      feeRate: 0,
+      inflationRate: 0
+    });
+    const scStart = marketScenariosAnalysis(startSum100k).historical!;
+    const scBoost = marketScenariosAnalysis(day1Boost100k).historical!;
+    expect(scBoost.bestEnding).toBeCloseTo(scStart.bestEnding, 2);
+    expect(scBoost.p50[10]).toBeCloseTo(scStart.p50[10]!, 2);
+
+    // W3b: Yearly start-of-year deposits earn strictly higher S&P 500 historical median than end-of-year deposits
+    const yrStart = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 30,
+      endAge: 60,
+      startingSum: 0,
+      contributionAmount: 10_000,
+      frequency: 'yearly',
+      contributionTiming: 'start'
+    });
+    const yrEnd = analyzeWealth({ ...yrStart.inputs, contributionTiming: 'end' });
+    const hStart = marketScenariosAnalysis(yrStart).historical!;
+    const hEnd = marketScenariosAnalysis(yrEnd).historical!;
+    expect(hStart.p50[30]!).toBeGreaterThan(hEnd.p50[30]! * 1.05);
+
+    // W5: Delayed start past age 95 preserves baseAge > 95 for Age Step-Ups
+    const seniorStepped = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'age',
+      startAge: 95,
+      endAge: 105,
+      startingSum: 0,
+      contributionAmount: 250,
+      frequency: 'monthly',
+      annualReturn: 0,
+      feeRate: 0,
+      inflationRate: 0,
+      ageStepEnabled: true,
+      ageStepMilestones: [{ age: 98, amount: 2_000 }]
+    });
+    const waitPts = wlthCostOfWaiting(seniorStepped);
+    const delay5 = waitPts.find((p) => p.delayYears === 5)!;
+    // Ages 100..104 (5 yrs @ $2,000/mo) = $120,000 invested -> lostWealth = $177k - $120k = $57,000
+    expect(delay5.startAge).toBe(100);
+    expect(delay5.totalInvested).toBeCloseTo(120_000, 2);
+    expect(delay5.lostWealth).toBeCloseTo(57_000, 2);
+
+    // W6: Future Age Step-Ups (after startAge) evaluate flat deposits in both contributionSweep & Goal-Seeker
+    const futureLadder = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 24,
+      endAge: 65,
+      startingSum: 0,
+      contributionAmount: 250,
+      frequency: 'monthly',
+      annualReturn: 10.2,
+      feeRate: 0,
+      inflationRate: 0,
+      ageStepEnabled: true,
+      ageStepMilestones: [
+        { age: 25, amount: 500 },
+        { age: 30, amount: 1_000 },
+        { age: 40, amount: 1_500 },
+        { age: 50, amount: 2_500 }
+      ]
+    });
+    const sweep = contributionSweep(futureLadder)!;
+    expect(sweep.overridesAgeSteps).toBe(true);
+    expect(sweep.points[0]!.amount).toBe(0);
+    expect(sweep.points[0]!.totalInvested).toBe(0);
+
+    const goal10m = solveContributionForGoal(futureLadder, 10_000_000);
+    expect(goal10m.overridesAgeSteps).toBe(true);
+    expect(goal10m.requiredContribution).toBeLessThan(2_000); // ~1,550/mo flat, NOT $7,006/mo for Age 24 only
+
+    // W9: $10M Club in Today's Dollars never calls itself "seven-figure"
+    const club10m = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startingSum: 6_000_000,
+      contributionAmount: 0,
+      annualReturn: 10,
+      inflationRate: 2.5,
+      showRealDollars: true
+    });
+    const mCard = wlthBuildMilestones(club10m).find((m) => m.key === 'million')!;
+    expect(mCard.title).toBe('$10M Club');
+    expect(mCard.explainContext).not.toContain('seven-figure');
+    expect(mCard.explainContext).toContain('$10M equivalent');
+
+    // W10: buildReal7PresetPatch accounts for feeRate and monthly compounding so net real EAR hits ~7.0%
+    const feeMonthly = buildReal7PresetPatch(2.5, 1.0, 'monthly');
+    const checkSim = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      ...feeMonthly.patch,
+      feeRate: 1.0,
+      compounding: 'monthly'
+    });
+    expect(checkSim.realEffectiveAnnualReturn).toBeCloseTo(7.0, 1);
+  });
 });

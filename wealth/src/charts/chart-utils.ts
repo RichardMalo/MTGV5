@@ -455,7 +455,8 @@ export const drawHorizonAxis = (
   dims: WlthChartDims,
   colors: WlthChartThemeColors,
   a: WealthAnalysis,
-  maxYears: number
+  maxYears: number,
+  axisStartAge?: number
 ) => {
   const getX = (t: number) => dims.padding.left + (t / Math.max(1e-6, maxYears)) * dims.plotWidth;
   const maxLabels = Math.max(3, Math.floor(dims.plotWidth / (dims.width < 460 ? 54 : 68)));
@@ -487,7 +488,7 @@ export const drawHorizonAxis = (
     ? Date.UTC(a.plan.endDate.getFullYear(), a.plan.endDate.getMonth(), a.plan.endDate.getDate())
     : Math.round(startUtc + maxYears * 365.2425 * 86_400_000);
   const isAge = a.inputs.mode === 'age';
-  const baseAge = a.inputs.startAge;
+  const baseAge = axisStartAge ?? a.inputs.startAge;
   const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   const dateAt = (t: number): Date => {

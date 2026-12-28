@@ -1173,4 +1173,94 @@ describe('Portfolio Position Math & Valuation', () => {
     expect(summary.hasAnyBookCost).toBe(false);
     expect(summary.costedHoldingCount).toBe(0);
   });
+
+  it('guards Yahoo trailingAnnualDividendYield on sub-units/ADRs, preserves fractional lot avgCost, sinks unconvertible FX in sort/CSV, and maps expanded European CNBC symbols (S1, S7, S8, S9)', () => {
+    const now = Date.now();
+    // S1a: Sub-unit London stock (BARC.L in GBp) uses normalized dividendYield (2.81%), NOT 100×-too-low trailingAnnualDividendYield (0.03%)
+    const barc = parseV7Quote(
+      {
+        symbol: 'BARC.L',
+        currency: 'GBp',
+        financialCurrency: 'GBP',
+        regularMarketPrice: 409.75,
+        trailingAnnualDividendYield: 0.0002818,
+        dividendYield: 2.81
+      },
+      now
+    )!;
+    expect(barc.dividendYield).toBeCloseTo(2.81, 2);
+
+    // S1b: Foreign-reporting ADR (NVO USD/DKK) rejects 29.79% raw trailing yield and keeps normalized 4.54%
+    const nvo = parseV7Quote(
+      {
+        symbol: 'NVO',
+        currency: 'USD',
+        financialCurrency: 'DKK',
+        regularMarketPrice: 60,
+        trailingAnnualDividendYield: 0.2979,
+        dividendYield: 4.54
+      },
+      now
+    )!;
+    expect(nvo.dividendYield).toBeCloseTo(4.54, 2);
+
+    // S1c: Multi-share ratio ADR (BP 6:1 USD/USD) rejects 0.79% (ratio 0.165x vs 4.78%) and uses normalized 4.78%
+    const bp = parseV7Quote(
+      {
+        symbol: 'BP',
+        currency: 'USD',
+        financialCurrency: 'USD',
+        regularMarketPrice: 35,
+        trailingAnnualDividendYield: 0.0079,
+        dividendYield: 4.78
+      },
+      now
+    )!;
+    expect(bp.dividendYield).toBeCloseTo(4.78, 2);
+
+    // S7: Merging 100%-costed fractional lots preserves avgCost despite 4-decimal share rounding
+    const lot1: PortfolioHolding = {
+      symbol: 'AAPL',
+      name: 'Apple Inc.',
+      assetType: 'Stock',
+      country: 'US',
+      shares: 1.33334,
+      avgCost: 200,
+      currency: 'USD',
+      sector: 'Information Technology',
+      industry: 'Consumer Electronics',
+      addedAt: 1,
+      updatedAt: 1
+    };
+    const lot2: PortfolioHolding = { ...lot1, shares: 1.33334, avgCost: 220 };
+    const merged = mergeHoldingsForSummary([lot1, lot2]);
+    expect(merged.length).toBe(1);
+    expect(merged[0]!.avgCost).toBeCloseTo(210, 2);
+
+    // S8: Unconvertible FX holding sorts last (both asc & desc) and exports blank display value & weight in CSV
+    const mixedFx: PortfolioHolding[] = [
+      ...mutateHoldings([], { symbol: 'EXOTIC', name: 'Exotic Corp', currency: 'ZZZ', shares: 10, avgCost: 50, manualPrice: 60, mode: 'add' }).holdings,
+      ...mutateHoldings([], { symbol: 'AAPL', name: 'Apple Inc.', currency: 'USD', shares: 2, avgCost: 200, manualPrice: 250, mode: 'add' }).holdings
+    ];
+    const ascSummary = computePortfolioSummary(mixedFx, new Map(), {
+      isDark: false,
+      sortBy: 'marketValue',
+      sortDir: 'asc',
+      displayCurrency: 'USD',
+      usdToCadRate: 1.4
+    });
+    expect(ascSummary.rows[0]!.holding.symbol).toBe('AAPL');
+    expect(ascSummary.rows[1]!.holding.symbol).toBe('EXOTIC');
+    const csvLines = exportPortfolioCsv(ascSummary).split('\n');
+    const headers = csvLines[0]!.split(',');
+    const exoticCols = csvLines[2]!.split(',');
+    expect(exoticCols[headers.indexOf('Market Value (USD)')]).toBe('');
+    expect(exoticCols[headers.indexOf('Portfolio Weight %')]).toBe('');
+
+    // S9: Expanded European exchanges map cleanly for CNBC symbols
+    expect(toCnbcChartSymbol('PKO.WA')).toBe('PKO-PL');
+    expect(toCnbcChartSymbol('ABI.BR')).toBe('ABI-BE');
+    expect(toCnbcChartSymbol('NOKIA.HE')).toBe('NOKIA-FI');
+    expect(toCnbcChartSymbol('EBS.VI')).toBe('EBS-AT');
+  });
 });
