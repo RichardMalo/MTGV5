@@ -16,6 +16,7 @@ import {
   exportPortfolioCsv,
   formatPortfolioShareText,
   getFxMultiplier,
+  inferCountryFromSymbol,
   mergeHoldingsForSummary,
   mutateHoldings,
   normalizeGicsSector,
@@ -36,11 +37,13 @@ import {
   majorCurrencyCode,
   parseNumericInput,
   stkFormatCompactMoney,
-  stkFormatMoney
+  stkFormatMoney,
+  subUnitDivisor
 } from '../../stocks/src/core/format.js';
 import {
   clearMarketCaches,
   fetchDirectChart,
+  fetchLiveQuotes,
   fetchStockChart,
   matchTradingViewRowsByExchange,
   normalizeSubUnitPriceTarget,
@@ -48,7 +51,8 @@ import {
   parseV7Quote,
   sanitizeCurrencyCode,
   toCnbcChartSymbol,
-  toTradingViewName
+  toTradingViewName,
+  trimDirectIntradayBars
 } from '../../stocks/src/core/market-api.js';
 import { formatAxisDate, formatHoverDate } from '../../stocks/src/charts/stock-chart.js';
 import {
@@ -698,7 +702,7 @@ describe('Portfolio Position Math & Valuation', () => {
     expect(toCnbcChartSymbol('ABC.V')).toBe('ABC-CA');
     expect(toCnbcChartSymbol('AAPL.NE')).toBe('AAPL-CA');
     expect(toCnbcChartSymbol('NVDA.NE')).toBe('NVDA-CA');
-    expect(toCnbcChartSymbol('XYZ.CN')).toBe('XYZ-CN');
+    expect(toCnbcChartSymbol('XYZ.CN')).toBe('XYZ-CA');
     expect(toCnbcChartSymbol('SHEL.L')).toBe('SHEL-GB');
     expect(toCnbcChartSymbol('SAP.DE')).toBe('SAP-DE');
     expect(toCnbcChartSymbol('MC.PA')).toBe('MC-FR');
@@ -1262,5 +1266,138 @@ describe('Portfolio Position Math & Valuation', () => {
     expect(toCnbcChartSymbol('ABI.BR')).toBe('ABI-BE');
     expect(toCnbcChartSymbol('NOKIA.HE')).toBe('NOKIA-FI');
     expect(toCnbcChartSymbol('EBS.VI')).toBe('EBS-AT');
+  });
+
+  it('trims multi-day CNBC 1D/5D sessions, normalizes UK/Nordic TradingView names, handles KWF/3-decimal currencies, European decimals, and country inference', () => {
+    // 1. P0-1: trimDirectIntradayBars isolates ONLY the latest regular session on 1D and last 5 trading sessions on 5D
+    const multiDayBars = [
+      // Day 1 (Dec 29) regular + after-hours
+      { point: { time: 1000, open: 340, high: 341, low: 339, close: 340.5, volume: 100 }, dateKey: '20261229', timeKey: '155900' },
+      { point: { time: 1060, open: 340.5, high: 341, low: 340, close: 340.9, volume: 50 }, dateKey: '20261229', timeKey: '160500' },
+      // Day 2 (Dec 30) regular + after-hours
+      { point: { time: 2000, open: 339, high: 340, low: 338, close: 339.98, volume: 100 }, dateKey: '20261230', timeKey: '160000' },
+      { point: { time: 2060, open: 340, high: 340.5, low: 339.8, close: 340.2, volume: 40 }, dateKey: '20261230', timeKey: '170000' },
+      // Day 3 (Dec 31) pre-market + regular + after-hours
+      { point: { time: 3000, open: 339, high: 339.5, low: 338.5, close: 339.1, volume: 30 }, dateKey: '20261231', timeKey: '080000' },
+      { point: { time: 3100, open: 339.5, high: 340, low: 339, close: 339.6, volume: 200 }, dateKey: '20261231', timeKey: '093000' },
+      { point: { time: 3200, open: 339.6, high: 339.8, low: 337, close: 337.1, volume: 300 }, dateKey: '20261231', timeKey: '160000' },
+      { point: { time: 3260, open: 337.1, high: 337.2, low: 337, close: 337.09, volume: 20 }, dateKey: '20261231', timeKey: '160600' }
+    ];
+    const trimmed1d = trimDirectIntradayBars(multiDayBars, '1d', '09:30:00', '16:00:00');
+    expect(trimmed1d.points).toHaveLength(2);
+    expect(trimmed1d.points[0]!.time).toBe(3100);
+    expect(trimmed1d.points[1]!.time).toBe(3200);
+    expect(trimmed1d.priorSessionClose).toBe(339.98);
+
+    // 5D trims 8 distinct trading days down to the last 5 distinct trading days
+    const eightDays = Array.from({ length: 8 }, (_, d) => [
+      { point: { time: (d + 1) * 10000, open: 100 + d, high: 101 + d, low: 99 + d, close: 100.5 + d, volume: 100 }, dateKey: `202612${String(20 + d).padStart(2, '0')}`, timeKey: '100000' },
+      { point: { time: (d + 1) * 10000 + 60, open: 100.5 + d, high: 102 + d, low: 100 + d, close: 101 + d, volume: 100 }, dateKey: `202612${String(20 + d).padStart(2, '0')}`, timeKey: '150000' }
+    ]).flat();
+    const trimmed5d = trimDirectIntradayBars(eightDays, '5d', '09:30:00', '16:00:00');
+    expect(trimmed5d.points).toHaveLength(10); // 5 days × 2 bars/day
+    expect(trimmed5d.points[0]!.time).toBe(40000);
+
+    // 2. P0-2: UK .L hyphens -> dots & Nordic .CO/.ST/.HE hyphens -> underscores in toTradingViewName
+    expect(toTradingViewName('BT-A.L')).toMatchObject({ market: 'uk', tvName: 'BT.A' });
+    expect(toTradingViewName('NOVO-B.CO')).toMatchObject({ market: 'denmark', tvName: 'NOVO_B' });
+    expect(toTradingViewName('VOLV-B.ST')).toMatchObject({ market: 'sweden', tvName: 'VOLV_B' });
+    expect(toTradingViewName('UPM-B.HE')).toMatchObject({ market: 'finland', tvName: 'UPM_B' });
+
+    // 3. P1-3: currencySymbolPrefix never defaults unlisted currencies to bare "$"; KWF (1/1000 KWD) & 3-decimal ISO formatting
+    expect(currencySymbolPrefix('USD')).toBe('$');
+    expect(currencySymbolPrefix('MXN')).toBe('MX$');
+    expect(currencySymbolPrefix('SAR')).toBe('SAR ');
+    expect(currencySymbolPrefix('IDR')).toBe('IDR ');
+    expect(currencySymbolPrefix('KWD')).toBe('KWD ');
+    expect(stkFormatCompactMoney(6.4e12, 'SAR')).toBe('SAR 6.40T');
+    expect(stkFormatCompactMoney(1.5e12, 'MXN')).toBe('MX$1.50T');
+
+    expect(subUnitDivisor('KWF')).toBe(1000);
+    expect(isSubUnitCurrency('KWF')).toBe(true);
+    expect(majorCurrencyCode('KWF')).toBe('KWD');
+    expect(formatPrice(879, 'KWF')).toContain('0.879');
+    expect(stkFormatMoney(1.234, 'KWD', 2)).toContain('1.234');
+    expect(getFxMultiplier('KWF', 'USD', 1.4)).toBeCloseTo(0.00325, 6);
+    const kuwaitQuote = parseV7Quote({ symbol: 'NBK.KW', currency: 'KWF', regularMarketPrice: 879 }, Date.now())!;
+    expect(kuwaitQuote.currency).toBe('KWD');
+    expect(kuwaitQuote.price).toBeCloseTo(0.879, 4);
+
+    // 4. European decimal-comma & expanded ISO currency input parsing
+    expect(parseNumericInput('1.250,50 €')).toBe(1250.5);
+    expect(parseNumericInput('500 000,50 €')).toBe(500000.5);
+    expect(parseNumericInput('12,50 €')).toBe(12.5);
+    expect(parseNumericInput('KWD 1.234')).toBe(1.234);
+    expect(parseNumericInput('SAR 26.44')).toBe(26.44);
+    expect(validateComposerCostInput('1.250,50 €', 10, 'add', 'perShare')).toMatchObject({ ok: true, avgCost: 1250.5 });
+    expect(validateComposerCostInput('SAR 26.44', 10, 'add', 'perShare')).toMatchObject({ ok: true, avgCost: 26.44 });
+    expect(validateComposerCostInput('KWD 1.234', 10, 'add', 'perShare')).toMatchObject({ ok: true, avgCost: 1.234 });
+
+    // 5. P2-11: inferCountryFromSymbol & shared link decoding preserve international/Canadian countries
+    expect(inferCountryFromSymbol('SHEL.L')).toBe('GB');
+    expect(inferCountryFromSymbol('SAP.DE')).toBe('DE');
+    expect(inferCountryFromSymbol('7203.T')).toBe('JP');
+    expect(inferCountryFromSymbol('UNKNOWN.TO')).toBe('CA');
+    const sharedIntl = decodeSharedHash('#p=UNKNOWN.TO:10:25,SHEL.L:5:35');
+    expect(sharedIntl!.tabs[0]!.holdings[0]!.country).toBe('CA');
+    expect(sharedIntl!.tabs[0]!.holdings[1]!.country).toBe('GB');
+  });
+
+  it('falls back to Tier 2 for failed proxy batches when a portfolio exceeds 75 holdings (P2-12)', async () => {
+    const origFetch = globalThis.fetch;
+    const origStorage = globalThis.localStorage;
+    const symbols = Array.from({ length: 80 }, (_, i) => `SYM${i + 1}`);
+    let tvFallbackCalled = false;
+
+    const mem = new Map<string, string>([['truestock:apiBase', 'https://proxy.example.test']]);
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => mem.get(k) ?? null,
+        setItem: (k: string, v: string) => mem.set(k, v),
+        removeItem: (k: string) => mem.delete(k)
+      }
+    });
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/market/quotes')) {
+        // Batch 1 (75 symbols) succeeds; Batch 2 (5 symbols: SYM76..SYM80) fails HTTP 502
+        if (url.includes('SYM76')) {
+          return new Response('Bad Gateway', { status: 502 });
+        }
+        return new Response(
+          JSON.stringify({
+            source: 'yahoo',
+            timestamp: Date.now(),
+            quotes: symbols.slice(0, 75).map((s) => ({ symbol: s, currency: 'USD', regularMarketPrice: 100 }))
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (url.includes('scanner.tradingview.com/america/scan')) {
+        tvFallbackCalled = true;
+        return new Response(
+          JSON.stringify({
+            data: symbols.slice(75).map((s) => ({
+              s: `NASDAQ:${s}`,
+              d: [s, `${s} Corp`, 'NASDAQ', 'stock', 50, 1.0, 0.5, 51, 49, 50, 1000, 1e9, 1000, 15, 3.3, 12, 1.2, 1.5, 60, 40, 2, 3, 10, 5, 10, 15, 0.2, 1e8, 'Technology', 'Software', 55, 60, 45, 5, 3, 1, 0, 0, 'USD', 3.3, 3.5, 50, 0, 1e9]
+            }))
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+
+    try {
+      const res = await fetchLiveQuotes(symbols);
+      expect(tvFallbackCalled).toBe(true);
+      expect(res.quotes).toHaveLength(80);
+      expect(res.quotes.some((q) => q.symbol === 'SYM76')).toBe(true);
+      expect(res.quotes.some((q) => q.symbol === 'SYM80')).toBe(true);
+    } finally {
+      globalThis.fetch = origFetch;
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: origStorage });
+    }
   });
 });

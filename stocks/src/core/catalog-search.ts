@@ -23,8 +23,11 @@ export function searchLocalCatalog(
 ): SearchSuggestion[] {
   const q = rawQuery.trim();
   const qUpper = q.toUpperCase();
-  // Only normalize class-share dots (e.g. BRK.B -> BRK-B) when NOT typing a Canadian/international exchange suffix (.TO, .V, .NE, .L)
-  const hasExchangeDot = /\.(TO|V|NE|L|AX)$/i.test(qUpper) || qUpper.endsWith('.T');
+  // Only normalize class-share dots (e.g. BRK.B -> BRK-B) when NOT typing a Canadian/international exchange suffix
+  const hasExchangeDot =
+    /\.(TO|V|NE|CN|L|AX|DE|PA|AS|SW|T|HK|NZ|CO|ST|OL|MI|MC|NS|BO|TW|TWO|SA|JO|TA|KS|KQ|SI|MX|SS|SZ|WA|BR|HE|VI|KW|SR|JK)$/i.test(
+      qUpper
+    );
   const qNorm = hasExchangeDot ? qUpper : qUpper.replace(/\./g, '-');
   const qLower = q.toLowerCase();
 
@@ -62,7 +65,7 @@ export function searchLocalCatalog(
 
   for (const item of STK_STOCK_CATALOG) {
     const sym = item.symbol;
-    const symNoSuffix = sym.replace(/\.(TO|V|NE)$/, '');
+    const symNoSuffix = sym.replace(/\.(TO|V|NE|CN)$/, '');
     const symDot = sym.replace(/-/g, '.');
     const dual = item.dualSymbol || '';
     const nameLower = item.name.toLowerCase();
@@ -139,7 +142,10 @@ export function mergeSearchSuggestions(
   const exactRemote: SearchSuggestion[] = [];
   const otherRemote: SearchSuggestion[] = [];
   const normQ = (query || '').trim().toUpperCase();
-  const normBaseQ = normQ.replace(/\.(TO|V|NE|CN|L|AX|DE|PA|AS|SW|T|HK|KS|SI|NZ|CO|ST|OL|MI|MC|NS|BO|TW|SA|JO|TA)$/i, '');
+  const normBaseQ = normQ.replace(
+    /\.(TO|V|NE|CN|L|AX|DE|PA|AS|SW|T|HK|KS|KQ|SI|NZ|CO|ST|OL|MI|MC|NS|BO|TW|TWO|SA|JO|TA|MX|SS|SZ|WA|BR|HE|VI|KW|SR|JK)$/i,
+    ''
+  );
 
   const localExactSymbols = new Set<string>();
   if (normQ) {

@@ -467,8 +467,7 @@ body {
   transform: translateY(-220%);
 }
 
-.skip-link:focus,
-.skip-link:focus-visible {
+.skip-link:focus {
   transform: translateY(0);
   outline: 2px solid var(--stk-primary);
   outline-offset: 2px;
@@ -952,6 +951,7 @@ html[data-theme='dark'] .icon-moon {
 .theme-dot {
   position: relative;
   z-index: 1;
+  -webkit-appearance: none;
   appearance: none;
   background: transparent;
   border: none;
@@ -6176,5 +6176,30 @@ tr.holding-row:focus-visible,
   .app-header {
     flex-wrap: wrap;
     row-gap: 6px;
+  }
+}
+
+/* Windows High Contrast / Forced Colors accessibility */
+@media (forced-colors: active) {
+  .seg-btn.active,
+  .range-pill.active,
+  .drawer-tab-btn.active,
+  .ptab-pill.active,
+  .mode-tab-btn.active {
+    border: 2px solid Highlight;
+  }
+  .auto-refresh-track {
+    border: 1px solid CanvasText;
+  }
+  .auto-refresh-thumb {
+    border: 1px solid CanvasText;
+    background-color: CanvasText;
+  }
+  .alloc-bar,
+  .alloc-dot,
+  .theme-swatch,
+  .pe-bubble {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
   }
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   analyzeWealth,
   diffYearsExact,
+  getEffectiveAgeMilestones,
   wlthParseDate,
   wlthParseUrlInputs,
   recurringContributionAt,
@@ -788,5 +789,61 @@ describe('TrueWealth Core Financial Engine', () => {
     expect(formatYearsShort(10 / 365.25)).toBe('10 days');
     const capped90 = analyzeWealth({ ...WLTH_DEFAULT_INPUTS, mode: 'age', startAge: 0, endAge: 100 });
     expect(capped90.notes.some((n) => n.text.includes('capped at 90 years'))).toBe(true);
+  });
+
+  it('parses European/fr-CA decimal commas safely, interpolates fractional Age endDates, filters superseded/unreached age steps, and formats sub-month fee notes', () => {
+    // 1. European / French-Canadian decimal-comma parsing without breaking English comma Backspace
+    expect(wlthParseCurrencyInput('1.250,50 €')).toBe(1250.5);
+    expect(wlthParseCurrencyInput('500 000,50 €')).toBe(500000.5);
+    expect(wlthParseCurrencyInput('12,50 €')).toBe(12.5);
+    expect(wlthParseCurrencyInput('75,00')).toBe(7500);
+    expect(wlthFormatLiveCurrencyInput('1.250,50 €', 10).value).toBe('1,250.50');
+    expect(wlthFormatLiveCurrencyInput('75,00', 5).value).toBe('7,500');
+
+    // 2. Fractional Age mode (18 -> 18.2, horizon 0.2 yrs = 2.4 mos) gives monotonic distinct dates for Period 2 vs Period 3 stub
+    const fracAge = runSimulation({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'age',
+      startAge: 18,
+      endAge: 18.2,
+      startDate: '2026-01-01',
+      frequency: 'monthly',
+      startingSum: 10_000,
+      contributionAmount: 100
+    });
+    expect(fracAge.rows.length).toBe(3);
+    expect(fracAge.rows[2]!.date.getTime()).toBeGreaterThan(fracAge.rows[1]!.date.getTime());
+
+    // 3. getEffectiveAgeMilestones drops superseded pre-startAge steps AND unreached fractional end-age steps (64.5 on 18->65)
+    const stepsInp = {
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 35,
+      endAge: 65,
+      ageStepEnabled: true,
+      ageStepMilestones: [
+        { age: 25, amount: 500 },
+        { age: 30, amount: 1000 },
+        { age: 40, amount: 1500 },
+        { age: 64.5, amount: 2500 }
+      ]
+    };
+    const effSteps = getEffectiveAgeMilestones(stepsInp, 30, 35);
+    expect(effSteps.map((m) => m.age)).toEqual([30, 40]);
+
+    // 4. Sub-month horizon high-fee note uses formatYearsShort (never "over 0.0 years")
+    const subMonthFee = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2026-01-16', // 15 days (< 0.05 yr)
+      startingSum: 100_000_000,
+      contributionAmount: 0,
+      annualReturn: 10,
+      feeRate: 2.0
+    });
+    const feeNote = subMonthFee.notes.find((n) => n.text.includes('annual fee reduces'));
+    expect(feeNote).toBeDefined();
+    expect(feeNote!.text).not.toContain('0.0 years');
+    expect(feeNote!.text).toContain('days');
   });
 });

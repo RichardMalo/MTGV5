@@ -35,6 +35,7 @@ import {
   exportPortfolioCsv,
   formatPortfolioShareText,
   inferAssetType,
+  inferCountryFromSymbol,
   inferCurrency,
   loadWorkspaceFromStorage,
   mergeHoldingsForSummary,
@@ -82,6 +83,7 @@ import {
   getGrahamSpectrumPercent
 } from './core/graham-valuation.js';
 import {
+  STK_ISO_CURRENCY_CODE_RE,
   addQuickShareQty,
   countryFlag,
   currencySymbolPrefix,
@@ -93,6 +95,7 @@ import {
   stkFormatMoney,
   formatPercent,
   formatPrice,
+  normalizeStkDecimalComma,
   formatShares,
   stkFormatSignedMoney,
   formatSignedPercent,
@@ -412,15 +415,27 @@ function syncAaaYieldUI(): void {
         : 'FRED Moody’s AAA';
     } else if (stkState.liveAaaYieldSource === 'tv-us20y-spread') {
       srcEl.textContent = 'Est. AAA (20Y+65bp)';
+    } else if (stkState.liveAaaYieldSource === 'cached') {
+      srcEl.textContent = stkState.liveAaaYieldDate
+        ? `Cached AAA · ${stkState.liveAaaYieldDate}`
+        : 'Cached AAA';
     } else {
-      srcEl.textContent = "Moody's AAA";
+      srcEl.textContent = 'Fallback Benchmark';
     }
   }
 
   const hintEl = document.getElementById('out-aaa-yield-hint');
   if (hintEl) {
+    const baseYieldLabel =
+      stkState.liveAaaYieldSource === 'fred-daaa'
+        ? 'Live FRED AAA'
+        : stkState.liveAaaYieldSource === 'tv-us20y-spread'
+          ? 'Est. AAA (20Y+65bp)'
+          : stkState.liveAaaYieldSource === 'cached'
+            ? 'Cached AAA'
+            : 'Fallback AAA';
     hintEl.textContent = isCustom
-      ? `Live Moody's AAA: ${stkState.liveAaaYield.toFixed(2)}% · 4.4% = 1962 baseline`
+      ? `${baseYieldLabel}: ${stkState.liveAaaYield.toFixed(2)}% · 4.4% = 1962 baseline`
       : '4.4% = 1962 baseline · click any row to tune g%';
   }
 
@@ -904,12 +919,14 @@ function setupHeaderControls(): void {
   const enterPrintMode = () => {
     if (stkIsPrinting) return;
     stkIsPrinting = true;
+    document.documentElement.setAttribute('data-printing', 'true');
     renderPortfolioScreen(false);
     stkActiveChartInstance?.redraw();
   };
   const exitPrintMode = () => {
     if (!stkIsPrinting) return;
     stkIsPrinting = false;
+    document.documentElement.removeAttribute('data-printing');
     renderPortfolioScreen(false);
     stkActiveChartInstance?.redraw();
   };
@@ -2043,12 +2060,22 @@ function renderPortfolioScreen(flashPriceTicks = false): void {
     new Set(summary.rows.filter((r) => r.fxRateToDisplay <= 0).map((r) => r.nativeCurrency))
   );
   const hasCadHolding = summary.rows.some((r) => r.nativeCurrency === 'CAD');
+  const nonNorthAmCurs = Array.from(
+    new Set(summary.rows.map((r) => r.nativeCurrency).filter((c) => c !== 'USD' && c !== 'CAD'))
+  ).slice(0, 3);
   if (unconvertibleCurs.length > 0) {
     fxPill.hidden = false;
     fxPill.textContent = `FX unavailable · ${unconvertibleCurs.slice(0, 3).join('/')} → ${dispCur}`;
   } else if (dispCur === 'CAD' || hasCadHolding) {
     fxPill.hidden = false;
-    fxPill.textContent = `FX 1 USD = ${summary.usdToCadRate.toFixed(3)} CAD`;
+    const basePair = `FX 1 USD = ${summary.usdToCadRate.toFixed(3)} CAD`;
+    if (nonNorthAmCurs.length > 0) {
+      const liveFx = getCachedFxRatesToUsd();
+      const hasLiveIntl = nonNorthAmCurs.every((c) => Number.isFinite(liveFx[c]) && liveFx[c] > 0);
+      fxPill.textContent = `${basePair} · ${nonNorthAmCurs.join('/')} ${hasLiveIntl ? 'Live' : 'Est.'}`;
+    } else {
+      fxPill.textContent = basePair;
+    }
   } else if (summary.hasMixedCurrencies) {
     fxPill.hidden = false;
     const fxCurs = Array.from(new Set(summary.rows.map((r) => r.nativeCurrency).filter((c) => c !== dispCur))).slice(0, 3);
@@ -2464,7 +2491,10 @@ function renderRangeMeterHtml(
 function renderExpandedDrawerRowHtml(row: HoldingValuation, animateDrawer = true): string {
   const sym = row.holding.symbol;
   const q = row.quote;
-  const d = stkState.expandedDetail && stkState.expandedDetail.symbol === sym ? stkState.expandedDetail : null;
+  const d =
+    stkState.expandedDetail && stkState.expandedDetail.symbol === sym
+      ? stkState.expandedDetail
+      : stkState.details.get(sym) ?? null;
   const currency = d?.currency || q?.currency || row.nativeCurrency;
   const exchange = d?.exchange || q?.exchange || row.holding.exchange || 'US';
   const sector = (d?.sector && d.sector !== 'Other' ? d.sector : null) || row.holding.sector;
@@ -2660,7 +2690,7 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation, animateDrawer = true
       ${(() => {
         const feedName = stkState.lastFeedSource.startsWith('yahoo')
           ? 'Yahoo Finance'
-          : stkState.lastFeedSource.includes('tradingview')
+          : stkState.lastFeedSource === 'direct-live' || stkState.lastFeedSource.includes('tradingview')
             ? 'TradingView'
             : 'Market Feed';
         if (q?.marketTime) {
@@ -2796,9 +2826,9 @@ function renderExpandedDrawerRowHtml(row: HoldingValuation, animateDrawer = true
           graham.reason === 'ok' && graham.eps !== null && Number.isFinite(graham.eps)
             ? stkFormatMoney(graham.eps, currency, 2)
             : d?.epsTTM !== null && d?.epsTTM !== undefined
-              ? stkFormatMoney(d.epsTTM, d.financialCurrency || currency, 2)
+              ? stkFormatMoney(d.epsTTM, currency, 2)
               : q?.epsTTM !== null && q?.epsTTM !== undefined
-                ? stkFormatMoney(q.epsTTM, q.financialCurrency || currency, 2)
+                ? stkFormatMoney(q.epsTTM, currency, 2)
                 : '—'
         } / ${(d?.pegRatio ?? q?.pegRatio) !== null && (d?.pegRatio ?? q?.pegRatio) !== undefined ? (d?.pegRatio ?? q?.pegRatio)!.toFixed(2) : '—'}</span>
       </div>
@@ -2965,7 +2995,7 @@ async function toggleExpandSymbol(symbol: string): Promise<void> {
 
   stkState.expandedSymbol = sym;
   stkState.expandedSeries = null;
-  stkState.expandedDetail = null;
+  stkState.expandedDetail = getFreshDetailsMap().get(sym) ?? null;
   stkState.expandedError = null;
   stkState.expandedLoadingChart = true;
   stkState.expandedLoadingDetail = true;
@@ -2989,7 +3019,7 @@ async function loadExpandedChart(symbol: string, range: ChartRange, skipInitialR
     const holding = stkState.holdings.find((h) => h.symbol.toUpperCase() === symbol.toUpperCase());
     const quoteFresh = quote !== undefined && Math.max(0, Date.now() - quote.fetchedAt) < 24 * 60 * 60_000;
     const freshPrevClose = quoteFresh && quote.previousClose && quote.previousClose > 0 ? quote.previousClose : null;
-    const scaleRefPrice = freshPrevClose ?? quote?.price ?? holding?.manualPrice ?? null;
+    const scaleRefPrice = freshPrevClose ?? quote?.price ?? holding?.manualPrice ?? holding?.avgCost ?? null;
     const series = await fetchStockChart(symbol, range, undefined, freshPrevClose, scaleRefPrice);
     if (reqId !== stkChartReqSeq || stkState.expandedSymbol !== symbol || stkState.expandedRange !== range) return;
     stkState.expandedSeries = series;
@@ -3199,7 +3229,7 @@ async function selectStockForComposer(
       name: existing?.name || cat?.name || sym,
       sector: existing?.sector || cat?.sector || 'Other',
       industry: existing?.industry || cat?.industry || 'General',
-      country: existing?.country || cat?.country || (isTsx ? 'CA' : 'US'),
+      country: existing?.country || cat?.country || inferCountryFromSymbol(sym),
       exchange: existing?.exchange || cat?.exchange || (isTsx ? 'TSX' : undefined),
       currency: existing?.currency || cat?.currency || inferCurrency(sym),
       isSp500: Boolean(cat?.isSp500),
@@ -3443,11 +3473,13 @@ export function validateComposerCostInput(
   if (composerMode === 'subtract' || trimmed === '') {
     return { ok: true, avgCost: null, clearAvgCost: false };
   }
-  // Strip currency prefixes/suffixes, spaces, and commas before validating strict positive decimal syntax
-  const stripped = trimmed
-    .replace(/^(?:USD|CAD|GBP|EUR|AUD|NZD|CHF|HKD|JPY|INR|MXN|CNY|ZAR|ILS|NOK|SEK|DKK|PLN|KRW|BRL|TWD|SGD)\s+/i, '')
-    .replace(/\s+(?:USD|CAD|GBP|EUR|AUD|NZD|CHF|HKD|JPY|INR|MXN|CNY|ZAR|ILS|NOK|SEK|DKK|PLN|KRW|BRL|TWD|SGD)$/i, '')
-    .replace(/^(?:CA\$|US\$|A\$|NZ\$|HK\$|S\$|R\$|NT\$|MX\$|C\$|kr\.?|zł|CHF|Rs\.?|R|\$|£|€|¥|₹|₩|₪)/i, '')
+  // Normalize unambiguous European decimal commas and strip currency prefixes/suffixes, spaces, and commas
+  const normalized = normalizeStkDecimalComma(trimmed);
+  const stripped = normalized
+    .replace(STK_ISO_CURRENCY_CODE_RE, '')
+    .trim()
+    .replace(/^(?:CA\$|US\$|A\$|NZ\$|HK\$|S\$|R\$|NT\$|MX\$|C\$|kr\.?|zł|Rs\.?|R|\$|£|€|¥|₹|₩|₪)\s*/i, '')
+    .replace(/\s*(?:CA\$|US\$|A\$|NZ\$|HK\$|S\$|R\$|NT\$|MX\$|C\$|kr\.?|zł|Rs\.?|\$|£|€|¥|₹|₩|₪)$/i, '')
     .replace(/[\s,]/g, '')
     .replace(/%$/, '');
   if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(stripped)) {
@@ -3550,6 +3582,13 @@ function renderComposerPreview(): void {
     country: sel.country,
     exchange: sel.exchange
   });
+
+  if (simulated.action === 'noop') {
+    preview.hidden = true;
+    submitBtn.disabled = true;
+    submitBtn.textContent = `Enter a valid ticker symbol (${sel.symbol})`;
+    return;
+  }
 
   const nextHolding = simulated.holdings.find((h) => h.symbol === sel.symbol);
   const resultingShares = nextHolding?.shares ?? 0;
@@ -4081,7 +4120,15 @@ function stkBindEvents(): void {
     saveUiPrefs();
     setGrahamYieldOpen(false);
     renderAll();
-    stkShowToast(`Reset AAA bond yield (Y) to live ${stkState.liveAaaYield.toFixed(2)}%.`);
+    const srcLabel =
+      stkState.liveAaaYieldSource === 'fred-daaa'
+        ? 'live FRED'
+        : stkState.liveAaaYieldSource === 'tv-us20y-spread'
+          ? 'estimated (20Y+65bp)'
+          : stkState.liveAaaYieldSource === 'cached'
+            ? 'cached'
+            : 'fallback benchmark';
+    stkShowToast(`Reset AAA bond yield (Y) to ${srcLabel} ${stkState.liveAaaYield.toFixed(2)}%.`);
   });
 
   mobileSortWrap.addEventListener('focusout', (e) => {

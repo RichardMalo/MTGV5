@@ -41,7 +41,8 @@ import {
   formatSignedPercent,
   formatWithCurrencyCode,
   isSubUnitCurrency,
-  majorCurrencyCode
+  majorCurrencyCode,
+  subUnitDivisor
 } from './format.js';
 
 export const STK_HOLDINGS_STORAGE_KEY = 'truestock:holdings:v2';
@@ -206,7 +207,48 @@ export function inferCurrency(symbol: string, explicit?: string): string {
   if (sym.endsWith('.SA')) return 'BRL';
   if (sym.endsWith('.JO')) return 'ZAR';
   if (sym.endsWith('.TA')) return 'ILS';
+  if (sym.endsWith('.KW')) return 'KWD';
+  if (sym.endsWith('.SR')) return 'SAR';
+  if (sym.endsWith('.JK')) return 'IDR';
   return 'USD';
+}
+
+export function inferCountryFromSymbol(symbol: string): string {
+  const sym = symbol.trim().toUpperCase();
+  const cat = STK_CATALOG_BY_SYMBOL.get(sym);
+  if (cat?.country) return cat.country;
+  if (/\.(TO|V|NE|CN)$/.test(sym)) return 'CA';
+  if (sym.endsWith('.L')) return 'GB';
+  if (sym.endsWith('.AX')) return 'AU';
+  if (sym.endsWith('.NZ')) return 'NZ';
+  if (sym.endsWith('.DE')) return 'DE';
+  if (sym.endsWith('.PA')) return 'FR';
+  if (sym.endsWith('.AS')) return 'NL';
+  if (sym.endsWith('.SW')) return 'CH';
+  if (sym.endsWith('.T')) return 'JP';
+  if (sym.endsWith('.HK')) return 'HK';
+  if (sym.endsWith('.CO')) return 'DK';
+  if (sym.endsWith('.ST')) return 'SE';
+  if (sym.endsWith('.OL')) return 'NO';
+  if (sym.endsWith('.MI')) return 'IT';
+  if (sym.endsWith('.MC')) return 'ES';
+  if (sym.endsWith('.NS') || sym.endsWith('.BO')) return 'IN';
+  if (sym.endsWith('.TW') || sym.endsWith('.TWO')) return 'TW';
+  if (sym.endsWith('.KS') || sym.endsWith('.KQ')) return 'KR';
+  if (sym.endsWith('.SI')) return 'SG';
+  if (sym.endsWith('.SA')) return 'BR';
+  if (sym.endsWith('.JO')) return 'ZA';
+  if (sym.endsWith('.TA')) return 'IL';
+  if (sym.endsWith('.SS') || sym.endsWith('.SZ')) return 'CN';
+  if (sym.endsWith('.MX')) return 'MX';
+  if (sym.endsWith('.WA')) return 'PL';
+  if (sym.endsWith('.BR')) return 'BE';
+  if (sym.endsWith('.HE')) return 'FI';
+  if (sym.endsWith('.VI')) return 'AT';
+  if (sym.endsWith('.KW')) return 'KW';
+  if (sym.endsWith('.SR')) return 'SA';
+  if (sym.endsWith('.JK')) return 'ID';
+  return 'US';
 }
 
 export function getFxMultiplier(
@@ -216,9 +258,8 @@ export function getFxMultiplier(
   liveFxToUsd?: Readonly<Record<string, number>>
 ): number {
   const rawFrom = (fromCurrency || 'USD').trim();
-  const isSubUnit = isSubUnitCurrency(rawFrom);
   const from = majorCurrencyCode(rawFrom);
-  const scale = isSubUnit ? 0.01 : 1;
+  const scale = 1 / subUnitDivisor(rawFrom);
   const to = toCurrency.toUpperCase();
   const safeRate = Number.isFinite(usdToCadRate) && usdToCadRate > 0.5 ? usdToCadRate : 1.4;
 
@@ -896,7 +937,7 @@ export function createSamplePortfolio(): PortfolioHolding[] {
       avgCost,
       sector,
       industry: cat?.industry ?? 'General',
-      country: cat?.country ?? 'US',
+      country: cat?.country ?? inferCountryFromSymbol(symbol),
       exchange: cat?.exchange,
       manualPrice: fallbackPrice,
       addedAt: now - (seeds.length - i) * 1000,
@@ -1182,7 +1223,7 @@ function decodeHoldingsCompact(encoded: string): PortfolioHolding[] {
           : null,
       sector,
       industry: cat?.industry ?? 'General',
-      country: cat?.country ?? 'US',
+      country: cat?.country ?? inferCountryFromSymbol(symbol),
       exchange: cat?.exchange,
       addedAt: now,
       updatedAt: now

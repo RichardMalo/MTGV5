@@ -634,4 +634,64 @@ describe('Canadian Marginal Tax Engine (2026 & 2027 Accuracy Verification)', () 
       ).toBeLessThan(0.001);
     }
   });
+
+  it('rounds .XX5% rates half-away-from-zero, scopes stale includeOhp, formats sub-$1 surtax headroom, and discloses 2027 RRSP cap deltas', () => {
+    // 1. IEEE-754 half-away-from-zero fixes QC top rate (53.31%) & default ON $75k Cap Gains (14.83%) across UI, notes & CSV
+    const qcTop = analyzeTax({ province: 'QC', year: 2026, income: 500_000 });
+    expect(taxFormatPercent(qcTop.selected.marginal.ordinary)).toBe('53.31%');
+    expect(qcTop.notes.find((n) => n.text.includes('top combined marginal bracket'))?.text).toContain('53.31%');
+    expect(taxBuildComparisonCsv(qcTop)).toContain('53.31%');
+
+    const on75 = analyzeTax({ province: 'ON', year: 2026, income: 75_000 });
+    expect(taxFormatPercent(on75.selected.marginal.capitalGains)).toBe('14.83%');
+    expect(taxBuildComparisonCsv(on75)).toContain(',14.83%,');
+
+    // Additional .XX5% brackets: BC $116k Cap Gains (16.40%), NS $40k Cap Gains (14.48%), PE $40k Cap Gains (13.74%)
+    expect(taxFormatPercent(calculateProvinceTax('BC', 2026, 116_000).marginal.capitalGains)).toBe('16.40%');
+    expect(taxFormatPercent(calculateProvinceTax('NS', 2026, 40_000).marginal.capitalGains)).toBe('14.48%');
+    expect(taxFormatPercent(calculateProvinceTax('PE', 2026, 40_000).marginal.capitalGains)).toBe('13.74%');
+
+    // 2. Stale includeOhp is cleared by taxSanitizeInputs when province !== 'ON'
+    expect(taxSanitizeInputs({ province: 'AB', includeOhp: true }).includeOhp).toBe(false);
+    expect(taxSanitizeInputs({ province: 'ON', includeOhp: true }).includeOhp).toBe(true);
+
+    // 3. Fractional Ontario surtax headroom (<$1) displays cents instead of "$0 remaining before $94,901"
+    const onSurtaxEdge = analyzeTax({ province: 'ON', year: 2026, income: 94_901 });
+    const headroomNote = onSurtaxEdge.notes.find((n) => n.text.includes('Next bracket headroom'))!;
+    expect(headroomNote.text).toContain('$0.37 remaining before $94,901.37');
+    expect(headroomNote.text).not.toContain('$0 remaining');
+
+    // 4. Top-bracket RRSP note with $999 remaining does not claim "Your next $1,000 RRSP deduction"
+    const rrsp999Left = analyzeTax({ province: 'ON', year: 2026, income: 300_000, rrspContribution: 32_811 });
+    const rrspTopNote = rrsp999Left.notes.find((n) => n.text.includes('top combined marginal bracket'))!;
+    expect(rrspTopNote.text).toContain('Your remaining $999');
+    expect(rrspTopNote.text).not.toContain('next $1,000');
+
+    // 5. 2027 vs 2026 note with maxed 2027 RRSP ($35,390) explicitly discloses the $1,580 higher 2027 cap
+    const yr2027MaxRrsp = analyzeTax({ province: 'ON', year: 2027, income: 250_000, rrspContribution: 35_390 });
+    const yrCmpNote = yr2027MaxRrsp.notes.find((n) => n.text.includes('Comparing tax years'))!;
+    expect(yrCmpNote.text).toContain('higher 2027 RRSP annual limit');
+    expect(yrCmpNote.text).toContain('$35,390');
+    expect(yrCmpNote.text).toContain('$33,810');
+
+    // 6. Compact money with 2-decimal precision separates $1M–$9.99M Province Rank labels cleanly
+    expect(taxFormatCompactMoney(1_148_000, 2)).toBe('$1.15M');
+    expect(taxFormatCompactMoney(1_100_000, 2)).toBe('$1.10M');
+    expect(taxFormatCompactMoney(1_089_000, 2)).toBe('$1.09M');
+
+    // 7. Analytical ordinary marginal rate matches $0.01 finite difference across all 13 provinces × 2 years
+    for (const year of [2026, 2027] as const) {
+      for (const code of TAX_PROVINCE_ORDER) {
+        for (const inc of [45_000, 95_000, 195_000, 320_000]) {
+          const baseRes = calculateProvinceTax(code, year, inc);
+          const plusRes = calculateProvinceTax(code, year, inc + 0.01);
+          const fd = (plusRes.totalTax - baseRes.totalTax) / 0.01;
+          expect(
+            Math.abs(baseRes.marginal.ordinary - fd),
+            `${code} ${year} @ $${inc} analytical vs finite diff`
+          ).toBeLessThan(0.0005);
+        }
+      }
+    }
+  });
 });

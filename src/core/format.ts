@@ -476,7 +476,10 @@ export const mtgBuildExecutiveSummary = (
     const parts: string[] = [];
     if (a.interestSaved >= 1) parts.push(`${money(a.interestSaved)} interest saved`);
     if (a.monthsSaved > 0) parts.push(`${mtgFormatDuration(a.monthsSaved)} sooner`);
-    const earStr = inp.annualRate > 0 ? ` · ${a.effectiveAnnualRate.toFixed(2)}% guaranteed tax-free return` : '';
+    const earStr =
+      a.effectiveAnnualRate > 0 && a.plan.totalInterest >= 1
+        ? ` · ${a.effectiveAnnualRate.toFixed(2)}% guaranteed tax-free return`
+        : '';
     lines.push(`Prepayment Impact: ${parts.join(', ')}${earStr}`);
   }
 
@@ -533,7 +536,7 @@ export const mtgBuildExecutiveSummary = (
     const moDiff = Math.round(curMonths - pinMonths);
     const cmp: string[] = [];
     if (sameCurrency) {
-      if (Math.abs(pmtDiff) >= 1) cmp.push(mtgFormatSignedMoney(pmtDiff, c, false, '/mo'));
+      if (Math.abs(pmtDiff) >= 0.5) cmp.push(mtgFormatSignedMoney(pmtDiff, c, false, '/mo'));
       if (Math.abs(intDiff) >= 1) cmp.push(`${mtgFormatSignedMoney(intDiff, c, false)} interest`);
     } else {
       cmp.push(`different currency (${MTG_REGIONS[pinned.inputs.country].currency} vs ${MTG_REGIONS[c].currency})`);

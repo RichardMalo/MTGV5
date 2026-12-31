@@ -438,4 +438,29 @@ test.describe('TrueWealth Atelier E2E Smoke Suite', () => {
       expect(Math.abs(wltMobBtns[sel]!.height - mtgMobBtns[sel]!.height), `mobile ${sel} height`).toBeLessThanOrEqual(1);
     }
   });
+
+  test('Verifies stepped contribution badge, accurate active age-step count, European decimal input, and skip-link visibility', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto('/wealth/?age=35&to=65&contrib=0&ageSteps=25:500,30:1000,40:1500,64.5:2500');
+
+    // Year-1 active contribution reflects the Age-30 milestone ($1,000/mo -> $12k/yr · stepped), NOT "No recurring deposits"
+    await expect(page.locator('#contrib-equiv-badge')).not.toContainText('No recurring deposits');
+    await expect(page.locator('#contrib-equiv-badge')).toContainText('$12k/yr');
+    await expect(page.locator('#contrib-equiv-badge')).toContainText('stepped');
+
+    // Active age steps count excludes superseded Age 25 & unreached Age 64.5 -> exactly "2 active steps" (30 & 40)
+    await expect(page.locator('#age-step-summary')).toContainText('2 active steps');
+
+    // European decimal-comma currency input parses cleanly into starting sum
+    await page.fill('#in-starting-sum', '1.250,50 €');
+    await page.locator('#in-starting-sum').blur();
+    await expect(page.locator('#in-starting-sum')).toHaveValue('1,250.5');
+
+    // Skip link becomes visible on focus
+    await page.locator('.skip-link').focus();
+    const skipBox = (await page.locator('.skip-link').boundingBox())!;
+    expect(skipBox.y).toBeGreaterThanOrEqual(0);
+  });
 });

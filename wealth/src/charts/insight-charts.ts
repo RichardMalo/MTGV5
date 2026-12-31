@@ -16,7 +16,8 @@ import {
   wlthFormatMoney,
   formatMultiplier,
   formatSignedCompactMoney,
-  wlthFormatSignedMoney
+  wlthFormatSignedMoney,
+  formatYearsShort
 } from '../core/format.js';
 import {
   ContributionSweep,
@@ -282,7 +283,8 @@ export const wlthWaitingChart: WlthInsightChart = {
         ? ` (age ${Math.round(a.inputs.startAge)} → ${Math.round(pMid.startAge)})`
         : '';
     const activeRate = real ? a.plan.realEffectiveAnnualReturn : a.plan.effectiveAnnualReturn;
-    if (activeRate < -0.05) {
+    const nominalRate = a.plan.effectiveAnnualReturn;
+    if (nominalRate < -0.05) {
       if (lostMid >= 1) {
         return `At ${wlthBold(`${activeRate.toFixed(1)}%/yr`)} net ${
           real ? 'real ' : ''
@@ -293,6 +295,16 @@ export const wlthWaitingChart: WlthInsightChart = {
       return `At ${wlthBold(`${activeRate.toFixed(1)}%/yr`)} net ${
         real ? 'real ' : ''
       }return, starting earlier exposes deposits to negative returns longer — delaying does not forfeit compounding gains under these assumptions.`;
+    }
+    if (real && activeRate < -0.05) {
+      if (lostMid >= 1) {
+        return `At ${wlthBold(`${activeRate.toFixed(1)}%/yr`)} real return (inflation exceeds ${wlthBold(
+          `${nominalRate.toFixed(1)}%`
+        )} nominal growth), waiting ${wlthBold(`${pMid.delayYears} years`)}${ageHint} still leaves you ${wlthBold(
+          fmtM(a, lostMid)
+        )} behind in today's dollars because invested capital still outpaces uninvested cash.`;
+      }
+      return `At ${wlthBold(`${activeRate.toFixed(1)}%/yr`)} real return, inflation outpaces nominal growth — real purchasing power declines over time, though nominal returns still cushion erosion vs. cash.`;
     }
     if (lostMid < 1) {
       if (Math.abs(activeRate) <= 0.05) {
@@ -680,7 +692,7 @@ export const wlthTippingChart: WlthInsightChart = {
     const ratio = cVal > 0 ? gVal / cVal : 0;
     return `
       <div class="tip-header">${header}</div>
-      <div class="tip-row ${gVal >= 0 ? 'good' : 'interest'}"><span>Market ${gVal < 0 ? 'loss' : 'growth'} ${periodNoun}${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatSignedMoney(gVal, a.inputs.currency)}</strong></div>
+      <div class="tip-row ${gVal <= -0.5 ? 'interest' : 'good'}"><span>Market ${gVal <= -0.5 ? 'loss' : 'growth'} ${periodNoun}${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatSignedMoney(gVal, a.inputs.currency)}</strong></div>
       <div class="tip-row plan"><span>Your deposits ${periodNoun}:</span> <strong>${fmtM(a, cVal)}</strong></div>
       ${
         cVal > 0
@@ -720,12 +732,27 @@ export const wlthTippingChart: WlthInsightChart = {
         a.inputs.mode === 'age'
           ? `${formatAge(cross.age)} (${cross.calendarYear})`
           : `${cross.calendarYear} (Year ${cross.year})`;
-      const finalLabel = isPartialFinal ? `Year ${lastYr.year}` : 'the final year';
+      const quoteYr = lastYr.year >= cross.year ? lastYr : rawLast;
+      const quoteDur = quoteYr === rawLast ? rawLastDur : 1;
+      const quoteSpanSuffix =
+        quoteDur < 0.05
+          ? ` over ${Math.max(1, Math.round(quoteDur * 365.25))} days`
+          : quoteDur < 0.96
+            ? ` over ${Math.max(1, Math.round(quoteDur * 12))} mos`
+            : '/yr';
+      const quoteG = real ? quoteYr.realGrowth : quoteYr.growth;
+      const quoteC = real ? quoteYr.realContributed : quoteYr.contributed;
+      const finalLabel =
+        quoteYr === rawLast && isPartialFinal
+          ? `the final ${Math.max(1, Math.round(rawLastDur * 12))} mos`
+          : isPartialFinal
+            ? `Year ${quoteYr.year}`
+            : 'the final year';
       const finalRatio =
-        lastC > 0
-          ? ` By ${finalLabel}, your money generates ${wlthBold(`${(lastG / lastC).toFixed(1)}×`)} your yearly deposits (${wlthBold(
-              `${wlthFormatSignedMoney(lastG, cur)}${lastSpanSuffix}`
-            )}).`
+        quoteC > 0 && quoteYr.year >= cross.year
+          ? ` By ${finalLabel}, your money generates ${wlthBold(`${(quoteG / quoteC).toFixed(1)}×`)} your ${
+              quoteDur < 0.96 ? 'period' : 'yearly'
+            } deposits (${wlthBold(`${wlthFormatSignedMoney(quoteG, cur)}${quoteSpanSuffix}`)}).`
           : '';
       return `At ${wlthBold(when)}, your portfolio's annual investment gains overtake your annual contributions.${finalRatio}`;
     }
@@ -959,9 +986,7 @@ export const wlthContributionChart: WlthInsightChart = {
       : '';
     return `Every extra ${wlthBold(`${fmtM(a, stepAmt)}${freq.shortLabel}`)} adds ${wlthBold(
       fmtM(a, extraWealth)
-    )}${lensSuffix} to your ending fortune over ${a.plan.horizonYears.toFixed(
-      a.plan.horizonYears % 1 === 0 ? 0 : 1
-    )} years${flatNote}. Click any point on the curve to apply it.`;
+    )}${lensSuffix} to your ending fortune over ${formatYearsShort(a.plan.horizonYears)}${flatNote}. Click any point on the curve to apply it.`;
   },
 
   isClickable: (_a, d) => d.sweep !== null && d.sweep.points.length > 0,
@@ -988,15 +1013,26 @@ export const wlthComputeSignedAxisScale = (
   const safePos = Math.max(0, rawPos);
   const safeNeg = Math.min(0, minNeg);
   const hasNeg = safeNeg < -0.5;
-  const posTicks = safePos > 0.5 ? wlthGetNiceTicks(safePos, hasNeg ? 4 : 5) : hasNeg ? [0] : wlthGetNiceTicks(1, 5);
-  const maxY = posTicks[posTicks.length - 1]!;
-  const negScaleTicks = hasNeg ? wlthGetNiceTicks(Math.abs(safeNeg), safePos > 0.5 ? 2 : 4) : [0];
-  const minY = hasNeg ? -negScaleTicks[negScaleTicks.length - 1]! : 0;
-  const ticks = hasNeg
-    ? [...negScaleTicks.filter((t) => t > 0).reverse().map((t) => -t), ...posTicks]
-    : posTicks;
+  if (!hasNeg) {
+    const posTicks = wlthGetNiceTicks(Math.max(1, safePos), 5);
+    const maxY = posTicks[posTicks.length - 1]!;
+    return { hasNeg: false, ticks: posTicks, maxY, minY: 0, totalSpan: Math.max(1, maxY) };
+  }
+  const absNeg = Math.abs(safeNeg);
+  const combined = Math.max(1, safePos + absNeg);
+  // Single unified nice step anchored at 0 prevents positive & negative tick labels from colliding
+  const probe = wlthGetNiceTicks(combined, 5);
+  const step = probe.length >= 2 ? probe[1]! - probe[0]! : Math.max(1, combined / 4);
+  const posCount = safePos > 0.5 ? Math.ceil(safePos / step) : 0;
+  const negCount = Math.max(1, Math.ceil(absNeg / step));
+  const maxY = posCount * step;
+  const minY = -negCount * step;
+  const ticks: number[] = [];
+  for (let k = -negCount; k <= posCount; k++) {
+    ticks.push(Math.round(k * step * 1e6) / 1e6);
+  }
   const totalSpan = Math.max(1, maxY - minY);
-  return { hasNeg, ticks, maxY, minY, totalSpan };
+  return { hasNeg: true, ticks, maxY, minY, totalSpan };
 };
 
 // ---------------------------------------------------------------------------

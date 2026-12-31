@@ -193,4 +193,67 @@ describe('TrueWealth Chart Utilities & Insight Definitions', () => {
     expect(WLTH_INSIGHT_CHARTS.waiting.caption(bear, bearInsights)).toContain('negative returns');
     expect(WLTH_INSIGHT_CHARTS.tipping.caption(bear, bearInsights)).toContain('requires a positive');
   });
+
+  it('uses unified step on signed Y-axis, fixes real-negative Cost of Waiting & partial-final-year Tipping captions, and formats sub-month sweep horizons', () => {
+    // 1. P1-4: Unified nice step anchored at 0 keeps all positive and negative ticks evenly spaced (zero collisions)
+    const mixedScale = wlthComputeSignedAxisScale(10_000, -500);
+    expect(mixedScale.hasNeg).toBe(true);
+    expect(mixedScale.ticks).toContain(0);
+    const step = mixedScale.ticks[1]! - mixedScale.ticks[0]!;
+    expect(step).toBeGreaterThan(0);
+    for (let i = 1; i < mixedScale.ticks.length; i++) {
+      expect(mixedScale.ticks[i]! - mixedScale.ticks[i - 1]!).toBeCloseTo(step, 4);
+    }
+
+    // 2. P1-3: Positive nominal (+2%) with higher inflation (3%) & $0 deposits does NOT blame "fewer deposits — negative returns erode"
+    const inflationDrag = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 25,
+      endAge: 55,
+      startingSum: 50_000,
+      contributionAmount: 0,
+      annualReturn: 2,
+      feeRate: 0,
+      inflationRate: 3,
+      showRealDollars: true
+    });
+    const infInsights = wlthComputeInsights(inflationDrag);
+    const waitCap = WLTH_INSIGHT_CHARTS.waiting.caption(inflationDrag, infInsights);
+    expect(waitCap).not.toContain('only because fewer deposits are made');
+    expect(waitCap).not.toContain('negative returns erode');
+
+    // 3. P2-7: Tipping Point crossover in partial final year never travels backwards in time or quotes < 1.0x
+    const partialCross = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2035-09-01', // ~9.67 yrs, crossover occurs in partial Year 10
+      startingSum: 0,
+      contributionAmount: 500,
+      annualReturn: 10,
+      feeRate: 0,
+      inflationRate: 0
+    });
+    const partialCrossInsights = wlthComputeInsights(partialCross);
+    if (partialCrossInsights.tipping.crossoverYear) {
+      const tipCap = WLTH_INSIGHT_CHARTS.tipping.caption(partialCross, partialCrossInsights);
+      const ratioMatch = tipCap.match(/generates <strong>([\d.]+)×<\/strong>/);
+      if (ratioMatch) {
+        expect(Number(ratioMatch[1])).toBeGreaterThanOrEqual(1.0);
+      }
+    }
+
+    // 4. P3-15: Sub-month Contribution Power Curve caption uses formatYearsShort (never "0.0 years")
+    const subMonthSweep = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'date',
+      startDate: '2026-01-01',
+      endDate: '2026-01-16',
+      startingSum: 1_000,
+      contributionAmount: 250
+    });
+    const sweepCap = WLTH_INSIGHT_CHARTS.contribution.caption(subMonthSweep, wlthComputeInsights(subMonthSweep));
+    expect(sweepCap).not.toContain('0.0 years');
+    expect(sweepCap).toContain('days');
+  });
 });

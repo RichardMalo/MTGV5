@@ -89,7 +89,7 @@ export const taxSanitizeInputs = (raw: Partial<TaxInputs> | null | undefined): T
   // calculateProvinceTax() caps the applied deduction at grossIncome during evaluation.
   const maxRrsp = TAX_FEDERAL_CONFIG[year].rrspDollarLimit;
   const rrspContribution = taxClamp(Number(src.rrspContribution ?? 0), 0, maxRrsp);
-  const includeOhp = Boolean(src.includeOhp);
+  const includeOhp = province === 'ON' && Boolean(src.includeOhp);
   const includeEmploymentAmount = Boolean(src.includeEmploymentAmount);
   const payMode: PayDisplayMode =
     typeof src.payMode === 'string' && VALID_PAY_MODES.has(src.payMode)
@@ -736,8 +736,17 @@ const buildTaxNotes = (
   alternateYear: ProvinceTaxResult
 ): TaxNote[] => {
   const notes: TaxNote[] = [];
-  const fmtMoney = (n: number) => `$${Math.round(n).toLocaleString('en-CA')}`;
-  const fmtPct = (r: number) => `${(r * 100).toFixed(2)}%`;
+  const fmtMoney = (n: number, cents = false) =>
+    cents
+      ? `$${n.toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      : `$${Math.round(n).toLocaleString('en-CA')}`;
+  const fmtPct = (r: number) => {
+    const pct = r * 100;
+    const clean = Math.abs(pct) < 0.005 ? 0 : pct;
+    const sign = clean < 0 ? '−' : '';
+    const rounded = Math.round((Math.abs(clean) + 1e-9) * 100) / 100;
+    return `${sign}${rounded.toFixed(2)}%`;
+  };
 
   const fedCfg = TAX_FEDERAL_CONFIG[inputs.year];
   const effectiveOhp = inputs.province === 'ON' && inputs.includeOhp;
@@ -746,9 +755,11 @@ const buildTaxNotes = (
   if (selected.taxableIncome > 0 && selected.nextBracketThreshold !== null && selected.nextBracketRate !== null) {
     const dir = selected.nextBracketRate > selected.marginal.ordinary ? 'steps up' : 'adjusts';
     const thresholdScope = selected.rrspDeduction > 0 ? ' taxable income' : '';
+    const room = selected.roomToNextBracket ?? 0;
+    const showCents = room > 0 && room < 1;
     notes.push({
       tone: 'info',
-      text: `Next bracket headroom: ${fmtMoney(selected.roomToNextBracket ?? 0)} remaining before ${fmtMoney(selected.nextBracketThreshold)}${thresholdScope}, where your combined marginal rate ${dir} from ${fmtPct(selected.marginal.ordinary)} to ${fmtPct(selected.nextBracketRate)}.`
+      text: `Next bracket headroom: ${fmtMoney(room, showCents)} remaining before ${fmtMoney(selected.nextBracketThreshold, showCents)}${thresholdScope}, where your combined marginal rate ${dir} from ${fmtPct(selected.marginal.ordinary)} to ${fmtPct(selected.nextBracketRate)}.`
     });
   } else if (selected.taxableIncome > 0) {
     const remainingRrspCap = Math.max(0, Math.min(selected.grossIncome, fedCfg.rrspDollarLimit) - selected.rrspDeduction);
@@ -761,7 +772,7 @@ const buildTaxNotes = (
       });
       const exactSaving = Math.max(0, selected.totalTax - withExtraRrsp.totalTax);
       const dedPhrase =
-        sampleDed >= 999
+        sampleDed >= 999.5
           ? `Your next $1,000 RRSP deduction saves ${fmtMoney(exactSaving)}`
           : `Your remaining ${fmtMoney(sampleDed)} of ${inputs.year} RRSP room saves ${fmtMoney(exactSaving)}`;
       notes.push({
@@ -794,6 +805,11 @@ const buildTaxNotes = (
   const yearDiff = selected.totalTax - alternateYear.totalTax;
   if (selected.taxableIncome > 0 && Math.abs(yearDiff) >= 10) {
     const altYr = alternateYear.year;
+    const rrspCapDelta = selected.rrspDeduction - alternateYear.rrspDeduction;
+    const rrspCapNote =
+      rrspCapDelta > 0.5
+        ? ` (includes ${fmtMoney(rrspCapDelta)} higher ${selected.year} RRSP annual limit: ${fmtMoney(selected.rrspDeduction)} vs. ${fmtMoney(alternateYear.rrspDeduction)} in ${altYr})`
+        : '';
     if (yearDiff > 0) {
       notes.push({
         tone: 'good',
@@ -807,7 +823,7 @@ const buildTaxNotes = (
     } else {
       notes.push({
         tone: 'info',
-        text: `Comparing tax years: ${selected.year} saves ${fmtMoney(Math.abs(yearDiff))} vs. ${altYr} at this income in ${selected.provinceName}.`,
+        text: `Comparing tax years: ${selected.year} saves ${fmtMoney(Math.abs(yearDiff))} vs. ${altYr} at this income in ${selected.provinceName}${rrspCapNote}.`,
         action: {
           label: `Compare ${altYr}`,
           patch: { year: altYr },

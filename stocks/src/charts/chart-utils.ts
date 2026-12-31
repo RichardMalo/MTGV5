@@ -161,7 +161,10 @@ export function stkGetActiveThemeLevel(): StkThemeLevel {
 }
 
 export function getChartColors(): StkChartThemeColors {
-  if (typeof window !== 'undefined' && Boolean(window.matchMedia?.('print')?.matches)) {
+  if (
+    (typeof document !== 'undefined' && document.documentElement.hasAttribute('data-printing')) ||
+    (typeof window !== 'undefined' && Boolean(window.matchMedia?.('print')?.matches))
+  ) {
     return STK_THEME_PALETTES[1];
   }
   return STK_THEME_PALETTES[stkGetActiveThemeLevel()];

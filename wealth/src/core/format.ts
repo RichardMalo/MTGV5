@@ -146,9 +146,31 @@ export const formatMultiplier = (m: number): string => {
 export const wlthIsoDate = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+/**
+ * Normalizes unambiguous European / French-Canadian decimal-comma currency strings
+ * (e.g. "1.250,50 €", "500 000,50 €", "12,50 €", "500.000,50") to dot decimals without
+ * corrupting live English comma-grouped Backspace edits (e.g. "75,00" stays 7500).
+ */
+const normalizeWlthDecimalComma = (raw: string): string => {
+  if (/\d\.\d{3},\d{1,2}(?:\s*[$£€])?\s*$/.test(raw)) {
+    const lastComma = raw.lastIndexOf(',');
+    return `${raw.slice(0, lastComma).replace(/\./g, '')}.${raw.slice(lastComma + 1)}`;
+  }
+  if (raw.includes('.')) return raw;
+  const hasUnambiguousEuMarker =
+    /\d[\s\u00A0\u202F]\d{3},\d{1,2}(?:\s*[$£€])?\s*$/.test(raw) ||
+    /,\d{1,2}\s*[$£€]\s*$/.test(raw);
+  if (hasUnambiguousEuMarker) {
+    const lastComma = raw.lastIndexOf(',');
+    return `${raw.slice(0, lastComma)}.${raw.slice(lastComma + 1)}`;
+  }
+  return raw;
+};
+
 /** Parses a possibly comma- or currency-formatted numeric string into a finite number (or NaN). */
 export const wlthParseCurrencyInput = (raw: string): number => {
-  const cleaned = raw.replace(/[^0-9.-]/g, '');
+  const normalized = normalizeWlthDecimalComma(raw);
+  const cleaned = normalized.replace(/[^0-9.-]/g, '');
   if (!cleaned || cleaned === '-' || cleaned === '.' || cleaned === '-.') return NaN;
   const n = parseFloat(cleaned);
   return Number.isFinite(n) ? n : NaN;
@@ -174,12 +196,13 @@ export const wlthFormatLiveCurrencyInput = (
   caretPos: number,
   maxDecimals = 2
 ): { value: string; caret: number } => {
-  const clampedCaret = Math.max(0, Math.min(raw.length, caretPos));
+  const source = normalizeWlthDecimalComma(raw);
+  const clampedCaret = Math.max(0, Math.min(source.length, caretPos));
   let sigBeforeCaret = 0;
   let seenDotBefore = false;
   let decBeforeCaret = 0;
   for (let i = 0; i < clampedCaret; i++) {
-    const ch = raw[i]!;
+    const ch = source[i]!;
     if (ch >= '0' && ch <= '9') {
       if (!seenDotBefore) {
         sigBeforeCaret++;
@@ -196,8 +219,8 @@ export const wlthFormatLiveCurrencyInput = (
   let intDigits = '';
   let decDigits = '';
   let hasDot = false;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i]!;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]!;
     if (ch >= '0' && ch <= '9') {
       if (hasDot) {
         if (decDigits.length < maxDecimals) decDigits += ch;

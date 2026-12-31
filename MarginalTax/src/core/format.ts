@@ -34,14 +34,17 @@ export const taxFormatSignedMoney = (delta: number, cents = false, suffix = ''):
   return `${sign}${taxFormatMoney(Math.abs(delta), cents)}${suffix}`;
 };
 
-export const taxFormatCompactMoney = (val: number): string => {
+export const taxFormatCompactMoney = (val: number, millionDecimals = 1): string => {
   if (!Number.isFinite(val)) return '$0';
   const abs = Math.abs(val);
   if (abs < 0.5) return '$0';
   const sign = val < 0 ? '−' : '';
   if (abs >= 999_950) {
-    const m = Math.round((abs / 1_000_000) * 10) / 10;
-    return `${sign}$${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}M`;
+    const scale = Math.pow(10, millionDecimals);
+    const m = Math.round((abs / 1_000_000 + 1e-12) * scale) / scale;
+    const formatted =
+      millionDecimals > 1 ? m.toFixed(millionDecimals) : m % 1 === 0 ? m.toFixed(0) : m.toFixed(1);
+    return `${sign}$${formatted}M`;
   }
   if (abs >= 999.5) {
     const k = Math.round((abs / 1_000) * 10) / 10;
@@ -56,7 +59,9 @@ export const taxFormatPercent = (rate: number, decimals = 2): string => {
   const threshold = 0.5 * Math.pow(10, -decimals);
   const clean = Math.abs(pct) < threshold ? 0 : pct;
   const sign = clean < 0 ? '−' : '';
-  return `${sign}${Math.abs(clean).toFixed(decimals)}%`;
+  const factor = Math.pow(10, decimals);
+  const rounded = Math.round((Math.abs(clean) + 1e-9) * factor) / factor;
+  return `${sign}${rounded.toFixed(decimals)}%`;
 };
 
 export const taxFormatSignedPercent = (deltaRate: number, decimals = 2): string => {
@@ -65,7 +70,9 @@ export const taxFormatSignedPercent = (deltaRate: number, decimals = 2): string 
     return `+${(0).toFixed(decimals)}%`;
   }
   const sign = deltaRate < 0 ? '−' : '+';
-  return `${sign}${Math.abs(deltaRate * 100).toFixed(decimals)}%`;
+  const factor = Math.pow(10, decimals);
+  const rounded = Math.round((Math.abs(deltaRate * 100) + 1e-9) * factor) / factor;
+  return `${sign}${rounded.toFixed(decimals)}%`;
 };
 
 export const taxFormatPayAmount = (annualAmount: number, payMode: PayDisplayMode): { amount: number; unit: string } => {
@@ -230,6 +237,14 @@ export const taxBuildComparisonCsv = (a: TaxAnalysis): string => {
     'Province,Code,Gross Income,RRSP Deduction,Taxable Income,Federal Tax,Provincial/Territorial Tax,Total Tax Payable,After-Tax Income,Average Tax Rate,Marginal Tax Rate,Marginal Capital Gains,Marginal Eligible Dividends,Marginal Ineligible Dividends'
   ];
 
+  const fmtCsvPct = (rate: number): string => {
+    const pct = rate * 100;
+    const clean = Math.abs(pct) < 0.005 ? 0 : pct;
+    const sign = clean < 0 ? '-' : '';
+    const rounded = Math.round((Math.abs(clean) + 1e-9) * 100) / 100;
+    return `${sign}${rounded.toFixed(2)}%`;
+  };
+
   for (const r of a.allProvinces) {
     lines.push(
       [
@@ -242,11 +257,11 @@ export const taxBuildComparisonCsv = (a: TaxAnalysis): string => {
         r.provincialTax.toFixed(2),
         r.totalTax.toFixed(2),
         r.afterTaxIncome.toFixed(2),
-        (r.averageRate * 100).toFixed(2) + '%',
-        (r.marginal.ordinary * 100).toFixed(2) + '%',
-        (r.marginal.capitalGains * 100).toFixed(2) + '%',
-        (r.marginal.eligibleDividends * 100).toFixed(2) + '%',
-        (r.marginal.nonEligibleDividends * 100).toFixed(2) + '%'
+        fmtCsvPct(r.averageRate),
+        fmtCsvPct(r.marginal.ordinary),
+        fmtCsvPct(r.marginal.capitalGains),
+        fmtCsvPct(r.marginal.eligibleDividends),
+        fmtCsvPct(r.marginal.nonEligibleDividends)
       ].join(',')
     );
   }

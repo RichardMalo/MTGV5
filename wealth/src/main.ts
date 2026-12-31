@@ -21,6 +21,7 @@ import {
   analyzeWealth,
   wlthClamp,
   diffYearsExact,
+  getEffectiveAgeMilestones,
   wlthParseDate,
   wlthParseUrlInputs,
   recurringContributionAt,
@@ -761,13 +762,22 @@ const syncFormControls = (a: WealthAnalysis, forceInputs = false) => {
         ? formatYearsShort(a.plan.horizonYears)
         : 'End must follow start';
 
-  // Contribution annualized equivalent badge
-  if (inp.contributionAmount > 0) {
-    wlthEl('contrib-equiv-badge').textContent = `${wlthFormatCompactMoney(a.annualContribution, cur)}/yr · ${wlthFormatMoney(
-      a.dailyEquivalent,
+  // Contribution annualized equivalent badge (reflects Year-1 age step & active step-ups)
+  const yr1ContribAmt = recurringContributionAt(inp, 1, inp.startAge);
+  const yr1Annual = yr1ContribAmt * freq.perYear;
+  const yr1Daily = yr1Annual / 365.25;
+  if (yr1ContribAmt > 0) {
+    const steppedSuffix = a.finalRecurringAmount > yr1ContribAmt + 0.5 ? ' · stepped' : '';
+    wlthEl('contrib-equiv-badge').textContent = `${wlthFormatCompactMoney(yr1Annual, cur)}/yr · ${wlthFormatMoney(
+      yr1Daily,
       cur,
-      a.dailyEquivalent < 10
-    )}/day`;
+      yr1Daily < 10
+    )}/day${steppedSuffix}`;
+  } else if (a.hasStepUps && a.finalRecurringAmount > 0) {
+    wlthEl('contrib-equiv-badge').textContent = `Starts ${wlthFormatCompactMoney(0, cur)} · stepped to ${wlthFormatCompactMoney(
+      a.finalRecurringAmount,
+      cur
+    )}${freq.shortLabel}`;
   } else {
     wlthEl('contrib-equiv-badge').textContent = 'No recurring deposits';
   }
@@ -894,18 +904,18 @@ const syncStepUpControls = (a: WealthAnalysis, forceInputs = false) => {
   if (inp.ageStepEnabled && inp.ageStepMilestones.length > 0) {
     const sorted = inp.ageStepMilestones.slice().sort((x, y) => x.age - y.age);
     const effectiveEndAge = inp.startAge + a.plan.horizonYears;
-    const activeSteps = sorted.filter((m) => m.age < effectiveEndAge - 1e-6);
-    const skippedCount = sorted.length - activeSteps.length;
+    const activeSteps = getEffectiveAgeMilestones(inp, a.plan.horizonYears, inp.startAge);
+    const pastTargetCount = sorted.filter((m) => m.age > effectiveEndAge - 1e-6 || !activeSteps.includes(m) && m.age > inp.startAge + 1e-6).length;
     const dateAgeRef = inp.mode === 'date' ? ` · from age ${inp.startAge}` : '';
     if (activeSteps.length > 0) {
       const firstAge = activeSteps[0]!.age;
       const lastStep = activeSteps[activeSteps.length - 1]!;
-      const skippedNote = skippedCount > 0 ? ` · ${skippedCount} past target` : '';
+      const skippedNote = pastTargetCount > 0 ? ` · ${pastTargetCount} past target` : '';
       wlthEl('age-step-summary').textContent = `${activeSteps.length} active step${activeSteps.length === 1 ? '' : 's'} · Age ${firstAge}→${
         lastStep.age
       } (${wlthFormatCompactMoney(year1Start, cur)} → ${wlthFormatCompactMoney(lastStep.amount, cur)}${freq.shortLabel})${skippedNote}${dateAgeRef}`;
     } else {
-      wlthEl('age-step-summary').textContent = `0 active steps (${skippedCount} past target age ${Math.round(effectiveEndAge * 10) / 10})${dateAgeRef}`;
+      wlthEl('age-step-summary').textContent = `0 active steps (${sorted.length} past target age ${Math.round(effectiveEndAge * 10) / 10})${dateAgeRef}`;
     }
     wlthEl('age-step-trail').textContent = `${wlthFormatCompactMoney(year1Start, cur)} → ${wlthFormatCompactMoney(
       a.finalRecurringAmount,
@@ -1191,7 +1201,7 @@ const renderResults = (a: WealthAnalysis) => {
   }
   wlthEl('out-horizon-tag').textContent = `in ${formatYearsShort(a.plan.horizonYears)}`;
   wlthEl('out-hero-sub').textContent =
-    growthDisplay < 0
+    growthDisplay <= -0.5
       ? `${wlthFormatMoney(investedDisplay, cur)} invested · ${wlthFormatSignedMoney(growthDisplay, cur)} net loss${
           real ? " · today's $" : ''
         }`
@@ -1767,7 +1777,7 @@ const renderSchedule = (a: WealthAnalysis, milestones: WlthMilestoneData[], forc
         return `<tr data-row-year="${y.year}"${rowCls}>
           <td class="col-year">${wlthEscapeHtml(yrLabel)}${badges}</td>
           <td class="col-contrib">${fmtCell(contribVal)}</td>
-          <td class="col-growth${growthVal < 0 ? ' col-growth-neg' : ''}">${fmtSignedCell(growthVal)}</td>
+          <td class="col-growth${growthVal <= -0.5 ? ' col-growth-neg' : ''}">${fmtSignedCell(growthVal)}</td>
           <td class="col-invested">${fmtCell(investedVal)}</td>
           <td class="col-balance">${fmtCell(balVal)}</td>
         </tr>`;
@@ -1798,7 +1808,7 @@ const renderSchedule = (a: WealthAnalysis, milestones: WlthMilestoneData[], forc
           <td class="col-num">${r.n}</td>
           <td class="col-date">${wlthEscapeHtml(periodDateStr)}${badges}</td>
           <td class="col-contrib">${fmtCell(contribVal)}</td>
-          <td class="col-growth${growthVal < 0 ? ' col-growth-neg' : ''}">${fmtSignedCell(growthVal)}</td>
+          <td class="col-growth${growthVal <= -0.5 ? ' col-growth-neg' : ''}">${fmtSignedCell(growthVal)}</td>
           <td class="col-invested">${fmtCell(investedVal)}</td>
           <td class="col-balance">${fmtCell(balVal)}</td>
         </tr>`;

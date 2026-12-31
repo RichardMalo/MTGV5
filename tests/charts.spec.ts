@@ -824,5 +824,49 @@ describe('Extra Impact tri-axis geometry & formatting', () => {
     const day1Cap = MTG_INSIGHT_CHARTS.tipping.caption(day1Lump, day1Insights);
     expect(day1Cap).toContain('Year-1 lump sum');
     expect(day1Cap).not.toContain('From your very first payment');
+
+    // Extra Payment Impact tooltip matches p.overCap exactly (never warns when end-of-year annualLumpSum doesn't trigger)
+    const shortOverCapCheck = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 500_000,
+      annualRate: 5,
+      amortizationYears: 1,
+      frequency: 'monthly',
+      annualLumpSum: 20_000,
+      lumpSumTiming: 'end',
+      extraMonthly: 8_000
+    });
+    const shortInsights = mtgComputeInsights(shortOverCapCheck);
+    shortInsights.sweep!.points.forEach((pt, idx) => {
+      const tipHtml = MTG_INSIGHT_CHARTS.extra.tooltip(idx, shortOverCapCheck, shortInsights);
+      expect(tipHtml.includes('May exceed')).toBe(pt.overCap);
+    });
+
+    // Unapplied sub-year end-of-year annualLumpSum does not flip waitingIsExample to false
+    const unappliedAnnual = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 100_000,
+      annualRate: 5,
+      amortizationYears: 0.5,
+      frequency: 'bi-weekly',
+      annualLumpSum: 10_000,
+      lumpSumTiming: 'end'
+    });
+    expect(mtgComputeInsights(unappliedAnnual).waitingIsExample).toBe(true);
+
+    // Tiny loan ($10) Tipping Point tooltip computes exact 33% principal share (not 2% from Math.max(1, denom))
+    const tinyLoan = analyzeMortgage({
+      country: 'CA',
+      mode: 'existing',
+      currentBalance: 10,
+      annualRate: 5,
+      amortizationYears: 25,
+      frequency: 'monthly'
+    });
+    const tinyTip = MTG_INSIGHT_CHARTS.tipping.tooltip(0, tinyLoan, mtgComputeInsights(tinyLoan));
+    expect(tinyTip).toContain('33%');
+    expect(tinyTip).not.toContain('Share going to you:</span> <strong>2%');
   });
 });

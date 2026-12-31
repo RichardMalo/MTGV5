@@ -1447,4 +1447,30 @@ test.describe('True Mortgage Math UI & Visual Regression Smoke Tests', () => {
       expect(clsAudit.overflow, `mobile overflow at ${width}px`).toBeLessThanOrEqual(0);
     }
   });
+
+  test('Verifies skip-link visibility, inset schedule focus outline, visible Renewal inert cleanup, and sub-year payoff pill accuracy', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto('/');
+
+    // 1. Skip link translates into viewport on focus
+    await page.locator('.skip-link').focus();
+    const skipBox = (await page.locator('.skip-link').boundingBox())!;
+    expect(skipBox.y).toBeGreaterThanOrEqual(0);
+
+    // 2. Visible Renewal card has no stale inert attribute (Safari 14.1–15.4 & Firefox < 112 safety)
+    await expect(page.locator('#renewal-card')).toBeVisible();
+    expect(await page.locator('#renewal-card').getAttribute('inert')).toBeNull();
+
+    // 3. Schedule row focus ring uses inset outline-offset: -2px (never clipped by .table-wrap overflow: hidden)
+    const firstRow = page.locator('#schedule-body tr.schedule-row-interactive').first();
+    await firstRow.focus();
+    const outlineOffset = await firstRow.evaluate((el) => getComputedStyle(el).outlineOffset);
+    expect(outlineOffset).toBe('-2px');
+
+    // 4. Sub-year loan with unapplied end-of-year annualLumpSum keeps #payoff-status-pill hidden
+    await page.goto('/?country=CA&mode=existing&balance=100000&rate=5&years=0.5&lump=25000&lumpTiming=end');
+    await expect(page.locator('#payoff-status-pill')).toBeHidden();
+  });
 });

@@ -283,8 +283,7 @@ html[data-theme='dark']:not([data-theme-level='4']),
   transform: translateY(-220%);
 }
 
-.skip-link:focus,
-.skip-link:focus-visible {
+.skip-link:focus {
   transform: translateY(0);
   outline: 2px solid var(--tax-primary);
   outline-offset: 2px;
@@ -951,7 +950,8 @@ html[data-layout='wide'] .icon-wide-compress { display: block; }
   min-width: 0;
 }
 
-.field label {
+.field label,
+.field .field-label {
   font-size: 12px;
   font-weight: 650;
   color: var(--tax-text-secondary);
@@ -3367,5 +3367,38 @@ summary:focus-visible,
     font-size: 13px;
     font-weight: 700;
     margin-bottom: 6px;
+  }
+}
+
+/* Windows High Contrast / Forced Colors accessibility */
+@media (forced-colors: active) {
+  .seg-btn.active,
+  .chart-tab-btn.active,
+  .view-tab-btn.active {
+    border: 2px solid Highlight;
+  }
+  .chart-dot {
+    border: 1px solid CanvasText;
+  }
+  .chart-dot.active {
+    background-color: Highlight;
+    border-color: Highlight;
+  }
+  .hero-toggle-track {
+    border: 1px solid CanvasText;
+  }
+  .hero-toggle-thumb {
+    border: 1px solid CanvasText;
+    background-color: CanvasText;
+  }
+  .hairline-slider {
+    -webkit-appearance: auto;
+    appearance: auto;
+  }
+  .bar,
+  .swatch,
+  .theme-swatch {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
   }
 }

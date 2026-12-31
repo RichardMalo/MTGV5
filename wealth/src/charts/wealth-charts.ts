@@ -18,7 +18,8 @@ import {
   wlthFormatMoney,
   wlthFormatMonthYear,
   formatMultiplier,
-  wlthFormatSignedMoney
+  wlthFormatSignedMoney,
+  formatYearsShort
 } from '../core/format.js';
 import {
   WlthMilestoneData,
@@ -238,7 +239,7 @@ export class WealthChartsManager {
       }
     }
     if (this.feeDragLegend) {
-      const isNetLoss = analysis.plan.totalGrowth < 0;
+      const isNetLoss = analysis.plan.totalGrowth <= -1;
       const showCap = isNetLoss || analysis.plan.totalFeeDrag >= 1;
       this.feeDragLegend.hidden = !showCap;
       const labelText = this.feeDragLegend.lastChild;
@@ -527,12 +528,14 @@ export class WealthChartsManager {
       dims.padding.top + dims.plotHeight - (Math.max(0, val) / maxY) * dims.plotHeight;
     const floor = dims.padding.top + dims.plotHeight;
 
+    const lastRow = a.plan.rows[a.plan.rows.length - 1];
+    const ariaInvested = real ? (lastRow?.realCumulativeContributed ?? a.plan.totalInvested) : a.plan.totalInvested;
     this.canvasGrowth.setAttribute(
       'aria-label',
-      `Wealth growth chart: ${wlthFormatMoney(a.plan.totalInvested, cur)} invested growing to ${wlthFormatMoney(
+      `Wealth growth chart: ${wlthFormatMoney(ariaInvested, cur)} invested growing to ${wlthFormatMoney(
         activeBalance(a.plan, real),
         cur
-      )} over ${a.plan.horizonYears} years with ${this.milestones.length} milestones.`
+      )} over ${formatYearsShort(a.plan.horizonYears)} with ${this.milestones.length} milestones.`
     );
 
     wlthDrawMoneyGrid(ctx, dims, colors, yTicks, maxY, cur);
@@ -900,7 +903,7 @@ export class WealthChartsManager {
     const startAmt = Math.max(0, a.plan.startingSum);
     const contribAmt = Math.max(0, a.plan.totalContributions);
     const totalInvestedAmt = startAmt + contribAmt;
-    const isNetLoss = a.plan.totalGrowth < 0;
+    const isNetLoss = a.plan.totalGrowth <= -1;
     const lossAmt = isNetLoss ? Math.min(totalInvestedAmt, Math.abs(a.plan.totalGrowth)) : 0;
     const endBalSafe = Math.max(0, a.plan.endingBalance);
     // When negative returns erode capital, scale solid Start + Contrib slices proportionally to endingBalance
@@ -1435,10 +1438,10 @@ export class WealthChartsManager {
               : `${yr.calendarYear} · Year ${yr.year}${partialSuffix}`;
           const html = `
             <div class="tip-header">${header}</div>
-            <div class="tip-row ${growthVal < 0 ? 'interest' : 'good'}"><span><i class="swatch growth"></i>Investment ${growthVal < 0 ? 'loss' : 'growth'}${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatSignedMoney(growthVal, curCode)}</strong></div>
+            <div class="tip-row ${growthVal <= -0.5 ? 'interest' : 'good'}"><span><i class="swatch growth"></i>Investment ${growthVal <= -0.5 ? 'loss' : 'growth'}${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatSignedMoney(growthVal, curCode)}</strong></div>
             <div class="tip-row plan"><span><i class="swatch contrib"></i>Your contributions:</span> <strong>${wlthFormatMoney(contribVal, curCode)}</strong></div>
             <div class="tip-divider"></div>
-            <div class="tip-row total"><span>Total wealth ${totalAdded < 0 ? 'change' : 'added'}:</span> <strong>${wlthFormatSignedMoney(totalAdded, curCode)}</strong></div>
+            <div class="tip-row total"><span>Total wealth ${totalAdded <= -0.5 ? 'change' : 'added'}:</span> <strong>${wlthFormatSignedMoney(totalAdded, curCode)}</strong></div>
             <div class="tip-row muted"><span>${isPartialYr ? 'Period-end' : 'Year-end'} balance${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatMoney(balVal, curCode)}</strong></div>
           `;
           this.showTooltip(cx, cy, html);
@@ -1451,7 +1454,7 @@ export class WealthChartsManager {
           this.hoverBreakdownCol = nextCol;
           this.drawBreakdownChart();
           const curCode = a.inputs.currency;
-          const isNetLoss = a.plan.totalGrowth < 0;
+          const isNetLoss = a.plan.totalGrowth <= -0.5;
           const denom = Math.max(1, isNetLoss ? a.plan.totalInvested : a.plan.endingBalance);
           const pct = (v: number) => `${((v / denom) * 100).toFixed(1)}%${isNetLoss ? ' of invested' : ''}`;
           const html =
@@ -1460,7 +1463,7 @@ export class WealthChartsManager {
                  <div class="tip-row plan"><span>Real portfolio value:</span> <strong>${wlthFormatMoney(a.plan.realEndingBalance, curCode)}</strong></div>
                  <div class="tip-row muted"><span>Nominal value:</span> <strong>${wlthFormatMoney(a.plan.endingBalance, curCode)}</strong></div>`
               : `<div class="tip-header">Nominal Wealth Composition</div>
-                 <div class="tip-row ${a.plan.totalGrowth < 0 ? 'interest' : 'good'}"><span>Compound ${a.plan.totalGrowth < 0 ? 'loss' : 'growth'}:</span> <strong>${wlthFormatSignedMoney(a.plan.totalGrowth, curCode)} (${pct(a.plan.totalGrowth)})</strong></div>
+                 <div class="tip-row ${isNetLoss ? 'interest' : 'good'}"><span>Compound ${isNetLoss ? 'loss' : 'growth'}:</span> <strong>${wlthFormatSignedMoney(a.plan.totalGrowth, curCode)} (${pct(a.plan.totalGrowth)})</strong></div>
                  <div class="tip-row total"><span>Ending Balance:</span> <strong>${wlthFormatMoney(a.plan.endingBalance, curCode)}</strong></div>`;
           this.showTooltip(cx, cy, html);
           announce(html);
@@ -1726,9 +1729,12 @@ export class WealthChartsManager {
         const pinVal = balanceAtYears(this.pinnedAnalysis.plan, Math.max(0, pinElapsed), real);
         const curPrimary = real ? totalReal : totalNom;
         const diff = curPrimary - pinVal;
+        const pinEndedLabel = ageAligned
+          ? formatAge(this.pinnedAnalysis.inputs.startAge + this.pinnedAnalysis.plan.horizonYears)
+          : wlthFormatMonthYear(this.pinnedAnalysis.plan.endDate, cur);
         const pinEndedNote =
           pinElapsed > this.pinnedAnalysis.plan.horizonYears + 0.05
-            ? ` <span class="tip-sub">(ended ${formatAge(this.pinnedAnalysis.inputs.startAge + this.pinnedAnalysis.plan.horizonYears)})</span>`
+            ? ` <span class="tip-sub">(ended ${pinEndedLabel})</span>`
             : '';
         pinnedHtml = `
           <div class="tip-row pinned"><span>Pinned Plan A${pinEndedNote}:</span> <strong>${wlthFormatMoney(pinVal, cur)}</strong></div>
@@ -1766,11 +1772,11 @@ export class WealthChartsManager {
       ${pinnedHtml}
       <div class="tip-divider"></div>
       <div class="tip-row plan"><span>Total invested${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatMoney(investedDisplay, cur)}</strong></div>
-      <div class="tip-row ${growthDisplay >= 0 ? 'good' : 'interest'}"><span>${growthDisplay < 0 ? 'Net market loss' : 'Compound growth'}${real ? ' (real)' : ''}:</span> <strong>${wlthFormatSignedMoney(
+      <div class="tip-row ${growthDisplay <= -0.5 ? 'interest' : 'good'}"><span>${growthDisplay <= -0.5 ? 'Net market loss' : 'Compound growth'}${real ? ' (real)' : ''}:</span> <strong>${wlthFormatSignedMoney(
         growthDisplay,
         cur
       )} <span class="tip-pct">${
-        growthDisplay < 0
+        growthDisplay <= -0.5
           ? `(${(investedDisplay > 0 ? Math.abs((growthDisplay / investedDisplay) * 100) : 0).toFixed(0)}% of invested)`
           : `(${growthPct.toFixed(0)}%)`
       }</span></strong></div>
@@ -1952,10 +1958,10 @@ export class WealthChartsManager {
         clientY,
         `
           <div class="tip-header">${header}</div>
-          <div class="tip-row ${growthVal < 0 ? 'interest' : 'good'}"><span><i class="swatch growth"></i>Investment ${growthVal < 0 ? 'loss' : 'growth'}${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatSignedMoney(growthVal, cur)}</strong></div>
+          <div class="tip-row ${growthVal <= -0.5 ? 'interest' : 'good'}"><span><i class="swatch growth"></i>Investment ${growthVal <= -0.5 ? 'loss' : 'growth'}${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatSignedMoney(growthVal, cur)}</strong></div>
           <div class="tip-row plan"><span><i class="swatch contrib"></i>Your contributions:</span> <strong>${wlthFormatMoney(contribVal, cur)}</strong></div>
           <div class="tip-divider"></div>
-          <div class="tip-row total"><span>Total wealth ${totalAdded < 0 ? 'change' : 'added'}:</span> <strong>${wlthFormatSignedMoney(totalAdded, cur)}</strong></div>
+          <div class="tip-row total"><span>Total wealth ${totalAdded <= -0.5 ? 'change' : 'added'}:</span> <strong>${wlthFormatSignedMoney(totalAdded, cur)}</strong></div>
           <div class="tip-row muted"><span>${isPartialYr ? 'Period-end' : 'Year-end'} balance${real ? " (today's $)" : ''}:</span> <strong>${wlthFormatMoney(balVal, cur)}</strong></div>
         `
       );
@@ -2056,7 +2062,7 @@ export class WealthChartsManager {
       this.drawBreakdownChart();
 
       const cur = a.inputs.currency;
-      const isNetLoss = a.plan.totalGrowth < 0;
+      const isNetLoss = a.plan.totalGrowth <= -0.5;
       const denom = Math.max(1, isNetLoss ? a.plan.totalInvested : a.plan.endingBalance);
       const pct = (v: number) => `${((v / denom) * 100).toFixed(1)}%${isNetLoss ? ' of invested' : ''}`;
 
@@ -2080,7 +2086,7 @@ export class WealthChartsManager {
           clientY,
           `
             <div class="tip-header">Nominal Wealth Composition</div>
-            <div class="tip-row ${a.plan.totalGrowth < 0 ? 'interest' : 'good'}"><span><i class="swatch growth"></i>Compound ${a.plan.totalGrowth < 0 ? 'loss' : 'growth'}:</span> <strong>${wlthFormatSignedMoney(a.plan.totalGrowth, cur)} <span class="tip-pct">(${pct(a.plan.totalGrowth)})</span></strong></div>
+            <div class="tip-row ${isNetLoss ? 'interest' : 'good'}"><span><i class="swatch growth"></i>Compound ${isNetLoss ? 'loss' : 'growth'}:</span> <strong>${wlthFormatSignedMoney(a.plan.totalGrowth, cur)} <span class="tip-pct">(${pct(a.plan.totalGrowth)})</span></strong></div>
             <div class="tip-row plan"><span><i class="swatch contrib"></i>Contributions:</span> <strong>${wlthFormatMoney(a.plan.totalContributions, cur)} <span class="tip-pct">(${pct(a.plan.totalContributions)})</span></strong></div>
             <div class="tip-row muted"><span><i class="swatch start"></i>Starting sum:</span> <strong>${wlthFormatMoney(a.plan.startingSum, cur)} <span class="tip-pct">(${pct(a.plan.startingSum)})</span></strong></div>
             ${

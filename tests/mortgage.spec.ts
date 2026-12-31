@@ -1880,4 +1880,81 @@ describe('one-time lump sums, AU offset, PMI 80%/78%, LTV cliff, OSFI stress-tes
     expect(mtgBuildScheduleCsv(biweeklyExtra)).toContain('end of period');
     expect(mtgBuildExecutiveSummary(biweeklyExtra)).toContain('end of period');
   });
+
+  it('tracks per-year actual capped prepayments accurately across all years, CA Double-Up truncation, sub-year payoffs, and executive summary gates', () => {
+    // 1. Earlier full over-cap year ($115k > $110k) is NOT masked by a slightly larger lump sum in a partial final year ($71k)
+    const maskedYear2 = analyzeMortgage(
+      base({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 550_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        frequency: 'monthly',
+        startDate: '2026-05-01',
+        extraMonthly: 5_000,
+        oneTimeLumpSum: 55_000,
+        oneTimeLumpSumDate: '2027-06-01',
+        additionalLumpSums: [{ amount: 56_000, date: '2031-05-01' }]
+      })
+    );
+    const capWarn1 = maskedYear2.notes.find((n) => n.level === 'warn' && n.text.includes('penalty-free cap'));
+    expect(capWarn1).toBeDefined();
+    expect(capWarn1!.text).toContain('$115,000');
+
+    // 2. CA Double-Up truncated final payoff year does NOT over-subtract paymentIncrease on $0-extra final row
+    const doubleUpTrunc = analyzeMortgage(
+      base({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 500_000,
+        annualRate: 5,
+        amortizationYears: 25,
+        frequency: 'monthly',
+        startDate: '2026-05-01',
+        paymentIncreaseEnabled: true,
+        customPayment: 5_816,
+        oneTimeLumpSum: 101_000,
+        oneTimeLumpSumDate: '2033-05-01'
+      })
+    );
+    const capWarn2 = doubleUpTrunc.notes.find((n) => n.level === 'warn' && n.text.includes('penalty-free cap'));
+    expect(capWarn2).toBeDefined();
+    expect(capWarn2!.text).toContain('$101,000');
+
+    // 3. Sub-year loan (6 mos) with $50k actual extra vs $100k cap does NOT emit a false "$120,000/year" warning
+    const subYearOk = analyzeMortgage(
+      base({
+        country: 'CA',
+        mode: 'existing',
+        currentBalance: 500_000,
+        annualRate: 5,
+        amortizationYears: 0.5,
+        frequency: 'monthly',
+        extraMonthly: 10_000
+      })
+    );
+    expect(subYearOk.notes.some((n) => n.level === 'warn' && n.text.includes('penalty-free'))).toBe(false);
+
+    // 4. 100% AU offset ($0 interest remaining) omits guaranteed tax-free return in Executive Summary (matching Savings Card)
+    const auFullOffset = analyzeMortgage(
+      base({
+        country: 'AU',
+        mode: 'existing',
+        currentBalance: 500_000,
+        annualRate: 6,
+        amortizationYears: 30,
+        offsetBalance: 500_000
+      })
+    );
+    expect(auFullOffset.plan.totalInterest).toBe(0);
+    expect(mtgBuildExecutiveSummary(auFullOffset)).not.toContain('guaranteed tax-free return');
+
+    // 5. Pinned Plan A Executive Summary emits ±$1/mo delta at >= $0.50 (matching renderPinnedComparison)
+    const pinA = analyzeMortgage(base({ country: 'CA', mode: 'existing', currentBalance: 500_000, annualRate: 5, amortizationYears: 25 }));
+    const pinB = analyzeMortgage(base({ country: 'CA', mode: 'existing', currentBalance: 500_120, annualRate: 5, amortizationYears: 25 }));
+    expect(Math.abs(pinB.monthlyEquivalent - pinA.monthlyEquivalent)).toBeGreaterThanOrEqual(0.5);
+    expect(Math.abs(pinB.monthlyEquivalent - pinA.monthlyEquivalent)).toBeLessThan(1);
+    expect(mtgBuildExecutiveSummary(pinB, pinA)).toContain('+$1/mo');
+  });
 });

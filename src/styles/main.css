@@ -488,8 +488,7 @@ html[data-theme='light'],
   transform: translateY(-220%);
 }
 
-.skip-link:focus,
-.skip-link:focus-visible {
+.skip-link:focus {
   transform: translateY(0);
   outline: 2px solid var(--mtg-primary);
   outline-offset: 2px;
@@ -3740,8 +3739,77 @@ html[data-theme='dark'] .milestone-pill-free {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
     }
+    .milestones-showcase[data-cols="5"] .milestone-card {
+      padding: 9px 10px 8px;
+      gap: 5px;
+    }
+    .milestones-showcase[data-cols="5"] .milestone-tag {
+      font-size: 0.56rem;
+      letter-spacing: 0.03em;
+      padding: 1.5px 5px;
+      gap: 3px;
+      max-width: calc(100% - 28px);
+    }
+    .milestones-showcase[data-cols="5"] .milestone-tag-glyph {
+      font-size: 0.64rem;
+    }
+    .milestones-showcase[data-cols="5"] .milestone-card-target {
+      font-size: 0.62rem;
+    }
+    .milestones-showcase[data-cols="5"] .milestone-card-date {
+      font-size: 0.88rem;
+    }
+    .milestones-showcase[data-cols="5"] .metric-main,
+    .milestones-showcase[data-cols="5"] .milestone-card-tipping .metric-main,
+    .milestones-showcase[data-cols="5"] .milestone-card-tipping-extra .metric-main {
+      font-size: 0.74rem;
+    }
+    .milestones-showcase[data-cols="5"] .metric-sub {
+      font-size: 0.63rem;
+    }
+    .milestones-showcase[data-cols="5"] .milestone-card-desc {
+      font-size: 0.64rem;
+      line-height: 1.32;
+      min-height: 2.64em;
+    }
+    .milestones-showcase[data-cols="5"] .milestone-card-foot {
+      font-size: 0.58rem;
+      padding-top: 5px;
+    }
     .milestones-showcase .milestone-card:last-child:nth-child(odd) {
       grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: auto 1fr;
+      grid-template-areas:
+        "top top"
+        "date metric"
+        "desc desc"
+        "foot foot";
+      align-items: baseline;
+      column-gap: 10px;
+      row-gap: 3px;
+      padding: 8px 10px 7px;
+    }
+    .milestones-showcase .milestone-card:last-child:nth-child(odd) .milestone-card-top {
+      grid-area: top;
+    }
+    .milestones-showcase .milestone-card:last-child:nth-child(odd) .milestone-card-date {
+      grid-area: date;
+    }
+    .milestones-showcase .milestone-card:last-child:nth-child(odd) .milestone-card-metric {
+      grid-area: metric;
+      flex-direction: row;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .milestones-showcase .milestone-card:last-child:nth-child(odd) .milestone-card-desc {
+      grid-area: desc;
+      -webkit-line-clamp: 1;
+      min-height: 1.32em;
+    }
+    .milestones-showcase .milestone-card:last-child:nth-child(odd) .milestone-card-foot {
+      grid-area: foot;
+      margin-top: 1px;
     }
     .schedule-table-toolbar {
       row-gap: 6px;
@@ -3755,6 +3823,19 @@ html[data-theme='dark'] .milestone-pill-free {
     }
     .schedule-switch-inline {
       margin-left: auto;
+    }
+  }
+  @media screen and (max-width: 400px) {
+    .schedule-table-heading .milestones-eye {
+      font-size: 0.63rem;
+      letter-spacing: 0.09em;
+    }
+    .schedule-switch-inline .schedule-switch-btn {
+      padding: 4px 10px;
+      font-size: 0.74rem;
+    }
+    .schedule-table-hint {
+      font-size: 0.66rem;
     }
   }
 }
@@ -7455,12 +7536,22 @@ html[data-layout='wide'] .btn-layout-wide {
     justify-content: center;
     padding: 0 10px;
   }
-  .segmented {
+  .segmented,
+  .segmented-compact {
     height: auto;
     min-height: 44px;
+    max-height: none;
   }
   .seg-btn {
     min-height: 44px;
+  }
+  .goal-input-wrap,
+  .goal-date-pair select,
+  .goal-date-pair input {
+    height: auto;
+    min-height: 44px;
+    max-height: none;
+    line-height: normal;
   }
   .hero-toggle,
   .atelier-switch {
@@ -7602,10 +7693,14 @@ button:focus,
 a:focus,
 summary:focus,
 .stat-interactive:focus,
-tbody tr.schedule-row-interactive:focus,
 .chart-carousel-viewport:focus {
   outline: 2px solid var(--mtg-primary);
   outline-offset: 2px;
+}
+
+tbody tr.schedule-row-interactive:focus {
+  outline: 2px solid var(--mtg-primary);
+  outline-offset: -2px;
 }
 
 button:focus:not(:focus-visible),
@@ -7615,6 +7710,39 @@ summary:focus:not(:focus-visible),
 tbody tr.schedule-row-interactive:focus:not(:focus-visible),
 .chart-carousel-viewport:focus:not(:focus-visible) {
   outline: none;
+}
+
+/* Windows High Contrast / Forced Colors accessibility */
+@media (forced-colors: active) {
+  .seg-btn.active,
+  .chart-tab-btn.active,
+  .schedule-switch-btn.active {
+    border: 2px solid Highlight;
+  }
+  .chart-dot {
+    border: 1px solid CanvasText;
+  }
+  .chart-dot.active {
+    background-color: Highlight;
+    border-color: Highlight;
+  }
+  .hero-toggle-track {
+    border: 1px solid CanvasText;
+  }
+  .hero-toggle-thumb {
+    border: 1px solid CanvasText;
+    background-color: CanvasText;
+  }
+  .hairline-slider {
+    -webkit-appearance: auto;
+    appearance: auto;
+  }
+  .bar,
+  .swatch,
+  .theme-swatch {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+  }
 }
 
 .input-wrap:focus-within {

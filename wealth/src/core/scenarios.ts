@@ -27,6 +27,8 @@ import {
   YearlyRow
 } from './types.js';
 import {
+  getEffectiveAgeMilestones,
+  maxDepositYearStartAge,
   recurringContributionAt,
   resolveOneTimeBoostPlacement,
   wlthAddMonthsClamped,
@@ -176,7 +178,8 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
     const activeRatePct = real ? a.plan.realEffectiveAnnualReturn : a.plan.effectiveAnnualReturn;
     const annualThrowOff = thresholdA * (Math.max(0, activeRatePct) / 100);
     const rowAGrowth = real ? rowA.realBalance - rowA.realCumulativeContributed : rowA.cumulativeGrowth;
-    const growthLabelA = rowAGrowth < 0 ? 'in net market loss' : 'in market gains';
+    const growthLabelA =
+      rowAGrowth <= -0.5 ? (real ? 'in net real loss' : 'in net market loss') : 'in market gains';
     const throwOffSentence =
       activeRatePct > 0
         ? ` At ${activeRatePct.toFixed(1)}% ${real ? 'real' : 'net'} return, ${wlthFormatCompactMoney(
@@ -275,15 +278,20 @@ export const wlthBuildMilestones = (a: WealthAnalysis): WlthMilestoneData[] => {
     const yrM = years.find((y) => y.year === rowM.year) ?? years[years.length - 1]!;
     const titleM = thresholdM === 1_000_000 ? 'Millionaire' : `${wlthFormatCompactMoney(thresholdM, cur)} Club`;
     const balM = real ? rowM.realBalance : rowM.balance;
-    const growthPctM =
-      balM > 0
-        ? Math.round(((real ? rowM.realBalance - rowM.realCumulativeContributed : rowM.cumulativeGrowth) / balM) * 100)
+    const invM = real ? rowM.realCumulativeContributed : rowM.cumulativeContributed;
+    const rowMGrowth = real ? rowM.realBalance - rowM.realCumulativeContributed : rowM.cumulativeGrowth;
+    const isLossM = rowMGrowth <= -0.5;
+    const growthPctM = isLossM
+      ? invM > 0
+        ? Math.round((Math.abs(rowMGrowth) / invM) * 100)
+        : 0
+      : balM > 0
+        ? Math.round((rowMGrowth / balM) * 100)
         : 0;
     const swrMoM = (thresholdM * (inp.safeWithdrawalRate / 100)) / 12;
-    const gainShareCopyM =
-      growthPctM < 0
-        ? `${Math.abs(growthPctM)}% net ${real ? 'real ' : ''}loss`
-        : `${growthPctM}% pure compounding gains`;
+    const gainShareCopyM = isLossM
+      ? `${growthPctM}% of invested (${real ? 'net real ' : 'net '}loss)`
+      : `${growthPctM}% pure compounding gains`;
     const realEquivLabelM =
       thresholdM === 1_000_000
         ? 'seven-figure equivalent'
@@ -540,10 +548,14 @@ export const wlthStrategyLeaderboard = (a: WealthAnalysis): WealthStrategy[] => 
   const boostAmt = boostByFreq[inp.frequency];
   const doubledContrib = Math.min(
     10_000_000,
-    inp.contributionAmount > 0 ? wlthRound2(inp.contributionAmount * 2) : boostAmt * 2.5
+    inp.contributionAmount > 0 ? wlthRound2(inp.contributionAmount * 2) : Math.round(boostAmt * 2.5)
   );
   const careerPreset = WLTH_AGE_STEP_PRESETS_BY_FREQ[inp.frequency][0]!;
   const intervalPreset = WLTH_INTERVAL_STEP_PRESETS_BY_FREQ[inp.frequency][1]!;
+  const maxCareerAge = maxDepositYearStartAge(inp, a.plan.horizonYears, inp.startAge);
+  const careerHasActiveSteps =
+    inp.mode === 'age' &&
+    careerPreset.milestones.some((m) => m.age > inp.startAge + 1e-6 && m.age <= maxCareerAge + 1e-6);
 
   interface CandidateDef {
     id: string;
@@ -604,7 +616,7 @@ export const wlthStrategyLeaderboard = (a: WealthAnalysis): WealthStrategy[] => 
         intervalStepAmount: intervalPreset.amount
       }
     },
-    ...(inp.mode === 'age' && inp.startAge < 50
+    ...(careerHasActiveSteps
       ? [
           {
             id: 'sp500-career',
@@ -782,9 +794,7 @@ export const contributionSweep = (a: WealthAnalysis): ContributionSweep | null =
   const sorted = Array.from(amounts).sort((x, y) => x - y);
   // If any active Age Step-Up overrides deposits within the horizon, sweep flat contributions across the full horizon
   // so sensitivity figures ("Every extra $100/mo adds $X over N years") and the $0/mo anchor remain exact.
-  const ageOverridesHorizon =
-    inp.ageStepEnabled &&
-    inp.ageStepMilestones.some((m) => m.age < inp.startAge + a.plan.horizonYears - 1e-6);
+  const ageOverridesHorizon = getEffectiveAgeMilestones(inp, a.plan.horizonYears, inp.startAge).length > 0;
   const sweepBaseInp: WealthInputs = ageOverridesHorizon ? { ...inp, ageStepEnabled: false } : inp;
   const points: ContributionPoint[] = sorted.map((amt) => {
     const isCurrent = Math.abs(amt - curAmt) < 0.01;
@@ -1167,9 +1177,7 @@ export const solveContributionForGoal = (a: WealthAnalysis, targetWealth: number
   // Exact linearity in contributionAmount: B(C) = B(0) + C * slope.
   // When any active Age Step-Up overrides deposits during the horizon, solve as a flat base
   // contribution across the full horizon so pre-milestone years are never hyper-inflated.
-  const ageOverridesHorizon =
-    inp.ageStepEnabled &&
-    inp.ageStepMilestones.some((m) => m.age < inp.startAge + a.plan.horizonYears - 1e-6);
+  const ageOverridesHorizon = getEffectiveAgeMilestones(inp, a.plan.horizonYears, inp.startAge).length > 0;
   let solveBase = ageOverridesHorizon ? { ...inp, ageStepEnabled: false } : inp;
   let overridesAgeSteps = ageOverridesHorizon;
   let sim0 = runSimulation({ ...solveBase, contributionAmount: 0 }, { skipFeeTwin: true });
@@ -1196,7 +1204,7 @@ export const solveContributionForGoal = (a: WealthAnalysis, targetWealth: number
       targetWealth: target,
       inRealDollars: real,
       currentEnding,
-      alreadyReached: true,
+      alreadyReached,
       requiredContribution: 0,
       deltaContribution: -currentYear1Contrib,
       yearsToTargetOnCurrentPlan: yearsToTarget,

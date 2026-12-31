@@ -581,8 +581,10 @@ export class MortgageChartsManager {
     }
     const first = a.years[0];
     if (!first) return '';
-    const share = (y: { interest: number; principal: number; extra: number }) =>
-      Math.round((y.interest / Math.max(1, y.interest + y.principal + y.extra)) * 100);
+    const share = (y: { interest: number; principal: number; extra: number }) => {
+      const tot = y.interest + y.principal + y.extra;
+      return tot > 0 ? Math.round((y.interest / tot) * 100) : 0;
+    };
     const later = a.years[Math.min(a.years.length - 1, 9)];
     return later && later !== first
       ? `In year 1, ${strong(`${share(first)}%`)} of what you pay goes to interest; by year ${later.year} it's ${strong(
@@ -2302,7 +2304,7 @@ export class MortgageChartsManager {
 
     return `
       <div class="tip-header">${yr.endDate.getFullYear()} · Year ${yr.year}</div>
-      ${yr.extra > 0 ? `<div class="tip-row extra"><span><i class="swatch extra"></i>Extra:</span> <strong>${mtgFormatMoney(yr.extra, c)}</strong></div>` : ''}
+      ${yr.extra >= 0.005 ? `<div class="tip-row extra"><span><i class="swatch extra"></i>Extra:</span> <strong>${mtgFormatMoney(yr.extra, c, yr.extra < 0.5)}</strong></div>` : ''}
       <div class="tip-row principal"><span><i class="swatch chart-principal"></i>Principal:</span> <strong>${mtgFormatMoney(yr.principal, c)}</strong></div>
       <div class="tip-row interest"><span><i class="swatch chart-interest"></i>Interest:</span> <strong>${mtgFormatMoney(yr.interest, c)}</strong></div>
       <div class="tip-divider"></div>

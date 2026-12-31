@@ -1410,15 +1410,17 @@ export class TaxChartsManager {
       }
 
       // Text inside bar (measured to prevent segment bleed across narrow viewports)
+      const tax10kDisplay = Math.abs(item.taxOn10k) < 0.5 ? 0 : Math.sign(item.taxOn10k) * Math.round(Math.abs(item.taxOn10k));
+      const keep10kDisplay = 10_000 - tax10kDisplay;
       ctx.font = taxFont(10.5, 600);
       ctx.textBaseline = 'middle';
-      const keepBarLbl = `Keep ${taxFormatMoney(item.keepOn10k)}`;
+      const keepBarLbl = `Keep ${taxFormatMoney(keep10kDisplay)}`;
       if (keepW >= ctx.measureText(keepBarLbl).width + 16) {
         ctx.fillStyle = taxPillFg(colors);
         ctx.textAlign = 'left';
         ctx.fillText(keepBarLbl, dims.padding.left + 8, y + barH / 2 + 0.5);
       }
-      const taxBarLbl = `−${taxFormatMoney(item.taxOn10k)}`;
+      const taxBarLbl = `−${taxFormatMoney(tax10kDisplay)}`;
       if (taxW >= ctx.measureText(taxBarLbl).width + 16) {
         ctx.fillStyle = taxPillFg(colors);
         ctx.textAlign = 'right';
@@ -1438,7 +1440,10 @@ export class TaxChartsManager {
 
     this.cachedBarRects.types = rects;
     const typeSummary = items
-      .map((b) => `${b.label} ${taxFormatPercent(b.rate)} (keep ${taxFormatMoney(b.keepOn10k)})`)
+      .map((b) => {
+        const tDisp = Math.abs(b.taxOn10k) < 0.5 ? 0 : Math.sign(b.taxOn10k) * Math.round(Math.abs(b.taxOn10k));
+        return `${b.label} ${taxFormatPercent(b.rate)} (keep ${taxFormatMoney(10_000 - tDisp)})`;
+      })
       .join(', ');
     slide.canvas.setAttribute(
       'aria-label',
@@ -1530,7 +1535,10 @@ export class TaxChartsManager {
       ctx.fillStyle = isSelected ? colors.accentColor : colors.mutedColor;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      const rightLabel = p.afterTaxIncome >= 1_000_000 ? taxFormatCompactMoney(p.afterTaxIncome) : taxFormatMoney(p.afterTaxIncome);
+      const rightLabel =
+        p.afterTaxIncome >= 1_000_000
+          ? taxFormatCompactMoney(p.afterTaxIncome, p.afterTaxIncome < 10_000_000 ? 2 : 1)
+          : taxFormatMoney(p.afterTaxIncome);
       ctx.fillText(rightLabel, dims.width - 6, y + barH / 2);
       ctx.restore();
     });
@@ -1692,7 +1700,7 @@ export class TaxChartsManager {
         <div class="tip-header">${taxFormatMoney(sl.min)} – ${taxFormatMoney(sl.max)}</div>
         <div class="tip-row muted"><span>Income in slice:</span> <strong>${taxFormatMoney(sl.incomeInSlice)}</strong></div>
         <div class="tip-row"><span>Combined rate:</span> <strong>${taxFormatPercent(sl.combinedRate)}</strong></div>
-        <div class="tip-row muted"><span>Fed ${taxFormatPercent(sl.federalRate)} · Prov ${taxFormatPercent(sl.provincialRate)}</span></div>
+        <div class="tip-row muted"><span>Fed ${taxFormatPercent(sl.federalRate)} · ${escHtml(a.selected.shortName)} ${taxFormatPercent(sl.provincialRate)}</span></div>
         <div class="tip-divider"></div>
         <div class="tip-row good"><span>You keep:</span> <strong>${taxFormatMoney(sl.keptInSlice)}</strong></div>
         <div class="tip-row interest"><span>Tax paid:</span> <strong>${taxFormatMoney(sl.taxInSlice)}</strong></div>
@@ -1758,6 +1766,8 @@ export class TaxChartsManager {
       const item = this.cachedTypeBars[idx];
       if (!item) return null;
       const crossed = Math.abs(item.rate - item.marginalRate) >= 0.0005;
+      const tax10kDisplay = Math.abs(item.taxOn10k) < 0.5 ? 0 : Math.sign(item.taxOn10k) * Math.round(Math.abs(item.taxOn10k));
+      const keep10kDisplay = 10_000 - tax10kDisplay;
       const negNote =
         item.taxOn10k < -0.5
           ? `<div class="tip-divider"></div><div class="tip-row muted"><span>Non-refundable DTC offsets existing income tax (floored at $0 per jurisdiction)</span></div>`
@@ -1766,8 +1776,8 @@ export class TaxChartsManager {
         <div class="tip-header">${item.label} <span class="tip-sub">· ${item.sublabel}</span></div>
         <div class="tip-row"><span>Next $10k eff. rate:</span> <strong>${taxFormatPercent(item.rate)}</strong></div>
         ${crossed ? `<div class="tip-row muted"><span>Next-dollar marginal:</span> <strong>${taxFormatPercent(item.marginalRate)}</strong></div>` : ''}
-        <div class="tip-row good"><span>Keep per $10k:</span> <strong>${taxFormatMoney(item.keepOn10k)}</strong></div>
-        <div class="tip-row interest"><span>Tax per $10k:</span> <strong>${taxFormatMoney(item.taxOn10k)}</strong></div>
+        <div class="tip-row good"><span>Keep per $10k:</span> <strong>${taxFormatMoney(keep10kDisplay)}</strong></div>
+        <div class="tip-row interest"><span>Tax per $10k:</span> <strong>${taxFormatMoney(tax10kDisplay)}</strong></div>
         ${negNote}
       `;
     }
@@ -1869,8 +1879,8 @@ export class TaxChartsManager {
     if (slide.id === 'brackets') return this.analysis?.selected.combinedSlices.length ?? 0;
     if (slide.id === 'curve') return this.cachedCurvePts.length;
     if (slide.id === 'rates') return this.cachedRatePts.length;
-    if (slide.id === 'types') return this.cachedTypeBars.length;
-    if (slide.id === 'provinces') return this.cachedRankedProvinces.length;
+    if (slide.id === 'types') return (this.analysis?.inputs.income ?? 0) > 0 ? this.cachedTypeBars.length : 0;
+    if (slide.id === 'provinces') return (this.analysis?.inputs.income ?? 0) > 0 ? this.cachedRankedProvinces.length : 0;
     return 0;
   }
 

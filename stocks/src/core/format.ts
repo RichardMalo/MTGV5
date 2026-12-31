@@ -7,9 +7,19 @@ const stkMoney2Cache = new Map<string, Intl.NumberFormat>();
 const stkMoney4Cache = new Map<string, Intl.NumberFormat>();
 const stkMoney0Cache = new Map<string, Intl.NumberFormat>();
 
-export function isSubUnitCurrency(currency: string | null | undefined): boolean {
+/** ISO 4217 currencies quoted to 3 minor decimal places (fils / baisa). */
+const THREE_DECIMAL_CURRENCIES = new Set(['KWD', 'BHD', 'OMR']);
+
+/** Returns the minor-unit divisor for sub-unit quote currencies (1000 for KWF, 100 for GBp/ZAc/ILA, else 1). */
+export function subUnitDivisor(currency: string | null | undefined): number {
   const c = (currency || '').trim();
-  return c === 'GBp' || c === 'GBX' || c === 'ZAc' || c === 'ZAC' || c === 'ILA' || c === 'ILa';
+  if (c === 'KWF' || c === 'KWf') return 1000;
+  if (c === 'GBp' || c === 'GBX' || c === 'ZAc' || c === 'ZAC' || c === 'ILA' || c === 'ILa') return 100;
+  return 1;
+}
+
+export function isSubUnitCurrency(currency: string | null | undefined): boolean {
+  return subUnitDivisor(currency) > 1;
 }
 
 export function majorCurrencyCode(currency: string | null | undefined): string {
@@ -17,18 +27,22 @@ export function majorCurrencyCode(currency: string | null | undefined): string {
   if (c === 'GBp' || c === 'GBX') return 'GBP';
   if (c === 'ZAc' || c === 'ZAC') return 'ZAR';
   if (c === 'ILA' || c === 'ILa') return 'ILS';
+  if (c === 'KWF' || c === 'KWf') return 'KWD';
   return c && c.length === 3 ? c.toUpperCase() : 'USD';
 }
 
 export function currencySymbolPrefix(currency: string | null | undefined): string {
   const code = majorCurrencyCode(currency);
   switch (code) {
+    case 'USD':
+      return '$';
     case 'GBP':
       return '£';
     case 'EUR':
       return '€';
     case 'JPY':
     case 'CNY':
+    case 'CNH':
       return '¥';
     case 'CAD':
       return 'CA$';
@@ -42,6 +56,8 @@ export function currencySymbolPrefix(currency: string | null | undefined): strin
       return 'S$';
     case 'TWD':
       return 'NT$';
+    case 'MXN':
+      return 'MX$';
     case 'BRL':
       return 'R$';
     case 'CHF':
@@ -61,19 +77,23 @@ export function currencySymbolPrefix(currency: string | null | undefined): strin
     case 'PLN':
       return 'zł';
     default:
-      return '$';
+      return `${code} `;
   }
 }
 
 function normalizeDisplayCurrency(value: number, currency: string): { value: number; code: string } {
-  if (isSubUnitCurrency(currency)) {
-    return { value: value / 100, code: majorCurrencyCode(currency) };
+  const div = subUnitDivisor(currency);
+  if (div > 1) {
+    return { value: value / div, code: majorCurrencyCode(currency) };
   }
   return { value, code: majorCurrencyCode(currency) };
 }
 
 function stkGetMoneyFormatter(currency: string, decimals: 0 | 2 | 4): Intl.NumberFormat {
   const code = majorCurrencyCode(currency);
+  const isThreeDec = THREE_DECIMAL_CURRENCIES.has(code);
+  const minFrac = decimals === 0 ? 0 : isThreeDec ? 3 : 2;
+  const maxFrac = decimals === 0 ? 0 : decimals === 2 && isThreeDec ? 3 : decimals;
   const cache = decimals === 0 ? stkMoney0Cache : decimals === 2 ? stkMoney2Cache : stkMoney4Cache;
   let fmt = cache.get(code);
   if (!fmt) {
@@ -81,8 +101,8 @@ function stkGetMoneyFormatter(currency: string, decimals: 0 | 2 | 4): Intl.Numbe
       fmt = new Intl.NumberFormat('en-US', {
         style: 'currency',
         currency: code,
-        minimumFractionDigits: decimals === 4 ? 2 : decimals,
-        maximumFractionDigits: decimals
+        minimumFractionDigits: minFrac,
+        maximumFractionDigits: maxFrac
       });
     } catch {
       fmt = new Intl.NumberFormat('en-US', {
@@ -100,7 +120,8 @@ function stkGetMoneyFormatter(currency: string, decimals: 0 | 2 | 4): Intl.Numbe
 export function stkFormatMoney(value: number, currency = 'USD', decimals: 0 | 2 | 4 = 2): string {
   if (!Number.isFinite(value)) return '—';
   const norm = normalizeDisplayCurrency(value, currency);
-  const threshold = Math.pow(10, -decimals) / 2;
+  const effectiveDec = decimals === 2 && THREE_DECIMAL_CURRENCIES.has(norm.code) ? 3 : decimals;
+  const threshold = Math.pow(10, -effectiveDec) / 2;
   const clean = Math.abs(norm.value) < threshold ? 0 : norm.value;
   return stkGetMoneyFormatter(norm.code, decimals).format(clean);
 }
@@ -108,7 +129,8 @@ export function stkFormatMoney(value: number, currency = 'USD', decimals: 0 | 2 
 export function stkFormatSignedMoney(value: number, currency = 'USD'): string {
   if (!Number.isFinite(value)) return '—';
   const norm = normalizeDisplayCurrency(value, currency);
-  const clean = Math.abs(norm.value) < 0.005 ? 0 : norm.value;
+  const threshold = THREE_DECIMAL_CURRENCIES.has(norm.code) ? 0.0005 : 0.005;
+  const clean = Math.abs(norm.value) < threshold ? 0 : norm.value;
   const sign = clean > 0 ? '+' : clean < 0 ? '−' : '';
   return `${sign}${stkFormatMoney(Math.abs(clean), norm.code, 2)}`;
 }
@@ -217,13 +239,42 @@ export function formatTimeShort(epochMs: number): string {
   });
 }
 
+/** Supported ISO 4217 currency codes recognized by input parsers (matches STK_FALLBACK_TO_USD_FX + CAD). */
+export const STK_ISO_CURRENCY_CODE_RE =
+  /(?:CAD|USD|GBP|EUR|AUD|NZD|CHF|HKD|JPY|INR|MXN|CNY|CNH|ZAR|ILS|NOK|SEK|DKK|PLN|KRW|BRL|TWD|SGD|SAR|IDR|MYR|THB|PHP|TRY|CZK|HUF|CLP|COP|PEN|AED|QAR|KWD|BHD|OMR|ARS|RON|BGN|ISK|VND|EGP|PKR|NGN|MAD|KZT)/gi;
+
+/**
+ * Normalizes unambiguous European / French-Canadian decimal-comma numeric strings
+ * (e.g. "1.250,50 €", "500 000,50 €", "12,50 €", "12,50", "1,234 KWD" -> dot decimal where unambiguous)
+ * without corrupting standard English thousands separators (e.g. "1,250" or "75,000").
+ */
+export function normalizeStkDecimalComma(raw: string): string {
+  const s = raw.trim();
+  // Dot-grouped European format (e.g. "1.250,50 €" or "500.000,50")
+  if (/\d\.\d{3},\d{1,4}(?:\s*[^0-9.,]*)?$/.test(s)) {
+    const lastComma = s.lastIndexOf(',');
+    return `${s.slice(0, lastComma).replace(/\./g, '')}.${s.slice(lastComma + 1)}`;
+  }
+  if (s.includes('.')) return s;
+  // Space-grouped French-Canadian/European ("500 000,50 €") or explicit trailing currency symbol ("12,50 €")
+  if (
+    /\d[\s\u00A0\u202F]\d{3},\d{1,4}(?:\s*[^0-9.,]*)?$/.test(s) ||
+    /,\d{1,2}\s*[$£€¥₹₪₩]\s*$/.test(s)
+  ) {
+    const lastComma = s.lastIndexOf(',');
+    return `${s.slice(0, lastComma)}.${s.slice(lastComma + 1)}`;
+  }
+  return s;
+}
+
 export function parseNumericInput(raw: string): number {
-  const cleaned = raw
+  const normalized = normalizeStkDecimalComma(raw);
+  const cleaned = normalized
     .trim()
     .replace(/−/g, '-')
-    .replace(/(?:CAD|USD|GBP|EUR|AUD|NZD|CHF|HKD|JPY|INR|MXN|CNY|ZAR|ILS|NOK|SEK|DKK|PLN|KRW|BRL|TWD|SGD)/gi, '')
+    .replace(STK_ISO_CURRENCY_CODE_RE, '')
     .replace(/(?:CA|US|AU|NZ|HK|MX|CN|SG|BR|NT|A|C|S|R)?[$£€¥₹₪₩]/gi, '')
-    .replace(/^(?:R|kr|zł)\s*(?=[-+]?\d|\.)/i, '')
+    .replace(/^(?:R|kr\.?|zł|Rs\.?)\s*(?=[-+]?\d|\.)/i, '')
     .replace(/[%,\s]/g, '');
   if (!cleaned) return NaN;
   const num = Number(cleaned);

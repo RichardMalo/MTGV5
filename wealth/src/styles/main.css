@@ -956,6 +956,7 @@ body {
 .theme-dot {
   position: relative;
   z-index: 1;
+  -webkit-appearance: none;
   appearance: none;
   background: transparent;
   border: none;
@@ -2509,6 +2510,7 @@ html[data-theme='dark'] .stepup-add-btn:hover,
   color: #ffffff;
   line-height: 1.15;
   max-width: 100%;
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
 }
 
@@ -5291,8 +5293,7 @@ summary:focus-visible,
   transform: translateY(-220%);
 }
 
-.skip-link:focus,
-.skip-link:focus-visible {
+.skip-link:focus {
   transform: translateY(0);
   outline: 2px solid var(--wlth-primary);
   outline-offset: 2px;
@@ -5325,9 +5326,11 @@ main#main-content:focus {
     padding: 0 10px;
   }
 
-  .segmented {
+  .segmented,
+  .segmented-compact {
     height: auto;
     min-height: 44px;
+    max-height: none;
   }
 
   .seg-btn {
@@ -5346,6 +5349,11 @@ main#main-content:focus {
   .toast-action {
     height: auto;
     min-height: 44px;
+    max-height: none;
+  }
+
+  .age-step-row {
+    grid-template-columns: 88px 12px minmax(0, 1fr) auto;
   }
 
   .disclaimer a {
@@ -5461,5 +5469,38 @@ main#main-content:focus {
   .app-header {
     flex-wrap: wrap;
     row-gap: 6px;
+  }
+}
+
+/* Windows High Contrast / Forced Colors accessibility */
+@media (forced-colors: active) {
+  .seg-btn.active,
+  .chart-tab-btn.active,
+  .schedule-switch-btn.active {
+    border: 2px solid Highlight;
+  }
+  .chart-dot {
+    border: 1px solid CanvasText;
+  }
+  .chart-dot.active {
+    background-color: Highlight;
+    border-color: Highlight;
+  }
+  .hero-toggle-track {
+    border: 1px solid CanvasText;
+  }
+  .hero-toggle-thumb {
+    border: 1px solid CanvasText;
+    background-color: CanvasText;
+  }
+  .hairline-slider {
+    -webkit-appearance: auto;
+    appearance: auto;
+  }
+  .bar,
+  .swatch,
+  .theme-swatch {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
   }
 }

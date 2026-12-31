@@ -636,14 +636,16 @@ export const mtgStrategyLeaderboard = (a: Analysis, entryInputs?: StrategyInputs
     annualLumpSum: lump,
     lumpSumTiming: lumpTiming
   });
-  const lumpCapped = cappedPrepaymentPerYear(a.inputs.country, 0, lump, 0, 12);
+  const lumpApplies = annualLumpSumApplies(lump, lumpTiming, lumpSched.numPayments, 12);
+  const effectiveLump = lumpApplies ? lump : 0;
+  const lumpCapped = cappedPrepaymentPerYear(a.inputs.country, 0, effectiveLump, 0, 12);
   list.push(
     build(
       'lump',
       `${money(lump)} yearly lump sum`,
       `${money(lump)} once a year (${lumpTiming === 'start' ? 'beginning of year' : 'end of year'})`,
       lumpSched,
-      lump,
+      effectiveLump,
       lumpCapped,
       {
         ...MTG_RESET_STRATEGY,

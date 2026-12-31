@@ -527,11 +527,20 @@ export const evaluateScheduledLumpSums = (
   peakYearAmount: number;
   peakYear: number | null;
   peakYearCount: number;
+  byLoanYear: Map<number, { amount: number; count: number }>;
   applied: LumpSumEntry[];
   unapplied: LumpSumEntry[];
 } => {
   if (entries.length === 0) {
-    return { anyApplied: false, peakYearAmount: 0, peakYear: null, peakYearCount: 0, applied: [], unapplied: [] };
+    return {
+      anyApplied: false,
+      peakYearAmount: 0,
+      peakYear: null,
+      peakYearCount: 0,
+      byLoanYear: new Map(),
+      applied: [],
+      unapplied: []
+    };
   }
   const perYear = MTG_FREQUENCIES[frequency].perYear;
   const maxPeriods = Math.max(1, Math.round(amortizationYears * perYear));
@@ -606,7 +615,7 @@ export const evaluateScheduledLumpSums = (
     }
   }
 
-  return { anyApplied, peakYearAmount, peakYear, peakYearCount, applied, unapplied };
+  return { anyApplied, peakYearAmount, peakYear, peakYearCount, byLoanYear, applied, unapplied };
 };
 
 /** Returns only scheduled one-time lump sums that actually land on or before the loan's payoff date and contribute > $0. */
@@ -1374,7 +1383,15 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
           plan.basePayment,
           recurringCtx
         )
-      : { anyApplied: false, peakYearAmount: 0, peakYear: null, peakYearCount: 0, unapplied: [] };
+      : {
+          anyApplied: false,
+          peakYearAmount: 0,
+          peakYear: null,
+          peakYearCount: 0,
+          byLoanYear: new Map<number, { amount: number; count: number }>(),
+          applied: [] as LumpSumEntry[],
+          unapplied: [] as LumpSumEntry[]
+        };
 
   if (loanAmount > 0 && lumpEval.unapplied.length > 0) {
     const noun = isMultiLump ? 'lump sum' : 'one-time lump sum';
@@ -1413,40 +1430,59 @@ export const analyzeMortgage = (raw: Partial<MortgageInputs>): Analysis => {
     const capDollars = loanAmount * region.prepaymentCap;
     const basis = inputs.mode === 'existing' ? 'the original loan (estimated here from your current balance)' : 'the original loan';
     const countryAdj = region.lenderAdjective ?? region.name;
-    // Compute actual capped prepayments in the peak lump-sum loan year so truncated final payoff years aren't inflated
-    let actualPeakYearCapped = yearlyPrepay + lumpEval.peakYearAmount;
-    if (lumpEval.anyApplied && lumpEval.peakYear !== null) {
-      const perYear = plan.periodsPerYear;
-      const startIdx = (lumpEval.peakYear - 1) * perYear;
-      const endIdx = Math.min(plan.rows.length, lumpEval.peakYear * perYear);
-      let actualYearExtra = 0;
-      let yearPeriods = 0;
-      for (let idx = startIdx; idx < endIdx; idx++) {
-        actualYearExtra += plan.rows[idx]!.extra;
-        yearPeriods++;
+    // Compute actual capped prepayments for EVERY loan year directly from executed schedule rows
+    // so (1) a partial final lump-sum year never masks an earlier over-cap year, (2) truncated final
+    // payments never over-subtract uncapped paymentIncrease, and (3) sub-year loans don't false-warn.
+    const perYear = plan.periodsPerYear;
+    const extraPerPeriod = (Math.max(0, inputs.extraMonthly) * 12) / perYear;
+    const excludeIncrease = !region.prepaymentCapIncludesIncrease && paymentIncrease > 0;
+    const cappedByYear = new Map<number, number>();
+    let maxActualYearCapped = 0;
+    let maxActualYear: number | null = null;
+    for (let idx = 0; idx < plan.rows.length; idx++) {
+      const row = plan.rows[idx]!;
+      let rowCapped = row.extra;
+      if (excludeIncrease && rowCapped > 0) {
+        const prevBalance = idx === 0 ? mtgRound2(loanAmount) : plan.rows[idx - 1]!.balance;
+        const appliedStart =
+          inputs.extraMonthlyTiming === 'start' && extraPerPeriod > 0
+            ? Math.min(prevBalance, mtgRound2(extraPerPeriod))
+            : 0;
+        const extraEndApplied = Math.max(0, mtgRound2(row.extra - appliedStart));
+        const uncappedIncreaseApplied = Math.min(paymentIncrease, extraEndApplied);
+        rowCapped = Math.max(0, mtgRound2(row.extra - uncappedIncreaseApplied));
       }
-      const uncappedIncreaseInYear = inputs.country === 'CA' ? paymentIncrease * yearPeriods : 0;
-      actualPeakYearCapped = Math.max(0, mtgRound2(actualYearExtra - uncappedIncreaseInYear));
+      const yr = Math.floor(idx / perYear) + 1;
+      const nextTotal = mtgRound2((cappedByYear.get(yr) ?? 0) + rowCapped);
+      cappedByYear.set(yr, nextTotal);
+      if (nextTotal > maxActualYearCapped) {
+        maxActualYearCapped = nextTotal;
+        maxActualYear = yr;
+      }
     }
-    if (yearlyPrepay > capDollars + 0.5) {
+
+    const recurringExceedsCap =
+      yearlyPrepay > capDollars + 0.5 && (plan.numPayments >= perYear || maxActualYearCapped > capDollars + 0.5);
+    if (recurringExceedsCap) {
       notes.push({
         level: 'warn',
         text: `You're prepaying ${money(yearlyPrepay)}/year. Many ${countryAdj} lenders limit penalty-free prepayments to about ${
           region.prepaymentCap * 100
         }% of ${basis} per year (${money(capDollars)}). Check your mortgage terms.`
       });
-    } else if (lumpEval.anyApplied && actualPeakYearCapped > capDollars + 0.5) {
-      const peakLead =
-        !isMultiLump && lumpEval.peakYearCount === 1
-          ? `Your ${money(lumpEval.peakYearAmount)} one-time lump sum brings`
-          : lumpEval.peakYearCount > 1
-            ? `Your Year-${lumpEval.peakYear} lump sums (${money(lumpEval.peakYearAmount)}) bring`
-            : `Your ${money(lumpEval.peakYearAmount)} lump sum brings`;
+    } else if (maxActualYearCapped > capDollars + 0.5 && maxActualYear !== null) {
+      const yearLumpInfo = lumpEval.byLoanYear.get(maxActualYear);
+      const peakLead = yearLumpInfo
+        ? !isMultiLump && yearLumpInfo.count === 1
+          ? `Your ${money(yearLumpInfo.amount)} one-time lump sum brings`
+          : yearLumpInfo.count > 1
+            ? `Your Year-${maxActualYear} lump sums (${money(yearLumpInfo.amount)}) bring`
+            : `Your ${money(yearLumpInfo.amount)} lump sum brings`
+        : `Your Year-${maxActualYear} prepayments reach`;
+      const tailVerb = yearLumpInfo ? ` that year's prepayments to ${money(maxActualYearCapped)}` : ` ${money(maxActualYearCapped)}`;
       notes.push({
         level: 'warn',
-        text: `${peakLead} that year's prepayments to ${money(
-          actualPeakYearCapped
-        )}, which may exceed a typical ${region.prepaymentCap * 100}% annual penalty-free cap (${money(capDollars)}).`
+        text: `${peakLead}${tailVerb}, which may exceed a typical ${region.prepaymentCap * 100}% annual penalty-free cap (${money(capDollars)}).`
       });
     }
   }

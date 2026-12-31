@@ -14,11 +14,9 @@
 import { Analysis, MortgageInputs } from '../core/types.js';
 import { mtgFormatDuration, mtgFormatMoney, mtgFormatMonthYear } from '../core/format.js';
 import {
+  annualLumpSumApplies,
   mtgAddMonthsClamped,
-  cappedPrepaymentPerYear,
-  collectOneTimeLumpSums,
   equivalentPreTaxRange,
-  evaluateScheduledLumpSums,
   getAppliedLumpSums,
   mtgParseDate,
   sameActiveLumpSums
@@ -73,11 +71,17 @@ export interface MtgInsightData {
 
 /** Lazily computes scenario series on first access and caches per render. */
 export const mtgComputeInsights = (a: Analysis, entryStrategy?: StrategyInputs): MtgInsightData => {
+  const annualLumpActive = annualLumpSumApplies(
+    a.inputs.annualLumpSum,
+    a.inputs.lumpSumTiming,
+    a.plan.numPayments,
+    a.plan.periodsPerYear
+  );
   const hasActivePrepay =
     a.hasStrategy &&
     (a.inputs.frequency.startsWith('accelerated') ||
       a.inputs.extraMonthly > 0 ||
-      a.inputs.annualLumpSum > 0 ||
+      annualLumpActive ||
       getAppliedLumpSums(a).length > 0 ||
       (MTG_REGIONS[a.inputs.country].supportsOffset && a.inputs.offsetBalance > 0) ||
       a.paymentIncrease > 0);
@@ -541,7 +545,10 @@ export const mtgTippingChart: MtgInsightChart = {
   tooltip(i, a, d) {
     const p = d.planTip.series[i];
     const base = d.baseTip.series[i];
-    const share = (s: YearSplit) => Math.round((s.principal / Math.max(1, s.principal + s.interest)) * 100);
+    const share = (s: YearSplit) => {
+      const tot = s.principal + s.interest;
+      return tot > 0 ? Math.round((s.principal / tot) * 100) : 0;
+    };
     const year =
       a.years[i]?.endDate.getFullYear() ??
       mtgAddMonthsClamped(mtgParseDate(a.inputs.startDate), (i + 1) * 12 - 1).getFullYear();
@@ -575,7 +582,9 @@ export const mtgTippingChart: MtgInsightChart = {
     if (p.crossYears === null) {
       return `Interest outweighs principal for the life of this loan. Extra payments are the fastest way to flip that.`;
     }
-    const hasLump = a.inputs.annualLumpSum > 0 || getAppliedLumpSums(a).length > 0;
+    const hasLump =
+      annualLumpSumApplies(a.inputs.annualLumpSum, a.inputs.lumpSumTiming, a.plan.numPayments, a.plan.periodsPerYear) ||
+      getAppliedLumpSums(a).length > 0;
     const payPhrase = hasLump
       ? 'more of your annualized payments (including lump sums) go'
       : 'more of every payment goes';
@@ -1358,31 +1367,8 @@ export const mtgExtraChart: MtgInsightChart = {
   tooltip(i, a, d) {
     const p = d.sweep?.points[i];
     if (!p) return '';
-    const regionCap = MTG_REGIONS[a.inputs.country].prepaymentCap;
     const isCurrentExtra = Math.abs(p.extraMonthly - a.inputs.extraMonthly) < 0.05;
-    const peakScheduledLump =
-      regionCap !== undefined
-        ? evaluateScheduledLumpSums(
-            a.inputs.startDate,
-            collectOneTimeLumpSums(a.inputs),
-            a.inputs.frequency,
-            a.inputs.amortizationYears,
-            p.numPayments,
-            isCurrentExtra ? a.plan.rows : undefined,
-            isCurrentExtra ? a.plan.basePayment : undefined
-          ).peakYearAmount
-        : 0;
-    const overCap =
-      regionCap !== undefined &&
-      cappedPrepaymentPerYear(
-        a.inputs.country,
-        p.extraMonthly,
-        a.inputs.annualLumpSum,
-        a.paymentIncrease,
-        a.plan.periodsPerYear
-      ) +
-        peakScheduledLump >
-        a.loanAmount * regionCap + 0.5;
+    const overCap = p.overCap;
     return `
       <div class="tip-header">${p.extraMonthly > 0 ? `+${money(a, p.extraMonthly)} / month extra` : 'No extra payment'}</div>
       <div class="tip-row good"><span>Interest saved:</span> <strong>${money(a, p.interestSaved)}</strong></div>

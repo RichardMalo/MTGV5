@@ -27,7 +27,7 @@ import type {
   StockDetail,
   StockQuote
 } from './types.js';
-import { currencySymbolPrefix, isSubUnitCurrency, majorCurrencyCode } from './format.js';
+import { currencySymbolPrefix, isSubUnitCurrency, majorCurrencyCode, subUnitDivisor } from './format.js';
 
 /** Benjamin Graham formula constants */
 export const STK_GRAHAM_BASE_PE = 8.5;
@@ -204,9 +204,9 @@ function resolveGrahamEps(input: GrahamInput): ResolvedEps {
       // Never feed foreign-currency EPS directly into a listing-currency price valuation
       return { eps: null, reason: 'no-eps' };
     } else if (hasSubUnitMismatch) {
-      // Exact 100× major->minor conversion when listing is GBp/ZAc/ILA and financialCurrency is matching major GBP/ZAR/ILS
+      // Exact minor-unit conversion (100× for GBp/ZAc/ILA, 1000× for KWF) when financialCurrency matches major currency
       if (finCur && finCur === listingCur) {
-        return { eps: explicitEps * 100, reason: 'ok' };
+        return { eps: explicitEps * subUnitDivisor(rawListingCur), reason: 'ok' };
       }
       return { eps: null, reason: 'no-eps' };
     }
@@ -534,8 +534,7 @@ export function evaluateGrahamValuation(input: GrahamInput): GrahamValuation {
         ...neutralColors
       };
 
-  const isSubUnitCur = isSubUnitCurrency(input.currency);
-  const subUnitScale = isSubUnitCur ? 0.01 : 1;
+  const subUnitScale = 1 / subUnitDivisor(input.currency);
   const displayIntrinsic = intrinsicValue * subUnitScale;
   const displayEps = eps * subUnitScale;
   const badgeLabel = upsidePct !== null ? formatCompactSignedPct(upsidePct) : '—';

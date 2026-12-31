@@ -168,4 +168,43 @@ describe('North American (US S&P 500 + Canadian TSX) Catalog & Pre-Fill Search',
     expect(bySym.get('OVV')?.country).toBe('US');
     expect(bySym.get('OVV.TO')?.country).toBe('US');
   });
+
+  it('preserves international exchange suffixes in searchLocalCatalog & mergeSearchSuggestions (.CN, .DE, .HK, .TWO, .KQ, .WA, .BR, .HE, .VI)', () => {
+    const empty = new Set<string>();
+    const remoteDe = [
+      {
+        symbol: 'SAP.DE',
+        name: 'SAP SE',
+        sector: 'Information Technology',
+        industry: 'Application Software',
+        country: 'DE',
+        exchange: 'XETR',
+        currency: 'EUR',
+        isSp500: false,
+        isTsx: false,
+        source: 'yahoo' as const,
+        inPortfolio: false
+      }
+    ];
+    const mergedDe = mergeSearchSuggestions(searchLocalCatalog('SAP.DE', empty), remoteDe, 8, 'SAP.DE');
+    expect(mergedDe[0]!.symbol).toBe('SAP.DE');
+
+    const remoteHe = [
+      {
+        symbol: 'NOKIA.HE',
+        name: 'Nokia Oyj',
+        sector: 'Information Technology',
+        industry: 'Communications Equipment',
+        country: 'FI',
+        exchange: 'OMXHEX',
+        currency: 'EUR',
+        isSp500: false,
+        isTsx: false,
+        source: 'yahoo' as const,
+        inPortfolio: false
+      }
+    ];
+    const mergedHe = mergeSearchSuggestions(searchLocalCatalog('NOKIA.HE', empty), remoteHe, 8, 'NOKIA.HE');
+    expect(mergedHe[0]!.symbol).toBe('NOKIA.HE');
+  });
 });

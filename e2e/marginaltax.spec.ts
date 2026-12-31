@@ -203,4 +203,52 @@ test.describe('True Marginal Tax (/MarginalTax/) UI, Accuracy & Regression Tests
       expect(audit.provFs).toBeGreaterThanOrEqual(16);
     }
   });
+
+  test('Verifies half-away-from-zero rates (14.83% ON CG, 53.31% QC top), $1,000 Next-1k conservation, stale OHP clearing, tied-$0 badge guard, and $0 keyboard empty-canvas guard', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/MarginalTax/?prov=ON&year=2026&income=75000');
+
+    // Default screen: exact 14.83% Cap Gains (never 14.82%) and Keep + Gov takes === $1,000 (never $1,001)
+    await expect(page.locator('#out-capgains-marg')).toHaveText('14.83% Cap Gains');
+    await expect(page.locator('#out-next-1k-keep')).toHaveText('Keep $703');
+    await expect(page.locator('#out-next-1k-tax')).toHaveText('Gov takes $297 (29.65%)');
+
+    // Quebec top bracket ($500k): exact 53.31% (never 53.30%)
+    await page.selectOption('#in-province', 'QC');
+    await page.fill('#in-income', '500000');
+    await expect(page.locator('#out-marginal-rate')).toHaveText('53.31%');
+
+    // Ontario OHP cleared when switching away to AB -> clicking ON row matches row's displayed after-tax ($61,735)
+    await page.selectOption('#in-province', 'ON');
+    await page.fill('#in-income', '75000');
+    await page.click('#options-section summary');
+    await page.click('#row-toggle-ohp');
+    await expect(page.locator('#out-after-tax')).toHaveText('$60,985');
+    await page.selectOption('#in-province', 'AB');
+    await expect(page.locator('#prov-row-ON')).toContainText('$61,735');
+    await page.click('#prov-row-ON');
+    await expect(page.locator('#out-after-tax')).toHaveText('$61,735');
+
+    // $10,000 income (all 13 provinces tied at $0 tax): zero green "Lowest" pills stamped
+    await page.fill('#in-income', '10000');
+    await expect(page.locator('#provinces-tbody .prov-pill-low')).toHaveCount(0);
+
+    // $0 income: ArrowDown on Slide 3 (Income Types) & Slide 4 (Province Rank) does NOT open phantom tooltip
+    await page.fill('#in-income', '0');
+    await page.click('#chart-tab-3');
+    await page.locator('#chart-carousel-viewport').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('#chart-card .chart-floating-tooltip')).toBeHidden();
+    await page.click('#chart-tab-4');
+    await page.locator('#chart-carousel-viewport').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('#chart-card .chart-floating-tooltip')).toBeHidden();
+
+    // Skip link becomes visible on focus (standalone :focus rule safe for Safari 14.1–15.3)
+    await page.locator('.skip-link').focus();
+    const skipBox = (await page.locator('.skip-link').boundingBox())!;
+    expect(skipBox.y).toBeGreaterThanOrEqual(0);
+  });
 });

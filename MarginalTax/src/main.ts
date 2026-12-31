@@ -688,8 +688,9 @@ const renderProvincesTable = (a: TaxAnalysis) => {
   tbody.innerHTML = a.allProvinces
     .map((r) => {
       const isSelected = r.province === a.inputs.province;
-      const isLowest = a.selected.taxableIncome > 0 && Math.abs(r.totalTax - minTax) < 0.5;
-      const isHighest = a.selected.taxableIncome > 0 && Math.abs(r.totalTax - maxTax) < 0.5 && maxTax > minTax;
+      const hasTaxSpread = maxTax - minTax >= 0.5;
+      const isLowest = a.selected.taxableIncome > 0 && hasTaxSpread && Math.abs(r.totalTax - minTax) < 0.5;
+      const isHighest = a.selected.taxableIncome > 0 && hasTaxSpread && Math.abs(r.totalTax - maxTax) < 0.5;
       const badge = isSelected
         ? '<span class="prov-pill prov-pill-selected">Selected</span>'
         : isLowest
@@ -906,8 +907,9 @@ const render = (forceInputs = false) => {
   const provExtra = provExtras.length > 0 ? ` incl. ${provExtras.join(' + ')}` : '';
   el('out-tax-split').textContent = `Fed ${taxFormatMoney(s.federalTax)} · ${s.shortName} ${taxFormatMoney(s.provincialTax)}${provExtra}`;
 
+  const overallCents = computeNextDollarCents(s.averageRate);
   el('out-avg-rate').textContent = taxFormatPercent(s.averageRate);
-  el('out-avg-sub').textContent = `${(s.averageRate * 100).toFixed(1)}¢ per $1 earned overall`;
+  el('out-avg-sub').textContent = `${overallCents.taxCents}¢ per $1 earned overall`;
 
   el('out-marginal-rate').textContent = taxFormatPercent(s.marginal.ordinary);
   el('out-marginal-split').textContent = `Fed ${taxFormatPercent(s.marginal.federal)} + ${s.shortName} ${taxFormatPercent(s.marginal.provincial)}${ohpRampActive ? ' · excl. OHP ramp' : ''}`;
@@ -942,7 +944,7 @@ const render = (forceInputs = false) => {
   const provPct = s.grossIncome > 0 ? (s.provincialTax / gross) * 100 : 0;
 
   el('out-keep-ratio').textContent =
-    s.grossIncome > 0 ? `Keep ${(s.keepRate * 100).toFixed(1)}¢ per $1 earned` : 'Enter income';
+    s.grossIncome > 0 ? `Keep ${overallCents.keepCents}¢ per $1 earned` : 'Enter income';
   el('bar-keep').style.width = `${keepPct.toFixed(2)}%`;
   el('bar-fed').style.width = `${fedPct.toFixed(2)}%`;
   el('bar-prov').style.width = `${provPct.toFixed(2)}%`;
@@ -967,23 +969,27 @@ const render = (forceInputs = false) => {
     el('out-freedom-sub').textContent = `Day ${s.taxFreedomDayOfYear} of 365 (${taxDaysWorked} day${taxDaysWorked === 1 ? '' : 's'} for taxes)`;
   }
 
-  const { tax1k, keep1k, effRate1k } = computeNext1kTaxImpact(s, {
+  const { tax1k, effRate1k } = computeNext1kTaxImpact(s, {
     rrspContribution: state.rrspContribution,
     includeOhp: s.province === 'ON' && state.includeOhp,
     includeEmploymentAmount: state.includeEmploymentAmount
   });
-  el('out-next-1k-keep').textContent = `Keep ${taxFormatMoney(keep1k)}`;
-  el('out-next-1k-tax').textContent = `Gov takes ${taxFormatMoney(tax1k)} (${taxFormatPercent(effRate1k)})`;
+  const tax1kDisplay = Math.round(tax1k);
+  const keep1kDisplay = 1_000 - tax1kDisplay;
+  el('out-next-1k-keep').textContent = `Keep ${taxFormatMoney(keep1kDisplay)}`;
+  el('out-next-1k-tax').textContent = `Gov takes ${taxFormatMoney(tax1kDisplay)} (${taxFormatPercent(effRate1k)})`;
 
   el('out-capgains-marg').textContent = `${taxFormatPercent(s.marginal.capitalGains)} Cap Gains`;
   el('out-div-marg').textContent = `Elig. ${taxFormatPercent(s.marginal.eligibleDividends)} · Inelig. ${taxFormatPercent(s.marginal.nonEligibleDividends)}`;
 
   if (s.nextBracketThreshold !== null && s.nextBracketRate !== null) {
+    const room = s.roomToNextBracket ?? 0;
+    const showRoomCents = room > 0 && room < 1;
     el('out-next-bracket').textContent =
       s.rrspDeduction > 0
-        ? `${taxFormatMoney(s.nextBracketThreshold)} taxable`
-        : taxFormatMoney(s.nextBracketThreshold);
-    el('out-next-bracket-sub').textContent = `${taxFormatMoney(s.roomToNextBracket ?? 0)} room before ${taxFormatPercent(s.nextBracketRate)}`;
+        ? `${taxFormatMoney(s.nextBracketThreshold, showRoomCents)} taxable`
+        : taxFormatMoney(s.nextBracketThreshold, showRoomCents);
+    el('out-next-bracket-sub').textContent = `${taxFormatMoney(room, showRoomCents)} room before ${taxFormatPercent(s.nextBracketRate)}`;
   } else {
     el('out-next-bracket').textContent = 'Top bracket';
     el('out-next-bracket-sub').textContent = `${taxFormatPercent(s.marginal.ordinary)} top combined rate`;

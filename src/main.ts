@@ -1548,6 +1548,7 @@ const renderRenewalCard = (a: Analysis, hasLoan: boolean) => {
   if (!res) {
     card.hidden = true;
     card.setAttribute('aria-hidden', 'true');
+    card.setAttribute('inert', '');
     card.inert = true;
     const cushionEl = mtgEl('out-renewal-cushion');
     if (cushionEl) {
@@ -1563,6 +1564,7 @@ const renderRenewalCard = (a: Analysis, hasLoan: boolean) => {
 
   card.hidden = false;
   card.removeAttribute('aria-hidden');
+  card.removeAttribute('inert');
   card.inert = false;
   const c = a.inputs.country;
   const money = (x: number, cents = false) => mtgFormatMoney(x, c, cents);
@@ -1810,7 +1812,7 @@ const renderScheduleRows = (a: Analysis, milestones: MtgMilestoneData[]) => {
             <td class="col-payment">${money(r.scheduled + r.extra, false)}</td>
             <td class="col-interest">${money(r.interest, false)}</td>
             <td class="col-principal">${money(r.principal, false)}</td>
-            <td class="col-extra">${r.extra > 0 ? money(r.extra, false) : '—'}</td>
+            <td class="col-extra">${r.extra >= 0.5 ? money(r.extra, false) : r.extra >= 0.005 ? money(r.extra, true) : '—'}</td>
             <td class="col-balance">${money(r.balance, false)}</td>
           </tr>`;
         })
@@ -1841,7 +1843,7 @@ const renderScheduleRows = (a: Analysis, milestones: MtgMilestoneData[]) => {
             </td>
             <td class="col-interest">${money(y.interest)}</td>
             <td class="col-principal">${money(y.principal)}</td>
-            <td class="col-extra">${y.extra > 0 ? money(y.extra) : '—'}</td>
+            <td class="col-extra">${y.extra >= 0.5 ? money(y.extra) : y.extra >= 0.005 ? money(y.extra, true) : '—'}</td>
             <td class="col-balance">${money(y.endBalance)}</td>
           </tr>`;
         })
@@ -2749,9 +2751,15 @@ const mtgRender = (forceInputs = false) => {
   // Sync live Active status pills on collapsible sidebar menu bubbles
   const payoffPill = mtgEl('payoff-status-pill');
   if (payoffPill) {
+    const annualLumpActiveForPill = annualLumpSumApplies(
+      inp.annualLumpSum,
+      inp.lumpSumTiming,
+      a.plan.numPayments,
+      a.plan.periodsPerYear
+    );
     const hasPayoffExtras =
       inp.extraMonthly > 0 ||
-      inp.annualLumpSum > 0 ||
+      annualLumpActiveForPill ||
       getAppliedLumpSums(a).length > 0 ||
       ((inp.country === 'AU' || inp.country === 'NZ') && inp.offsetBalance > 0);
     payoffPill.hidden = !hasPayoffExtras;

@@ -576,4 +576,82 @@ describe('TrueWealth Scenarios, Milestones & Analytical Solvers', () => {
     });
     expect(checkSim.realEffectiveAnnualReturn).toBeCloseTo(7.0, 1);
   });
+
+  it('fixes Goal-Seeker alreadyReached under ageOverridesHorizon, Millionaire negative loss %, First $100K real-loss wording, and Strategy Leaderboard edge cases', () => {
+    // 1. P1-1: solveContributionForGoal never reports alreadyReached=true when currentEnding < target under ageOverridesHorizon
+    const steppedBelowTarget = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'age',
+      startAge: 25,
+      endAge: 65,
+      startingSum: 0,
+      contributionAmount: 200,
+      annualReturn: 8,
+      feeRate: 0,
+      inflationRate: 0,
+      ageStepEnabled: true,
+      ageStepMilestones: [
+        { age: 30, amount: 300 },
+        { age: 40, amount: 400 }
+      ],
+      intervalStepEnabled: true,
+      intervalStepYears: 5,
+      intervalStepAmount: 500
+    });
+    expect(steppedBelowTarget.plan.endingBalance).toBeLessThan(2_000_000);
+    const goal = solveContributionForGoal(steppedBelowTarget, 2_000_000);
+    expect(goal.alreadyReached).toBe(false);
+    expect(goal.requiredContribution).toBe(0);
+    expect(goal.overridesAgeSteps).toBe(true);
+
+    // 2. P1-2: Millionaire milestone under deep negative return divides loss by invested capital (<=100%), never >100% of ending balance
+    const deepLossMillion = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 25,
+      endAge: 55,
+      startingSum: 0,
+      contributionAmount: 10_000,
+      frequency: 'monthly',
+      annualReturn: -8,
+      feeRate: 0,
+      inflationRate: 0
+    });
+    const mLoss = wlthBuildMilestones(deepLossMillion).find((m) => m.key === 'million')!;
+    expect(mLoss).toBeDefined();
+    expect(mLoss.explainNumbers).toContain('of invested');
+    const pctMatch = mLoss.explainNumbers.match(/(\d+)% of invested/);
+    expect(pctMatch).not.toBeNull();
+    expect(Number(pctMatch![1])).toBeLessThanOrEqual(100);
+
+    // 3. P3-16: First $100K under positive nominal (+2%) & higher inflation (5%) labels "in net real loss"
+    const realLoss100k = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      startAge: 25,
+      endAge: 45,
+      startingSum: 0,
+      contributionAmount: 1_000,
+      annualReturn: 2,
+      feeRate: 0,
+      inflationRate: 5,
+      showRealDollars: true
+    });
+    const card100k = wlthBuildMilestones(realLoss100k).find((m) => m.key === 'hundredk')!;
+    expect(card100k.explainNumbers).toContain('in net real loss');
+
+    // 4. P3-16: Career Ladder is omitted when endAge <= 25 (no active steps), and weekly $0 deposit sp500-double uses whole $63
+    const youngHorizon = analyzeWealth({
+      ...WLTH_DEFAULT_INPUTS,
+      mode: 'age',
+      startAge: 18,
+      endAge: 25,
+      frequency: 'weekly',
+      contributionAmount: 0,
+      startingSum: 5_000
+    });
+    const board = wlthStrategyLeaderboard(youngHorizon);
+    expect(board.some((s) => s.id === 'sp500-career')).toBe(false);
+    const dbl = board.find((s) => s.id === 'sp500-double')!;
+    expect(dbl.patch!.contributionAmount).toBe(63);
+    expect(dbl.label).toContain('$63/wk');
+  });
 });

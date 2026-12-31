@@ -456,4 +456,35 @@ test.describe('True Stock Tracker (/stocks/) Atelier Suite Integration & E2E', (
     await expect(page.locator('tr.holding-row[data-symbol="AAPL"] td.col-graham')).toContainText('$265.27');
     await expect(page.locator('#out-portfolio-graham-sub')).toContainText('1 of 1 undervalued');
   });
+
+  test('Verifies Dark Mode print data-printing light canvas trigger, European decimal cost input, and skip-link visibility', async ({
+    page
+  }) => {
+    await mockMarketNetwork(page);
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto('/stocks/');
+
+    // Switch to Dark Mode (level 5) and verify beforeprint sets data-printing="true" and afterprint clears it
+    await page.click('#btn-theme');
+    await page.click('[data-theme-opt="5"]');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    expect(await page.evaluate(() => document.documentElement.getAttribute('data-printing'))).toBe('true');
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    expect(await page.evaluate(() => document.documentElement.getAttribute('data-printing'))).toBeNull();
+
+    // European decimal-comma cost basis accepted cleanly in Composer
+    await page.click('#tab-screen-manage');
+    await page.fill('#in-stock-search', 'AAPL');
+    await page.keyboard.press('Enter');
+    await page.fill('#in-shares', '5');
+    await page.fill('#in-cost', '1.250,50 €');
+    await expect(page.locator('#btn-submit-position')).toBeEnabled();
+    await expect(page.locator('#prev-avg')).toContainText('1,250.50');
+
+    // Skip link becomes visible on focus
+    await page.locator('.skip-link').focus();
+    const skipBox = (await page.locator('.skip-link').boundingBox())!;
+    expect(skipBox.y).toBeGreaterThanOrEqual(0);
+  });
 });

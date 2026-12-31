@@ -1447,5 +1447,19 @@ describe('Configurable Terms, Renewal Stress-Test, Reverse Goal-Seeker & Pin Com
     const lastPt = tip.series[tip.series.length - 1]!;
     const payoffYrs = partialEnd.plan.numPayments / partialEnd.plan.periodsPerYear;
     expect(lastPt.x).toBeLessThanOrEqual(payoffYrs);
+
+    // Sub-year NZ loan with end-of-year lump preset: annualLumpSum doesn't trigger -> extraPerYear = 0 and exceedsCap = false
+    const nzShort = analyzeMortgage({
+      country: 'NZ',
+      mode: 'existing',
+      currentBalance: 15_000,
+      annualRate: 5,
+      amortizationYears: 0.5,
+      frequency: 'monthly',
+      lumpSumTiming: 'end'
+    });
+    const nzLumpStrat = mtgStrategyLeaderboard(nzShort).find((s) => s.id === 'lump')!;
+    expect(nzLumpStrat.extraPerYear).toBe(0);
+    expect(nzLumpStrat.exceedsCap).toBe(false);
   });
 });

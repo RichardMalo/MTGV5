@@ -12,6 +12,7 @@ import {
   defaultEndDate,
   wlthDefaultStartDate
 } from './presets.js';
+import { formatYearsShort } from './format.js';
 import {
   AgeStepMilestone,
   CompoundingMethod,
@@ -255,6 +256,46 @@ export const wlthSanitizeInputs = (raw: Partial<WealthInputs> = {}): WealthInput
   };
 };
 
+/** Returns the highest deposit-year start age that actually executes recurring deposits in a horizon. */
+export const maxDepositYearStartAge = (
+  inp: Pick<WealthInputs, 'frequency' | 'contributionTiming' | 'startAge'>,
+  horizonYears: number,
+  baseAge: number = inp.startAge
+): number => {
+  if (horizonYears <= 0) return -Infinity;
+  const p = WLTH_FREQUENCIES[inp.frequency].perYear;
+  const exactTotalPeriods = horizonYears * p;
+  const fullPeriods = Math.floor(exactTotalPeriods + 1e-9);
+  const hasStub = exactTotalPeriods - fullPeriods > 1e-4;
+  const totalPeriods = fullPeriods + (hasStub ? 1 : 0);
+  const lastDepositPeriod = hasStub && inp.contributionTiming !== 'start' ? fullPeriods : totalPeriods;
+  if (lastDepositPeriod < 1) return -Infinity;
+  const lastYearIdx = Math.floor((lastDepositPeriod - 1) / p) + 1;
+  return baseAge + (lastYearIdx - 1);
+};
+
+/**
+ * Returns only the Age Step-Up milestones that actually take effect during the horizon:
+ * at most one latest milestone at or before `baseAge` (earlier ones are superseded),
+ * plus any milestones strictly after `baseAge` up through `maxDepositYearStartAge`.
+ */
+export const getEffectiveAgeMilestones = (
+  inp: Pick<WealthInputs, 'ageStepEnabled' | 'ageStepMilestones' | 'frequency' | 'contributionTiming' | 'startAge'>,
+  horizonYears: number,
+  baseAge: number = inp.startAge
+): AgeStepMilestone[] => {
+  if (!inp.ageStepEnabled || inp.ageStepMilestones.length === 0 || horizonYears <= 0) return [];
+  const maxAge = maxDepositYearStartAge(inp, horizonYears, baseAge);
+  if (!Number.isFinite(maxAge)) return [];
+  const reachable = inp.ageStepMilestones
+    .slice()
+    .sort((a, b) => a.age - b.age)
+    .filter((m) => m.age <= maxAge + 1e-6);
+  const atOrBeforeStart = reachable.filter((m) => m.age <= baseAge + 1e-6);
+  const afterStart = reachable.filter((m) => m.age > baseAge + 1e-6);
+  return [...(atOrBeforeStart.length > 0 ? [atOrBeforeStart[atOrBeforeStart.length - 1]!] : []), ...afterStart];
+};
+
 /** Resolves effective start date, end date, horizon years, and starting age from inputs. */
 export const resolveHorizon = (inp: WealthInputs): {
   startDate: Date;
@@ -266,8 +307,20 @@ export const resolveHorizon = (inp: WealthInputs): {
   const startDate = wlthParseDate(inp.startDate || wlthDefaultStartDate());
   if (inp.mode === 'age') {
     const horizonYears = Math.max(0, wlthClamp(inp.endAge - inp.startAge, 0, 90));
-    const horizonMonths = Math.round(horizonYears * 12);
-    const endDate = wlthAddMonthsClamped(startDate, horizonMonths);
+    const exactMonths = horizonYears * 12;
+    const horizonMonths = Math.round(exactMonths);
+    const wholeMonths = Math.floor(exactMonths + 1e-9);
+    const fracMonth = exactMonths - wholeMonths;
+    let endDate = wlthAddMonthsClamped(startDate, wholeMonths);
+    if (fracMonth > 1e-4) {
+      const nextMonth = wlthAddMonthsClamped(startDate, wholeMonths + 1);
+      const spanDays = Math.round(
+        (Date.UTC(nextMonth.getFullYear(), nextMonth.getMonth(), nextMonth.getDate()) -
+          Date.UTC(endDate.getFullYear(), endDate.getMonth(), endDate.getDate())) /
+          86_400_000
+      );
+      endDate = addDays(endDate, Math.max(1, Math.round(fracMonth * spanDays)));
+    }
     return {
       startDate,
       endDate,
@@ -378,9 +431,8 @@ export const runSimulation = (
 
   const doublingYears = ear > 1e-6 ? Math.log(2) / Math.log(1 + ear) : Infinity;
 
-  const hasActiveAgeStep =
-    inp.ageStepEnabled &&
-    inp.ageStepMilestones.some((m) => m.amount > 0 && m.age < baseAge + horizonYears - 1e-6);
+  const effectiveAgeSteps = getEffectiveAgeMilestones(inp, horizonYears, baseAge);
+  const hasActiveAgeStep = effectiveAgeSteps.some((m) => m.amount > 0);
 
   const hasScheduledDeposits =
     inp.startingSum > 0 ||
@@ -745,9 +797,9 @@ export const analyzeWealth = (rawInputs: Partial<WealthInputs>): WealthAnalysis 
           : dragFormatted;
       notes.push({
         level: 'warn',
-        text: `A ${inputs.feeRate.toFixed(2)}% annual fee reduces your ending portfolio by ${dragCopy} over ${plan.horizonYears.toFixed(
-          plan.horizonYears % 1 === 0 ? 0 : 1
-        )} years.`,
+        text: `A ${inputs.feeRate.toFixed(2)}% annual fee reduces your ending portfolio by ${dragCopy} over ${formatYearsShort(
+          plan.horizonYears
+        )}.`,
         action: {
           label: 'Switch to 0.03% ETF',
           patch: { feeRate: 0.03 },

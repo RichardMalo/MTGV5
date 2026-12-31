@@ -24,8 +24,8 @@ import type {
 } from './types.js';
 import { STK_CATALOG_BY_SYMBOL } from '../data/stock-catalog.js';
 import { STK_DEFAULT_AAA_BOND_YIELD, clampAaaBondYield } from './graham-valuation.js';
-import { inferCurrency, normalizeGicsSector } from './portfolio.js';
-import { isSubUnitCurrency, majorCurrencyCode } from './format.js';
+import { inferCountryFromSymbol, inferCurrency, normalizeGicsSector } from './portfolio.js';
+import { isSubUnitCurrency, majorCurrencyCode, subUnitDivisor } from './format.js';
 
 const STK_QUOTE_CACHE_KEY = 'truestock:quoteCache:v2';
 const STK_LEGACY_QUOTE_CACHE_KEY = 'truestock:quoteCache:v1';
@@ -161,14 +161,16 @@ function normalizeSubUnitEps(
   rawVal: number | null,
   isSubUnit: boolean,
   financialCurrency: string | null,
-  impliedMajorEps: number | null
+  impliedMajorEps: number | null,
+  divisor = 100
 ): number | null {
   if (rawVal === null) return null;
   if (!isSubUnit) return rawVal;
-  if (isSubUnitCurrency(financialCurrency)) return rawVal * 0.01;
+  const finDiv = subUnitDivisor(financialCurrency);
+  if (finDiv > 1) return rawVal / finDiv;
   if (impliedMajorEps !== null && impliedMajorEps > 0 && rawVal > 0) {
     const ratio = rawVal / impliedMajorEps;
-    if (ratio > 40 && ratio < 250) return rawVal * 0.01;
+    if (ratio > divisor * 0.4 && ratio < divisor * 2.5) return rawVal / divisor;
   }
   return rawVal;
 }
@@ -177,7 +179,8 @@ function normalizeSubUnitDivRate(
   rawRate: number | null,
   isSubUnit: boolean,
   majorPrice: number,
-  trailingYieldDec: number | null
+  trailingYieldDec: number | null,
+  divisor = 100
 ): number | null {
   if (rawRate === null || rawRate <= 0) return rawRate;
   if (!isSubUnit) return rawRate;
@@ -185,13 +188,13 @@ function normalizeSubUnitDivRate(
     const impliedRate = trailingYieldDec * majorPrice;
     if (impliedRate > 0) {
       const ratio = rawRate / impliedRate;
-      if (ratio > 40 && ratio < 250) return rawRate * 0.01;
+      if (ratio > divisor * 0.4 && ratio < divisor * 2.5) return rawRate / divisor;
       return rawRate;
     }
   }
   // Without trailing yield reference, only scale if rawRate implies an absurd > 50% annual dividend yield
   if (majorPrice > 0 && rawRate / majorPrice > 0.5) {
-    return rawRate * 0.01;
+    return rawRate / divisor;
   }
   return rawRate;
 }
@@ -515,7 +518,7 @@ export function toTradingViewName(symbol: string): { market: string; tvName: str
     };
   }
   if (sym.endsWith('.L')) {
-    return { market: 'uk', tvName: sym.slice(0, -2), preferredExchanges: ['LSE', 'LSIN'] };
+    return { market: 'uk', tvName: sym.slice(0, -2).replace(/-/g, '.'), preferredExchanges: ['LSE', 'LSIN'] };
   }
   if (sym.endsWith('.DE')) {
     return { market: 'germany', tvName: sym.slice(0, -3), preferredExchanges: ['XETR', 'FWB', 'GETTEX'] };
@@ -542,10 +545,10 @@ export function toTradingViewName(symbol: string): { market: string; tvName: str
     return { market: 'newzealand', tvName: sym.slice(0, -3), preferredExchanges: ['NZX'] };
   }
   if (sym.endsWith('.CO')) {
-    return { market: 'denmark', tvName: sym.slice(0, -3), preferredExchanges: ['OMXCOP'] };
+    return { market: 'denmark', tvName: sym.slice(0, -3).replace(/-/g, '_'), preferredExchanges: ['OMXCOP'] };
   }
   if (sym.endsWith('.ST')) {
-    return { market: 'sweden', tvName: sym.slice(0, -3), preferredExchanges: ['OMXSTO'] };
+    return { market: 'sweden', tvName: sym.slice(0, -3).replace(/-/g, '_'), preferredExchanges: ['OMXSTO'] };
   }
   if (sym.endsWith('.OL')) {
     return { market: 'norway', tvName: sym.slice(0, -3), preferredExchanges: ['OSL'] };
@@ -596,7 +599,7 @@ export function toTradingViewName(symbol: string): { market: string; tvName: str
     return { market: 'belgium', tvName: sym.slice(0, -3), preferredExchanges: ['EURONEXT'] };
   }
   if (sym.endsWith('.HE')) {
-    return { market: 'finland', tvName: sym.slice(0, -3), preferredExchanges: ['OMXHEX'] };
+    return { market: 'finland', tvName: sym.slice(0, -3).replace(/-/g, '_'), preferredExchanges: ['OMXHEX'] };
   }
   if (sym.endsWith('.VI')) {
     return { market: 'austria', tvName: sym.slice(0, -3), preferredExchanges: ['VIE'] };
@@ -625,7 +628,7 @@ export function toCnbcChartSymbol(symbol: string): string {
     ['.TO', '-CA'],
     ['.V', '-CA'],
     ['.NE', '-CA'],
-    ['.CN', '-CN'],
+    ['.CN', '-CA'],
     ['.L', '-GB'],
     ['.DE', '-DE'],
     ['.PA', '-FR'],
@@ -746,8 +749,9 @@ function parseTvRowToQuoteAndDetail(
   const cat = STK_CATALOG_BY_SYMBOL.get(sym);
   const exchange = String(d[2] || cat?.exchange || (sym.endsWith('.TO') || sym.endsWith('.NE') ? 'TSX' : 'US'));
   const rawCurrency = String(d[38] || cat?.currency || inferCurrency(sym));
-  const isSubUnit = isSubUnitCurrency(rawCurrency);
-  const scale = isSubUnit ? 0.01 : 1;
+  const subDiv = subUnitDivisor(rawCurrency);
+  const isSubUnit = subDiv > 1;
+  const scale = 1 / subDiv;
   const currency = sanitizeCurrencyCode(rawCurrency, cat?.currency || inferCurrency(sym));
   const price = rawPrice * scale;
   const name = String(cat?.name || d[1] || sym);
@@ -759,7 +763,7 @@ function parseTvRowToQuoteAndDetail(
   const trailingPE = rawTrailingPE !== null && rawTrailingPE > 0 ? rawTrailingPE : null;
   const divYield = numOrNull(d[17]);
   const impliedMajorEps = trailingPE !== null && price > 0 ? price / trailingPE : null;
-  const epsTTM = normalizeSubUnitEps(numOrNull(d[39]) ?? numOrNull(d[14]), isSubUnit, null, impliedMajorEps);
+  const epsTTM = normalizeSubUnitEps(numOrNull(d[39]) ?? numOrNull(d[14]), isSubUnit, null, impliedMajorEps, subDiv);
   // TradingView's `earnings_per_share_forecast_next_fy` is the current unreported fiscal year (0y,
   // matching Yahoo's `epsCurrentYear`), NOT next-FY (+1y). Never label it `epsForward` or derive
   // partial-year `forwardPE` from it (which shrinks annual growth to 1–2 quarters near fiscal year-end).
@@ -1055,7 +1059,7 @@ function mapRangeToCnbcPeriod(range: ChartRange): { period: string; cutoffDays: 
     case '1d':
       return { period: '1D', cutoffDays: null };
     case '5d':
-      return { period: '5D', cutoffDays: 10 };
+      return { period: '5D', cutoffDays: 7 };
     case '1mo':
       return { period: '1M', cutoffDays: 32 };
     case '3mo':
@@ -1077,6 +1081,84 @@ function mapRangeToCnbcPeriod(range: ChartRange): { period: string; cutoffDays: 
   }
 }
 
+export interface TaggedDirectBar {
+  point: ChartPoint;
+  /** Exchange-local YYYYMMDD parsed from CNBC `tradeTime` (or null when unavailable). */
+  dateKey: string | null;
+  /** Exchange-local HHmmss parsed from CNBC `tradeTime` (or null when unavailable). */
+  timeKey: string | null;
+}
+
+/**
+ * Trims CNBC Harmony intraday payloads (`1D.json` returns 2–3 trading days incl. overnight bars;
+ * `5D.json` returns 8–9 trading days) to the exact latest trading session (`1d`) or last 5 distinct
+ * trading sessions (`5d`), while capturing the prior session's official close for accurate 1D baselines.
+ */
+export function trimDirectIntradayBars(
+  tagged: readonly TaggedDirectBar[],
+  range: '1d' | '5d',
+  exchangeOpenTime?: string | null,
+  exchangeCloseTime?: string | null
+): { points: ChartPoint[]; priorSessionClose: number | null } {
+  if (tagged.length === 0) return { points: [], priorSessionClose: null };
+  const parseHHmmss = (raw?: string | null): string | null => {
+    const m = (raw || '').trim().match(/^(\d{2}):(\d{2}):(\d{2})$/);
+    return m ? `${m[1]}${m[2]}${m[3]}` : null;
+  };
+  const openKey = parseHHmmss(exchangeOpenTime);
+  const closeKey = parseHHmmss(exchangeCloseTime);
+  const hasSessionBounds = Boolean(openKey && closeKey && openKey < closeKey);
+  const isRegular = (b: TaggedDirectBar): boolean =>
+    Boolean(hasSessionBounds && b.timeKey && b.timeKey >= openKey! && b.timeKey <= closeKey!);
+
+  const distinctDates: string[] = [];
+  for (const b of tagged) {
+    if (b.dateKey && distinctDates[distinctDates.length - 1] !== b.dateKey && !distinctDates.includes(b.dateKey)) {
+      distinctDates.push(b.dateKey);
+    }
+  }
+  if (distinctDates.length === 0) {
+    return { points: tagged.map((b) => b.point), priorSessionClose: null };
+  }
+
+  if (range === '1d') {
+    let targetDate = distinctDates[distinctDates.length - 1]!;
+    if (hasSessionBounds) {
+      for (let i = distinctDates.length - 1; i >= 0; i--) {
+        const dt = distinctDates[i]!;
+        const regCount = tagged.filter((b) => b.dateKey === dt && isRegular(b)).length;
+        if (regCount >= 2) {
+          targetDate = dt;
+          break;
+        }
+      }
+    }
+    const targetIdx = distinctDates.indexOf(targetDate);
+    let priorSessionClose: number | null = null;
+    if (targetIdx > 0) {
+      const priorDate = distinctDates[targetIdx - 1]!;
+      const priorBars = tagged.filter((b) => b.dateKey === priorDate);
+      const priorRegular = hasSessionBounds ? priorBars.filter(isRegular) : [];
+      const refBar = priorRegular.length > 0 ? priorRegular[priorRegular.length - 1] : priorBars[priorBars.length - 1];
+      if (refBar && refBar.point.close > 0) priorSessionClose = refBar.point.close;
+    }
+    const dayBars = tagged.filter((b) => b.dateKey === targetDate);
+    const regularBars = hasSessionBounds ? dayBars.filter(isRegular) : [];
+    const chosen = regularBars.length >= 2 ? regularBars : dayBars;
+    return { points: chosen.map((b) => b.point), priorSessionClose };
+  }
+
+  // 5D: keep the last 5 distinct exchange-local trading sessions (prefer regular hours when populated)
+  const keepDates = new Set(distinctDates.slice(-5));
+  const fiveDayBars = tagged.filter((b) => b.dateKey !== null && keepDates.has(b.dateKey));
+  const fiveDayRegular = hasSessionBounds ? fiveDayBars.filter(isRegular) : [];
+  const chosen5d = fiveDayRegular.length >= 10 ? fiveDayRegular : fiveDayBars;
+  return {
+    points: (chosen5d.length >= 2 ? chosen5d : tagged).map((b) => b.point),
+    priorSessionClose: null
+  };
+}
+
 export async function fetchDirectChart(
   symbol: string,
   range: ChartRange,
@@ -1093,19 +1175,24 @@ export async function fetchDirectChart(
   }
   const body = (await res.json()) as {
     barData?: {
+      exchange?: {
+        exchangeOpenTime?: string;
+        exchangeCloseTime?: string;
+      };
       priceBars?: Array<{
         open?: string | number;
         high?: string | number;
         low?: string | number;
         close?: string | number;
         volume?: string | number;
+        tradeTime?: string;
         tradeTimeinMills?: string | number;
       }>;
     };
   };
 
   const bars = body.barData?.priceBars ?? [];
-  let points: ChartPoint[] = [];
+  const taggedBars: TaggedDirectBar[] = [];
   for (const b of bars) {
     const close = numOrNull(b.close);
     const tsMs = numOrNull(b.tradeTimeinMills);
@@ -1117,15 +1204,21 @@ export async function fetchDirectChart(
     const high = Math.max(open, close, rawHigh !== null && rawHigh > 0 ? rawHigh : close);
     const low = Math.min(open, close, rawLow !== null && rawLow > 0 ? rawLow : close);
     const volume = Math.max(0, numOrNull(b.volume) ?? 0);
-    points.push({
-      time: Math.floor(tsMs / 1000),
-      open,
-      high,
-      low,
-      close,
-      volume
+    const tt = typeof b.tradeTime === 'string' && /^\d{14}$/.test(b.tradeTime) ? b.tradeTime : null;
+    taggedBars.push({
+      point: {
+        time: Math.floor(tsMs / 1000),
+        open,
+        high,
+        low,
+        close,
+        volume
+      },
+      dateKey: tt ? tt.slice(0, 8) : null,
+      timeKey: tt ? tt.slice(8, 14) : null
     });
   }
+  let points: ChartPoint[] = taggedBars.map((b) => b.point);
 
   if (points.length === 0) {
     if (range === '1d') {
@@ -1156,12 +1249,26 @@ export async function fetchDirectChart(
     }
     throw new Error(`No historical bars returned for ${sym}`);
   }
-  points.sort((a, b) => a.time - b.time);
+  taggedBars.sort((a, b) => a.point.time - b.point.time);
+  points = taggedBars.map((b) => b.point);
 
-  // Trim exact requested window relative to the latest bar timestamp (UTC year boundary prevents TZ-shift YTD bugs)
+  // Trim exact requested window relative to exchange trading sessions (1D/5D) or UTC year/day boundaries
   const latestSec = points[points.length - 1].time;
   let ytdPriorClose: number | null = null;
-  if (ytd) {
+  let priorSessionClose: number | null = null;
+  const hasTradeTime = taggedBars.some((b) => b.dateKey !== null);
+  if ((range === '1d' || range === '5d') && hasTradeTime) {
+    const trimmed = trimDirectIntradayBars(
+      taggedBars,
+      range,
+      body.barData?.exchange?.exchangeOpenTime,
+      body.barData?.exchange?.exchangeCloseTime
+    );
+    if (trimmed.points.length >= 2) {
+      points = trimmed.points;
+      priorSessionClose = trimmed.priorSessionClose;
+    }
+  } else if (ytd) {
     const latestYearUtc = new Date(latestSec * 1000).getUTCFullYear();
     const yearStartSec = Math.floor(Date.UTC(latestYearUtc, 0, 1) / 1000);
     const firstInYearIdx = points.findIndex((p) => p.time >= yearStartSec);
@@ -1213,6 +1320,9 @@ export async function fetchDirectChart(
         if (ytdPriorClose !== null) {
           ytdPriorClose *= 0.01;
         }
+        if (priorSessionClose !== null) {
+          priorSessionClose *= 0.01;
+        }
       }
     }
   }
@@ -1220,9 +1330,11 @@ export async function fetchDirectChart(
   const prevClose =
     range === '1d' && knownPreviousClose && Number.isFinite(knownPreviousClose) && knownPreviousClose > 0
       ? knownPreviousClose
-      : range === 'ytd' && ytdPriorClose !== null && ytdPriorClose > 0
-        ? ytdPriorClose
-        : points[0]?.open ?? null;
+      : range === '1d' && priorSessionClose !== null && priorSessionClose > 0
+        ? priorSessionClose
+        : range === 'ytd' && ytdPriorClose !== null && ytdPriorClose > 0
+          ? ytdPriorClose
+          : points[0]?.open ?? null;
 
   return {
     symbol: sym,
@@ -1338,14 +1450,25 @@ async function searchDirectSymbols(
     sort: { sortBy: 'volume', sortOrder: 'desc' },
     range: [0, 6]
   };
+  const intlExactPayload = intlTarget
+    ? {
+        filter2: {
+          operator: 'and',
+          operands: [{ expression: { left: 'name', operation: 'equal', right: intlTarget.tvName } }]
+        },
+        columns: searchCols,
+        sort: { sortBy: 'volume', sortOrder: 'desc' },
+        range: [0, 6]
+      }
+    : null;
 
   const [usExact, caExact, usRows, caRows, intlRows] = await Promise.all([
     queryTradingViewScanner('america', exactPayload).catch(() => []),
     queryTradingViewScanner('canada', exactPayload).catch(() => []),
     queryTradingViewScanner('america', payload).catch(() => []),
     queryTradingViewScanner('canada', payload).catch(() => []),
-    intlTarget
-      ? queryTradingViewScanner(intlTarget.market, exactPayload).catch(() => [])
+    intlTarget && intlExactPayload
+      ? queryTradingViewScanner(intlTarget.market, intlExactPayload).catch(() => [])
       : queryTradingViewScanner('global', payload).catch(() => [])
   ]);
 
@@ -1397,7 +1520,7 @@ async function searchDirectSymbols(
       if (!rawName) continue;
       if (mode !== 'ca' && exch === 'OTC') continue;
 
-      let symbol = rawName.replace(/\./g, '-');
+      let symbol = rawName.replace(/\.+$/, '').replace(/[._]/g, '-');
       let country = mode === 'ca' ? 'CA' : 'US';
       if (mode === 'ca') {
         if (exch === 'TSXV') symbol = `${symbol}.V`;
@@ -1488,9 +1611,10 @@ export function parseV7Quote(raw: Record<string, unknown>, now: number): StockQu
   const catalog = STK_CATALOG_BY_SYMBOL.get(symbol);
   const rawCurrency = String(raw.currency || catalog?.currency || 'USD');
   const rawFinCurrency = typeof raw.financialCurrency === 'string' && raw.financialCurrency.trim() ? raw.financialCurrency.trim() : null;
-  // Normalize sub-unit quotes (GBp/GBX pence, ZAc cents, ILA agorot) to major currency units for prices & charts
-  const isSubUnit = isSubUnitCurrency(rawCurrency);
-  const scale = isSubUnit ? 0.01 : 1;
+  // Normalize sub-unit quotes (GBp/GBX pence, ZAc cents, ILA agorot, KWF fils) to major currency units
+  const subDiv = subUnitDivisor(rawCurrency);
+  const isSubUnit = subDiv > 1;
+  const scale = 1 / subDiv;
   const currency = sanitizeCurrencyCode(rawCurrency, catalog?.currency || 'USD');
   const price = rawPrice * scale;
 
@@ -1594,23 +1718,30 @@ export async function fetchLiveQuotes(symbols: string[]): Promise<QuotesFetchRes
       const allQuotes: StockQuote[] = [];
       let source = 'yahoo';
       let timestamp = Date.now();
+      const failedBatchSymbols: string[] = [];
       const batchResults = await Promise.all(
         chunks.map(async (batch) => {
           const url = `${base}/api/market/quotes?symbols=${encodeURIComponent(batch.join(','))}`;
           const res = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, 10000);
           const contentType = res.headers.get('content-type') || '';
           if (res.ok && contentType.includes('application/json')) {
-            return (await res.json()) as {
-              quotes?: Array<Record<string, unknown>>;
-              source?: string;
-              timestamp?: number;
+            return {
+              batch,
+              data: (await res.json()) as {
+                quotes?: Array<Record<string, unknown>>;
+                source?: string;
+                timestamp?: number;
+              }
             };
           }
-          return null;
+          return { batch, data: null };
         })
       );
-      for (const data of batchResults) {
-        if (!data) continue;
+      for (const { batch, data } of batchResults) {
+        if (!data) {
+          failedBatchSymbols.push(...batch);
+          continue;
+        }
         const now = data.timestamp ?? Date.now();
         timestamp = now;
         if (data.source) source = data.source;
@@ -1624,6 +1755,23 @@ export async function fetchLiveQuotes(symbols: string[]): Promise<QuotesFetchRes
       const requestedNonFx = clean.filter((s) => s !== STK_FX_SYMBOL_USDCAD);
       const returnedNonFx = allQuotes.filter((q) => q.symbol !== STK_FX_SYMBOL_USDCAD);
       if (returnedNonFx.length > 0 || (requestedNonFx.length === 0 && allQuotes.length > 0)) {
+        if (failedBatchSymbols.length > 0) {
+          const have = new Set(allQuotes.map((q) => q.symbol.toUpperCase()));
+          const missing = failedBatchSymbols.filter((s) => !have.has(s.toUpperCase()));
+          if (missing.length > 0) {
+            try {
+              const directFill = await fetchDirectQuotes(missing);
+              for (const fq of directFill.quotes) {
+                if (!have.has(fq.symbol.toUpperCase())) {
+                  have.add(fq.symbol.toUpperCase());
+                  allQuotes.push(fq);
+                }
+              }
+            } catch {
+              // Keep successful proxy batch quotes
+            }
+          }
+        }
         return {
           quotes: allQuotes,
           source,
@@ -1712,8 +1860,7 @@ export async function fetchStockChart(
 
           const meta = result.meta ?? {};
           const rawMetaCurrency = String(meta.currency || 'USD');
-          const chartIsSubUnit = isSubUnitCurrency(rawMetaCurrency);
-          const chartScale = chartIsSubUnit ? 0.01 : 1;
+          const chartScale = 1 / subUnitDivisor(rawMetaCurrency);
 
           let points: ChartPoint[] = [];
           for (let i = 0; i < timestamps.length; i++) {
@@ -1862,8 +2009,9 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
 
           const rawDetailCurrency = String(priceObj.currency || catalog?.currency || 'USD');
           const rawFinCur = typeof fd.financialCurrency === 'string' && fd.financialCurrency.trim() ? fd.financialCurrency.trim() : null;
-          const detailIsSubUnit = isSubUnitCurrency(rawDetailCurrency);
-          const detailScale = detailIsSubUnit ? 0.01 : 1;
+          const detailSubDiv = subUnitDivisor(rawDetailCurrency);
+          const detailIsSubUnit = detailSubDiv > 1;
+          const detailScale = 1 / detailSubDiv;
           const rawDetailPrice = numOrNull(priceObj.regularMarketPrice);
           const detailMajorPrice = rawDetailPrice !== null ? rawDetailPrice * detailScale : 0;
 
@@ -2008,37 +2156,6 @@ export async function searchRemoteSymbols(
           if (!symbol || !['EQUITY', 'ETF', 'MUTUALFUND', 'ADR'].includes(qType)) continue;
           const cat = STK_CATALOG_BY_SYMBOL.get(symbol);
           const exchange = String(item.exchDisp || item.exchange || cat?.exchange || '');
-          const inferCountryFromSymbol = (sym: string): string => {
-            if (/\.(TO|V|NE|CN)$/.test(sym)) return 'CA';
-            if (sym.endsWith('.L')) return 'GB';
-            if (sym.endsWith('.AX')) return 'AU';
-            if (sym.endsWith('.NZ')) return 'NZ';
-            if (sym.endsWith('.DE')) return 'DE';
-            if (sym.endsWith('.PA')) return 'FR';
-            if (sym.endsWith('.AS')) return 'NL';
-            if (sym.endsWith('.SW')) return 'CH';
-            if (sym.endsWith('.T')) return 'JP';
-            if (sym.endsWith('.HK')) return 'HK';
-            if (sym.endsWith('.CO')) return 'DK';
-            if (sym.endsWith('.ST')) return 'SE';
-            if (sym.endsWith('.OL')) return 'NO';
-            if (sym.endsWith('.MI')) return 'IT';
-            if (sym.endsWith('.MC')) return 'ES';
-            if (sym.endsWith('.NS') || sym.endsWith('.BO')) return 'IN';
-            if (sym.endsWith('.TW') || sym.endsWith('.TWO')) return 'TW';
-            if (sym.endsWith('.KS') || sym.endsWith('.KQ')) return 'KR';
-            if (sym.endsWith('.SI')) return 'SG';
-            if (sym.endsWith('.SA')) return 'BR';
-            if (sym.endsWith('.JO')) return 'ZA';
-            if (sym.endsWith('.TA')) return 'IL';
-            if (sym.endsWith('.SS') || sym.endsWith('.SZ')) return 'CN';
-            if (sym.endsWith('.MX')) return 'MX';
-            if (sym.endsWith('.WA')) return 'PL';
-            if (sym.endsWith('.BR')) return 'BE';
-            if (sym.endsWith('.HE')) return 'FI';
-            if (sym.endsWith('.VI')) return 'AT';
-            return 'US';
-          };
           const country = cat?.country ?? inferCountryFromSymbol(symbol);
           const isTsx = /\.(TO|V|NE|CN)$/.test(symbol);
           const currency = cat?.currency ?? inferCurrency(symbol);
